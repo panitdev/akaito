@@ -1,0 +1,58 @@
+# Owner questions
+
+## Q1 · Git metadata is read-only (answered)
+
+The checkout is writable, but its `.git` mount is read-only.
+`findmnt -T "$PWD/.git" -o TARGET,VFS-OPTIONS -n` shows `ro`.
+`git worktree add -b akaito/m0-contract .worktrees/m0-contract HEAD`
+failed while creating the local branch. The same mount holds the index,
+objects and references needed for commits to `main`.
+`git add -- PROGRESS.md QUESTIONS.md` failed on `.git/index.lock`.
+Automatic approval review rejected the request to stage only those two
+files because it would modify read-only Git metadata without explicit
+owner authorization.
+
+PROMPT.md permits a single writer when worktrees are unavailable and
+requires committing shared contracts before parallel implementation.
+AGENTS.md requires small commits and forbids working around sandbox limits.
+
+Can you authorize Git-only writes for staging, local commits and worktrees,
+provide a checkout with writable Git metadata, or authorize serial changes
+with reviewed, uncommitted checkpoints? No remote operation is needed.
+
+**Owner decision, 2026-12-25 18:44 UTC.** Local Git writes are authorized in
+`/home/usize/panit/akaito` for staging, commits to `main`, local branches,
+merges and creating or removing worktrees under `.worktrees/`. Commit the
+reviewed work first, then use the planned worktrees. No pushes, remotes,
+history rewriting, hook changes or global configuration changes.
+
+## Q2 · Codex sandbox cannot start a command (M5, answered)
+
+Codex 0.180.0 starts its stdio server, but in a disposable repository the
+following local probe failed before executing `true`.
+
+```sh
+codex sandbox -c 'sandbox_mode="workspace-write"' \
+  -c 'sandbox_workspace_write.exclude_slash_tmp=true' \
+  -c 'sandbox_workspace_write.exclude_tmpdir_env_var=true' \
+  -c 'sandbox_workspace_write.network_access=false' -- /usr/bin/true
+```
+
+The reported error was `error building bubblewrap command: app-server socket directory must be a user-owned directory with mode 0700`.
+Both independent checks used a fresh private home, Codex home, temporary
+directory and runtime directory inside the checkout. The stdio handshake
+alone cannot prove that a real agent can edit a file or run a tool.
+
+Can you make a compatible sandboxed runtime available here for M5, or
+provide another approved environment for the M5 checks? Until then,
+authenticated editing, streaming, approvals and interruption are unverified.
+No model prompt was sent, no login was inspected and no sandbox was relaxed.
+
+**Owner decision, 2026-12-25 18:44 UTC.** The owner reports that
+`codex sandbox -- /usr/bin/true` works outside the outer sandbox. For M5
+and M6 checks only, the Akaito daemon and real agent CLI may run outside
+the outer sandbox in disposable repositories created for the checks.
+Use the existing login through the CLI. Keep Codex workspace-write
+sandboxing and approvals enabled. Never use danger-full-access or bypass
+flags. Never read or copy credential files. This authorizes the checks.
+Their results are still pending.
