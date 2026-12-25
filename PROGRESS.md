@@ -1,6 +1,40 @@
 # Akaito progress
 
-## Current milestone · M1 product model
+## Current milestone · M2 daemon
+
+M1 passed at `d7c1fc6`. No owner questions are open. All M1 worktrees
+were removed. Block later work until M2 and earlier gates pass.
+
+1. Check the server, wire protocol and local daemon boundaries
+   independently. Confirm the available Rust dependencies. Commit the
+   message types, adapter interface and SQLite contracts before parallel
+   production work. Keep schema migration histories independent.
+2. Implement one-workspace pairing, durable revocation, an outbound
+   connection and local repository registration. The server receives
+   IDs and display names. No inbound daemon port or remote path input.
+3. Create retained per-issue worktrees below the daemon data directory.
+   Journal commands before acknowledgement. Use a scriptable fake and
+   scoped local agent tools. Keep events bounded and ordered, replay
+   from the contiguous cursor and preserve uncertain ownership.
+4. Integrate and independently review the pieces. Verify pairing,
+   isolation, revocation, local Git checkout safety and end-to-end
+   journaled fake runs. Rerun the full gate on main. M3 has not started.
+
+## Gate history
+
+**M1 passed on main at `d7c1fc6` on 2026-12-25 20:22 UTC.**
+I ran `./scripts/check` and verified 86 Rust tests, 32 simulated browser
+tests and one live account isolation and restart test. No skips.
+Formatting, lint, builds and the frozen install passed. The Vite chunk
+size warning remains for M3.
+
+I also ran the disposable `m1_probe` Node script in sandboxed Chromium
+on the built server three times in its worktree and once after merging.
+The probe used two real Pyratite sessions and only seeded synthetic
+machine and repository IDs. Eleven workers received distinct names,
+simultaneous starts and a mention shared one command and the separate
+chat remained available. Identical receipts survived restart and an
+account switch blocked a stale write. No runtime was launched for M1.
 
 **M0 passed on main at `30fedd5` on 2026-12-25 19:14 UTC.**
 I ran `CARGO_BUILD_TARGET_DIR="$PWD/test-results/m0 custom target" ./scripts/check`.
@@ -12,201 +46,97 @@ The live test registered two users in English and Korean, checked
 isolation, stopped the process, started another with the same SQLite
 files, checked persistence, signed out and signed in with passwords.
 
-### M1 plan and decisions
+## M1 product model
 
-1. `m1_schema` owns the migration and constraint tests in
-   `.worktrees/m1-schema`. Preserve M0 data. Scope every relation by
-   workspace, keep actor identities immutable and reserve retired names.
-   Keep a single active worker per issue and a single active attempt per
-   session and worktree. Unknown ownership must still block another start.
-2. Review and commit the schema. Settle, test and commit the Rust and
-   HTTP contracts before parallel implementation. Use typed browser
-   actions scoped to a verified owner. Agent tools enter separately
-   through the server's run-credential check. They never select an actor.
-   Use direct database fixtures for machine and repository IDs at M1.
-   Pairing, real delivery, approvals and execution belong to M2 or later.
-3. Build department settings and names, conversation and issue operations,
-   and scoped reads. A department has a repository and a runtime as in
-   the supplied settings. The issue concurrency limit defaults to two.
-   Home chat has its own session so busy workers cannot block it.
-4. Use one transactional Start path for explicit starts, human mentions
-   and coordinator tools. Persist the attempt, the command and replay
-   evidence in the same transaction. Attribute every operation and keep
-   history by IDs. Check role limits and retired names under contention.
-5. Integrate with Axum, test real two-account access and all identity
-   cases in SPEC §8. Have each substantial change independently reviewed,
-   rerun affected checks and then `./scripts/check` on main. M2 through
-   M7 and the stretch goals have not started. No owner questions are open.
+### Plan and decisions
 
-### M1 contract decisions
+1. Commit the schema, typed requests and authorization transaction before
+   parallel work. Then build departments, reads and runs separately.
+   Integrate them before implementing the issue operations, followed by
+   the HTTP and agent entry points. Use test-only machine IDs until M2.
+2. Verify owner or live run, target and request before replay. Remember
+   every accepted key, including an additional request for an active
+   attempt. A delayed retry must never start a second run. Use SQLx
+   `BEGIN IMMEDIATE` to serialize authorization, limits, effects and
+   receipt writes. Keep all non-database I/O outside the transaction.
+3. Resolve mentions once by workspace, department and issue. Store
+   original text, Unicode scalar ranges and actor IDs. Resolve current
+   display names on read. ICU NFKC, full case folding and collapsed
+   whitespace define uniqueness. Reserve the department name even with
+   an override so it remains mentionable and can be restored.
+4. One shared Start operation accepts a human request, a human mention
+   or a coordinator tool. A child's actor is the worker and its parent
+   is the coordinator run if applicable. Preserve the initiating human.
+   SPEC §5 limits a worker to its issue and precludes opening one.
+   Test the rejection as well as attribution. Home chat has a separate
+   session so busy issue workers cannot block the coordinator.
 
-- `m1_identity_plan` checked settings, chat and issue mentions against
-  the spec. Reuse ICU NFKC and full case folding from M0. Reserve the
-  department name as a mention even while the coordinator has another
-  name. Otherwise a worker could take it and prevent clearing an override.
-  Save the two settings atomically. Only a blank override restores
-  automatic naming.
-- Match bare whole tokens such as `@Backend` and `@한별`. Quote names
-  containing spaces or punctuation as `@"Juniper 2"`. Resolve in the
-  conversation once, store scalar offsets and scoped actor IDs, then
-  display current names. Preserve original message text. An agent mention
-  creates no work. Only the current worker is eligible to be mentioned
-  as the worker of an issue.
-- `m1_authority_plan` checked run authority and duplicate delivery.
-  Verify actor and target before reading a replay receipt in the same
-  short SQLite write transaction. Use a workspace, actor, optional calling
-  run and request ID, bound to the request content. Remember every
-  accepted key, including when a different key reaches an active run.
-  Otherwise a delayed retry could create another run after completion.
-- A human uses the workspace owner actor. A coordinator starts a child
-  run under the worker actor, preserving the human initiator and the
-  parent coordinator run. The corresponding activity records the caller.
-  Agent tools are separate from browser routes and require a live running
-  attempt with a verified credential. Retain only its hash. Workers may
-  comment and request review on their issue. SPEC §5 forbids worker
-  issue creation, so the §8 attribution tests must verify that rejection.
-- Browser mutations use a tagged JSON action at
-  `POST /api/workspaces/{workspace_id}/actions`. Require the M0 CSRF
-  and expected identity headers plus a UUID `Idempotency-Key`. Provide
-  scoped department and issue lists and detail reads, including the
-  conversation, attempts and activity. Bound reads and use cursors for
-  older records. No agent credential is accepted as browser auth.
-- Use SQLx `pool.begin_with("BEGIN IMMEDIATE")` for writes. It is available
-  in the locked version. Take the SQLite writer lock before checking
-  identity, target state, limits, replay and names. Keep the transaction
-  local to the database. A canceled operation must not commit a partial
-  start.
+### Implementation and verification
 
-### M1 work in progress
+Substantial changes were independently reviewed. I checked the diffs
+and ran the following Rust checks, adding the build on integration.
 
-- `m1_schema` drafted the product migration and the upgrade, constraint
-  and identity tests. SQLx needs a Cargo build script to detect new
-  embedded migration files on incremental builds. `server/build.rs`
-  now watches the migrations directory.
-- My in-memory populated upgrade passed SQLite's integrity and foreign
-  key checks. I checked each of the 15 business tables and every foreign
-  key for workspace scope. The author also added a regression test.
-- In a separate Chromium probe I used the saved M0 executable to register
-  and create a Korean-named workspace. The new binary reopened the same
-  directory. Both migrations were successful, the session, actor and
-  workspace IDs were unchanged and the same person created another
-  workspace and signed out.
-- `review_m1_schema` and I identified missing tests for issue opener
-  and run mismatch, agent activity without a run and duplicate Start
-  commands. The author added those cases and the reviewer cleared them.
-  I ran `cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo build --workspace --locked`.
-  All 24 Rust tests passed in the worktree and on main at `6ba813e`.
-  The M0 to M1 browser upgrade probe also passed on main. The schema
-  worktree has been removed.
-- `m1_contract` delivered product request and response types, docs/product.md
-  and contract tests at `49eefe6`. Human requests
-  use an `action` tag, agent calls a separate `tool` tag. Limit lists to
-  50 records per page. Resolve a UUID cursor within its authorized scope
-  to avoid revealing global sequence numbers.
-- `review_m1_contract` found that applying creation defaults to updates
-  could reset a custom coordinator name and run limit during a rename.
-  The author made both keys mandatory on updates and tested null, blank
-  and explicit values. I confirmed that malformations, duplicate keys,
-  out-of-scope agent fields and forged identity inputs fail parsing.
-  Rust formatting, Clippy, all 32 tests and `prettier --check docs/*.md`
-  passed. The SQLx round-trip tests include `opencode`, `in_progress`
-  and `waiting_approval`.
-- `m1_scope` delivered `098296f`, the common transaction
-  layer for authorization, replay and activity. Verify the authenticated
-  workspace, daemon and run, role, target, actor retirement, end state and
-  credential before replay. Keep raw credentials out of logs, browser
-  responses and storage. No public tool route.
-- The shared module API is `Scope::owner_read`, `Scope::human` and
-  `Scope::agent`. Write requests return `Authorized::Execute` or a saved
-  receipt. The same transaction writes activity and commits the receipt.
-  Only a new coordinator creation counts toward the five-issue cap.
-  `review_m1_scope` checked the production layer and the tests. I ran
-  the Rust formatting, Clippy and test commands above. All 40 tests
-  passed. Reuse test-only fixtures in `server/tests/support` for the next
-  modules. The quota test stages a fifth issue separately. Test real
-  concurrent attempts, replay of the fifth and a new run by the same
-  coordinator when issue creation lands.
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+cargo build --workspace --locked
+```
 
-### Parallel M1 work
-
-Each writer has its own worktree and branch under `.worktrees/` and
-`akaito/` with the same name. The schema, DTOs and scope are committed.
-At their common base `0fc6415` I ran `./scripts/check`. All 40 Rust
-tests and 33 browser tests passed, including the M0 live restart. M1
-remains in progress.
-
-- `m1_departments` in `m1-departments` owns department operations, worker
-  naming, retirement and scoped mention resolution in `departments.rs`.
-- `m1_views` in `m1-views` owns scoped department, issue and conversation
-  reads in `views.rs`. Verify every page anchor against its exact stream.
-- `m1_runs` in `m1-runs` owns queued attempts, admission, credential
-  binding, stop, results and linked notices in `runs.rs`. Server-side
-  transitions only. No daemon transport until M2.
-- During integration, call `departments::store_result_mentions` in the
-  `finish_run` transaction after inserting the worker or coordinator
-  result. Agent results should render mentions without triggering work.
-  Resolve up to 64 mentions per message. Keep excess mentions in a
-  terminal result as ordinary text so a result cannot block completion.
-- I read all three initial implementation diffs. A bare mention such
-  as `@İpek` gets a combining mark on case folding. The department
-  author is adding coverage for this and the decomposed spelling.
-  The runs author is bounding long results without rejecting the terminal
-  transition. An unknown run must keep the ownership lock and lose
-  its tool credential. An interrupted run with proven termination can
-  accept a new human request. Neither state restarts automatically.
-- `review_m1_departments` found a Thai combining mark with a zero
-  combining class, quoted email and prose boundaries and a possible
-  partial token at a result boundary. The author fixed these, added
-  Arabic punctuation and tested exact Persian and Devanagari joiners.
-  Use ICU mark categories and the normalized name. I repeated the
-  concurrent worker assignment test five times successfully.
-  Review cleared and 54 Rust tests passed at `ec7ede5`. During the
-  merge, `review_m1_runs` found one more case where a truncated result
-  could produce a partial mention before the added ellipsis.
-  `m1_departments` passed the truncation flag into mention resolution.
-  The same stored text can now correctly distinguish a literal ellipsis
-  from a clipped domain. The reviewer cleared the fix. I ran the Rust
-  checks, all 67 tests and a build for the merge at `2e7b5b9`.
-- `review_m1_runs` found that a stop for a never-admitted issue on an
-  offline machine could hold the department's only slot. I reproduced
-  that case with a second machine. Retain the issue lock until the
-  daemon confirms but count only admitted cancellations against the
-  department limit. Also accept identical delayed acknowledgements
-  during an approval without reactivating tool authority. The author
-  records `started_at` at admission and preserves it on acknowledgement.
-  The reviewer cleared both fixes. Merged at `c1cb900` after formatting,
-  Clippy and all 52 Rust tests. Repeated them on main with a successful
-  `cargo build --workspace --locked`. The runs worktree was removed.
-- `review_m1_views` cleared scoped reads. In a local in-memory
-  SQLite fixture with 5,000 issues, 25,000 attempts and 25,000 messages,
-  ordering indexes and selecting the page before joins cut a chat page
-  from about 20 ms to 0.12 ms. A direct index range keeps a deep
-  page at 0.13 ms even in a 500,000-message fixture. New cases cover
-  sibling-issue cursors and paging attempts across runtime sessions.
-  I also checked the query plan for admission with 100 queued attempts
-  in a 25,000-run fixture. Two partial indexes keep that transaction
-  short, taking about 0.1 ms in place of 300 ms for its candidate query.
-  These are local SQL timings. All 47 Rust tests, formatting and Clippy
-  passed at `dada4dc` in the views branch. I ran the same checks and
-  a build on main for `049fd41`. All 74 Rust tests passed. My Chromium
-  M0 upgrade probe also passed with migrations 1, 2 and 3. All three
-  worktrees were removed.
-
-### M1 issue and API work
-
-1. `m1_issues` in `m1-issues` owns `issues.rs` and the issue tests.
-   Use one Start transaction for a human button, a human issue mention
-   and a coordinator tool. Persist the conversation, assigned worker,
-   attempt, command, activity and receipt as applicable. Repeated
-   requests cannot change the status again. A worker requesting review
-   must not reopen a closed issue. Include rollback, concurrent starts,
-   the five-issue quota and retry cases. M1 queues follow-up human
-   input and makes no claim of actual runtime delivery.
-2. Review, verify and merge. Then `m1_api` in `m1-api` wires the product
-   routes and trusted tool dispatch to the same operations. Test two
-   real Pyratite accounts, strict input and authority, all three actor
-   roles, credential revocation, linked notices and isolation. No public
-   tool endpoint. Verify and merge before `./scripts/check` for M1.
+- `m1_schema` delivered `6ba813e` with 24 passing tests. All 15 business
+  tables and their references have workspace scope. The upgrade passed
+  integrity and foreign key checks. Tests cover immutable identities,
+  mismatched run attribution and duplicate starts. `server/build.rs`
+  watches the directory for added SQLx migrations.
+- `m1_contract` delivered `49eefe6` with 32 tests. See docs/product.md.
+  Strict JSON objects reject duplicate fields and forged authority.
+  Settings replacements require all fields to prevent an unintended
+  reset of a coordinator override or run limit.
+- `m1_scope` delivered `098296f`. Require the verified workspace, daemon,
+  run and credential before allowing a tool, even during replay.
+  Only its hash is stored. At `0fc6415`, `./scripts/check` passed all
+  40 Rust and 33 browser tests.
+- `m1_runs` delivered `c1cb900` with 52 tests. Admission records
+  `started_at`. A stop before admission keeps the issue locked without
+  taking a department slot. I reproduced this with two machines.
+  Delayed acknowledgements cannot restore authority during approval.
+  Unknown ownership holds the slot and checkout. A proven interruption
+  requires a new human request. Neither state restarts automatically.
+- `m1_departments` delivered `ec7ede5` and merged at `2e7b5b9` with
+  67 tests. Repeated the concurrent worker naming test five times.
+  Regressions cover Unicode marks, joiners, Arabic punctuation, quoted
+  emails and prose. Results have at most 64 resolved mentions. Excess
+  tokens remain text. The completion transaction distinguishes a clipped
+  domain from a literal ellipsis, including replay.
+- `m1_views` delivered `dada4dc`, merged at `049fd41`. UUID cursors
+  are checked within their exact stream before seeking a page of 50.
+  Mixed-session and sibling-issue cases pass. In local SQL probes,
+  a deep page in 500,000 messages took about 0.13 ms with a range
+  seek. Partial indexes reduced the admission query from about 300 ms
+  to 0.1 ms with 100 queued attempts among 25,000 runs. A live Chromium
+  M0 upgrade preserved the session, workspace and actor across all
+  three migrations. At `80ff0cd` all 74 Rust and 33 browser tests passed
+  with `./scripts/check`.
+- `review_m1_integration` found an invalid outcome after a stop before
+  admission. `m1_runs` fixed it at `de16242`. Only cancellation can
+  be confirmed in this state. All 75 tests passed, including a check
+  for zero SQLite changes before rollback of an invalid report.
+- `m1_issues` delivered `32c0e3a`, merged at `5b5ab8c`.
+  I ran `cargo test --locked --test product_issues -- concurrent_`
+  eight times. The Start race and coordinator quota race passed each
+  time. The fifth issue remains replayable. A new run of the same
+  coordinator receives a new quota. Forced failures on both command
+  insertion and receipt insertion leave no partial start. Separate home
+  chat is admitted even when both issue slots are full. Human follow-ups
+  remain queued until the runtime can confirm delivery.
+- `m1_api` mounted the product routes under the authenticated workspace.
+  The dispatcher uses the same typed operation for authorization and
+  execution. Agent tools are internal and decode the original bytes so
+  duplicate JSON fields remain detectable. I ran formatting, Clippy,
+  all 86 Rust tests and the build in the worktree. The integration
+  tests cover real Pyratite accounts, identity changes, cursor scope,
+  role checks, replay, actor renames and credentials after a run ends.
+  `review_m1_api` cleared this change before the merge.
 
 ## M0 foundation
 
