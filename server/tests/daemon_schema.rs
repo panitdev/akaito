@@ -36,7 +36,7 @@ const LEGACY: &str = "
     VALUES ('$', '$start', '$run', '$machine', 'start', 3);
 ";
 
-async fn upgrade() -> (TempDir, SqlitePool) {
+async fn legacy_database() -> (TempDir, SqliteConnection) {
     let dir = tempdir().unwrap();
     let path = dir.path().join("app.db");
     let options = SqliteConnectOptions::new()
@@ -57,8 +57,14 @@ async fn upgrade() -> (TempDir, SqlitePool) {
             .unwrap();
     }
     tx.commit().await.unwrap();
+    (dir, conn)
+}
+
+async fn upgrade() -> (TempDir, SqlitePool) {
+    let (dir, conn) = legacy_database().await;
     conn.close().await.unwrap();
-    (dir, open_database(path).await.unwrap())
+    let pool = open_database(dir.path().join("app.db")).await.unwrap();
+    (dir, pool)
 }
 
 async fn rejects(pool: &SqlitePool, expected: ErrorKind, statements: &[&str]) {
@@ -546,6 +552,8 @@ async fn approval_is_bound_to_its_run_and_only_the_owner_can_decide_for_a_human(
             "UPDATE approval SET decided_by='aowner'",
             "UPDATE approval SET decided_at=20",
             "UPDATE approval SET responded_at=20",
+            "UPDATE approval SET responded_at=20,allowed=0",
+            "UPDATE approval SET responded_at=20,allowed=1",
         ],
     )
     .await;
@@ -603,20 +611,55 @@ async fn decisions_survive_offline_expiry_and_acknowledgement_is_independent() {
         ],
     )
     .await;
+    trigger(
+        &pool,
+        "missing_approval_outcome",
+        &[
+            "UPDATE approval SET responded_at=50 WHERE id='request'",
+            "INSERT INTO approval (workspace_id,id,run_id,native_id,kind,summary,created_at,
+                                   expires_at,decision,decided_at,responded_at)
+             VALUES ('a','new','arun','n4','command','late',10,30,'expired',40,50)",
+        ],
+    )
+    .await;
+    rejects(
+        &pool,
+        CheckViolation,
+        &[
+            "UPDATE approval SET allowed=0 WHERE id='request'",
+            "UPDATE approval SET allowed=1 WHERE id='request'",
+            "UPDATE approval SET responded_at=50,allowed=-1 WHERE id='request'",
+            "UPDATE approval SET responded_at=50,allowed=2 WHERE id='request'",
+            "UPDATE approval SET responded_at=50,allowed=1 WHERE decision='deny'",
+            "UPDATE approval SET responded_at=50,allowed=1 WHERE decision='expired'",
+            "UPDATE approval SET responded_at=50,allowed=1 WHERE decision='canceled'",
+        ],
+    )
+    .await;
     let acknowledged = sqlx::query(
-        "UPDATE approval SET responded_at=50 WHERE id='request' AND decision='allow_once'
+        "UPDATE approval SET responded_at=50,allowed=0 WHERE id='request' AND decision='allow_once'
            AND decided_at=21 AND decided_by='aowner' AND responded_at IS NULL",
     )
     .execute(&pool)
     .await
     .unwrap();
     assert_eq!(acknowledged.rows_affected(), 1);
+    let denied =
+        sqlx::query("UPDATE approval SET responded_at=50,allowed=0 WHERE responded_at IS NULL")
+            .execute(&pool)
+            .await
+            .unwrap();
+    assert_eq!(denied.rows_affected(), 3);
     trigger(
         &pool,
         "immutable_approval",
         &[
             "UPDATE approval SET responded_at=51 WHERE id='request'",
             "UPDATE approval SET responded_at=NULL WHERE id='request'",
+            "UPDATE approval SET allowed=1 WHERE id='request'",
+            "UPDATE approval SET allowed=NULL WHERE id='request'",
+            "UPDATE OR REPLACE approval SET responded_at=NULL,allowed=NULL WHERE id='request'",
+            "UPDATE approval SET decision='deny' WHERE id='request'",
         ],
     )
     .await;
@@ -629,4 +672,91 @@ async fn decisions_survive_offline_expiry_and_acknowledgement_is_independent() {
         ],
     )
     .await;
+    pool.close().await;
+    let pool = open_database(dir.path().join("app.db")).await.unwrap();
+    let receipt: (String, String, i64, bool) = sqlx::query_as(
+        "SELECT decision,decided_by,responded_at,allowed FROM approval WHERE id='request'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(receipt, ("allow_once".into(), "aowner".into(), 50, false));
+}
+
+#[tokio::test]
+async fn upgrade_leaves_only_legacy_receipts_without_an_outcome() {
+    let (dir, mut conn) = legacy_database().await;
+    let migrations = sqlx::migrate!();
+    conn.apply(migrations.iter().find(|m| m.version == 4).unwrap())
+        .await
+        .unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO approval (workspace_id,id,run_id,native_id,kind,summary,created_at,
+                              expires_at,decision,decided_at,decided_by,responded_at)
+         VALUES ('a','old','shared','n1','command','old',10,30,'allow_once',20,'aowner',50),
+                ('b','old','shared','n1','command','old',10,30,'deny',20,'bowner',25),
+                ('a','pending','arun','n2','command','pending',10,30,'allow_once',20,'aowner',NULL)",
+    )
+    .execute(&mut conn)
+    .await
+    .unwrap();
+    conn.close().await.unwrap();
+    let pool = open_database(dir.path().join("app.db")).await.unwrap();
+    let legacy: Vec<(String, String, i64, Option<bool>)> = sqlx::query_as(
+        "SELECT decision,decided_by,responded_at,allowed FROM approval WHERE id='old'
+         ORDER BY workspace_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        legacy,
+        [
+            ("allow_once".into(), "aowner".into(), 50, None),
+            ("deny".into(), "bowner".into(), 25, None),
+        ]
+    );
+    trigger(
+        &pool,
+        "immutable_approval",
+        &[
+            "UPDATE approval SET allowed=1 WHERE workspace_id='a' AND id='old'",
+            "UPDATE approval SET allowed=0 WHERE workspace_id='b' AND id='old'",
+            "UPDATE approval SET responded_at=NULL WHERE id='old'",
+        ],
+    )
+    .await;
+    trigger(
+        &pool,
+        "missing_approval_outcome",
+        &["UPDATE approval SET responded_at=25 WHERE id='pending'"],
+    )
+    .await;
+    // The daemon acted before expiry at 30, but its receipt arrived later.
+    for _ in 0..2 {
+        let receipt: (i64, bool) = sqlx::query_as(
+            "UPDATE approval SET responded_at=50,allowed=1 WHERE id='pending'
+             RETURNING responded_at,allowed",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(receipt, (50, true));
+    }
+    trigger(
+        &pool,
+        "immutable_approval",
+        &[
+            "UPDATE approval SET allowed=0 WHERE id='pending'",
+            "UPDATE approval SET allowed=NULL WHERE id='pending'",
+        ],
+    )
+    .await;
+    assert!(
+        sqlx::query("PRAGMA foreign_key_check")
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }
