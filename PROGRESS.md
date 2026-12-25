@@ -158,16 +158,22 @@ supports locked linked worktrees. Axum 0.8.9 uses tokio-tungstenite
      and expirations fail the turn. The daemon must deliver these
      even when disconnected. `review_m2_fake` found an exact capacity
      case. Releasing a single slot after ToolStarted fills the queue
-     must precede MCP dispatch. The fix cleared review and my checks
-     passed with 180 tests on the branch.
+     must precede MCP dispatch. The fix cleared review. `92f287a`
+     passed my checks with 180 tests on the branch and 210 during
+     integration. I ran the exact last-slot test 60 more times, three
+     at a time, without failures.
    - My initial journal checks passed with 197 tests. Use the exclusive
      foreground lock before crash recovery. Replay a queued terminal
      event before deciding if its continuation can be served. Bound
      each run to 512 events and 2 MiB with room for a terminal. The
-     local journal review is in progress. I ran the compiled 15-test
-     journal suite 12 more times in parallel pairs with no failures.
-3. `m2_queue` will handle admission, delivery and cursor reconciliation.
-   `m2_approvals` will expose scoped owner progress and approval routes.
+     compiled 15-test suite passed 12 more times in parallel pairs.
+     `review_m2_journal` found two gaps. Recheck authority just before
+     supplying approval to the runtime. Fence a pending claim on Stop
+     or revocation. Durably claim one prompt per continuation, including
+     a steer that became a prompt. `m2_journal` is fixing both cases.
+     No other local journal writers until this contract is committed.
+3. `m2_queue` owns admission, delivery and cursor reconciliation.
+   `m2_approvals` owns scoped owner progress and approval routes.
    Then wire the authenticated server WebSocket. Integrate
    local execution, the outbound connection and the foreground CLI.
    Check the actual loopback address before sending secrets over HTTP.
