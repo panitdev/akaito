@@ -18,7 +18,9 @@ pub(crate) fn routes(pool: SqlitePool) -> Router {
         .route("/workspaces/{workspace_id}", get(read))
         .nest(
             "/workspaces/{workspace_id}",
-            crate::product::api::routes().merge(crate::daemon::machines::routes()),
+            crate::product::api::routes()
+                .merge(crate::daemon::machines::routes())
+                .merge(crate::daemon::api::routes()),
         )
         .with_state(pool)
 }

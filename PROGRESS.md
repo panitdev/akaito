@@ -181,14 +181,22 @@ supports locked linked worktrees. Axum 0.8.9 uses tokio-tungstenite
      `./scripts/check` on main. All 210 Rust tests, 32 simulated browser
      tests and the live two-user restart test passed. No skips.
 3. `m2_queue` owns admission, delivery and cursor reconciliation.
-   `m2_approvals` owns scoped owner progress and approval routes.
-   Five polling queries in a fixture with 25,000 finished runs took
-   7.36 ms per idle poll under a write transaction. Testing selective
-   indexes to avoid scanning this history on every poll.
-   Then wire the authenticated server WebSocket. Integrate
-   per-run execution (`m2_runner`), the outbound link (`m2_transport`)
-   and then the foreground driver and CLI.
+   Then wire the authenticated server WebSocket. `m2_runner` owns
+   per-run execution. `m2_transport` owns the outbound link.
+   Integrate them before writing the foreground driver and CLI.
    Check the actual loopback address before sending secrets over HTTP.
+   - `review_m2_approvals` cleared the progress and approval routes.
+     `m2_approvals` delivered `34d6715`. My checks passed with 205
+     Rust tests and 238 on integration. I ran the compiled `http`
+     test binary with filter `approvals` six times and repeated the
+     concurrent decision test 16 times. No failures. Revocation
+     during a pending approval remains for live testing.
+   - I measured five draft polling queries against 25,000 finished
+     runs, 37,500 acknowledged commands and 25,000 historical
+     approvals. They took 7.36 ms per idle poll inside a writer
+     transaction. After indexing I saw another history scan in Stop
+     when SQLite had statistics. Recheck both query plans, including
+     expiry, after the index and join order changes.
 4. Test the actual binaries in disposable repositories, including
    registration, isolation, journal replay, progress, human approval,
    continued work on a retained checkout and revocation. Only start
