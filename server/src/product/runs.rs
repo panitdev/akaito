@@ -237,6 +237,7 @@ impl Scope {
                 .bind(&id)
                 .execute(&mut *self.tx)
                 .await?;
+                lifecycle::close_pending(&mut self.tx, &self.workspace_id, &id, self.now).await?;
                 self.command(&id, &daemon_id, "stop").await?;
                 self.activity(
                     &department_id,

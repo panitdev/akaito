@@ -132,11 +132,43 @@ supports locked linked worktrees. Axum 0.8.9 uses tokio-tungstenite
      verified owner before each affected run changes state. My final
      checks passed with 155 tests and ten more repetitions of both
      revocation tests. Merged `98297c7` on main.
+   - At `fbf111e` I ran `./scripts/check` on main. All 182 Rust tests,
+     32 simulated browser tests and one live Chromium test passed.
+     No skips. The WebSocket link and live daemon proof remain.
 2. `m2_events` is implementing contiguous run events, approval receipts
    and closure on stop or exit. `m2_fake` owns the scriptable adapter
    on the reviewed private relay. `m2_journal` owns local SQLite
    commands, ordered events, acknowledgements and crash recovery.
-3. Wire server dispatch, reconnect and WebSocket routing. Integrate
+   - The events branch rejects overlapping prompt delivery and
+     preserves receipt history on late arrival. I observed a SQLite
+     trigger collision on one repetition. The revised rollback test
+     uses distinct names on one connection. I verified the branch
+     with 169 Rust tests, then ran all 14 `daemon_events` tests 32
+     times in parallel pairs. `review_m2_events` found that a button
+     start could skip its first turn. Now require a stored TurnStarted
+     before success and a confirmed continuation before a second
+     start. Input acknowledgement alone cannot open the turn. The
+     review cleared the fix. `a158d8f` passed with 171 tests. I also ran
+     the 16 event tests 18 times in parallel pairs without failures.
+     Integration passed with 198 tests and the locked build.
+   - The fake adapter uses the same local socket for agent tools.
+     My initial checks passed with 178 Rust tests. I repeated its
+     backpressure case 60 times and both Stop cases 32 times without
+     failure. Interrupt first during a stop. Ordinary approval denials
+     and expirations fail the turn. The daemon must deliver these
+     even when disconnected. `review_m2_fake` found an exact capacity
+     case. Releasing a single slot after ToolStarted fills the queue
+     must precede MCP dispatch. The fix cleared review and my checks
+     passed with 180 tests on the branch.
+   - My initial journal checks passed with 197 tests. Use the exclusive
+     foreground lock before crash recovery. Replay a queued terminal
+     event before deciding if its continuation can be served. Bound
+     each run to 512 events and 2 MiB with room for a terminal. The
+     local journal review is in progress. I ran the compiled 15-test
+     journal suite 12 more times in parallel pairs with no failures.
+3. `m2_queue` will handle admission, delivery and cursor reconciliation.
+   `m2_approvals` will expose scoped owner progress and approval routes.
+   Then wire the authenticated server WebSocket. Integrate
    local execution, the outbound connection and the foreground CLI.
    Check the actual loopback address before sending secrets over HTTP.
 4. Test the actual binaries in disposable repositories, including
