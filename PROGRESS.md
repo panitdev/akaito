@@ -100,10 +100,40 @@ supports locked linked worktrees. Axum 0.8.9 uses tokio-tungstenite
 
 1. `m2_git` owns local registration and retained checkouts. `m2_mcp`
    owns the private per-session relay and tool filtering. These use
-   the committed local and runtime contracts. Once the server receipt
-   extension lands, `m2_machines` owns pairing and revocation.
-2. Handle events and approvals on the server. Implement local journal
-   operations and the scriptable fake after their dependencies land.
+   the committed local and runtime contracts. `m2_machines` owns
+   pairing and revocation. Review each independently and rerun the
+   Rust checks before integration.
+   - `review_m2_git` cleared registration and checkout handling.
+     My branch checks passed with 157 Rust tests. The regression for
+     replacing a repository at the same path failed before the fix.
+     Pin both the root and common Git directory at registration. I ran
+     the compiled `git` suite ten more times, including concurrent
+     creation, preservation of staged and unmerged work and replacing
+     either directory, with no failures. Review found two further
+     cases. Check correctable conflicts before pinning. Stop the Git
+     process group even if a caller cancels preparation. My updated
+     checks passed with 158 tests including the cancellation fixture.
+   - A pending approval can temporarily block a tool. Reject that call
+     and allow later calls to be checked again once the run resumes.
+     I reproduced a race in the relay test twice in 80 repetitions.
+     Waiting for initialization before sending tools fixed the race.
+     My 400 repetitions of the updated stdio test passed. After
+     `review_m2_mcp` flagged unbounded expansion of a tool reply, the
+     fake parser limits inner JSON to 32,768 values and 32 levels.
+     Full pages with 3,200 mentions still work. `ae51bbc` passed
+     the Rust checks and build with 157 tests. Integration passed
+     with 168 Rust tests and the locked build.
+   - I ran the pairing race 32 times, plus six repetitions of
+     revoking 52 unacknowledged attempts. No failures. A revoked
+     machine blocks chat, Start and human mentions even when the
+     last run is `unknown`. `review_m2_machines` confirmed the fixes.
+     Revocation now preserves expired approvals and records the
+     verified owner before each affected run changes state. My final
+     checks passed with 155 tests and ten more repetitions of both
+     revocation tests. Merged `98297c7` on main.
+2. `m2_events` is implementing contiguous run events, approval receipts
+   and closure on stop or exit. Implement local journal operations
+   and the scriptable fake after their dependencies land.
 3. Wire server dispatch, reconnect and WebSocket routing. Integrate
    local execution, the outbound connection and the foreground CLI.
    Check the actual loopback address before sending secrets over HTTP.

@@ -1,5 +1,7 @@
 //! One adapter instance serves one run, including any confirmed follow-up turns.
 
+pub mod mcp;
+
 use std::{
     path::{Component, Path, PathBuf},
     sync::Arc,
