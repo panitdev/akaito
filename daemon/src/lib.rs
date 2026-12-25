@@ -1,0 +1,65 @@
+//! Local state for the standalone Akaito daemon.
+
+mod store;
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub use store::{Pairing, Store, server_origin};
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// Neither Display nor Debug may expose a token, command payload or local path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum Error {
+    #[error(
+        "Use a private daemon directory with owner-only files. 데몬 전용 디렉터리와 파일은 소유자만 접근할 수 있어야 합니다."
+    )]
+    UnsafeStorage,
+    #[error("Cannot access the daemon database. 데몬 데이터베이스에 접근할 수 없습니다.")]
+    Storage,
+    #[error(
+        "A daemon already uses this directory. 이 디렉터리를 사용하는 데몬이 이미 실행 중입니다."
+    )]
+    Locked,
+    #[error("This daemon is already paired. 이 데몬은 이미 연결되어 있습니다.")]
+    AlreadyPaired,
+    #[error(
+        "Use an HTTPS server origin or HTTP on loopback. HTTPS 서버 주소를 사용하세요. HTTP는 루프백에서만 사용할 수 있습니다."
+    )]
+    InvalidOrigin,
+    #[error("Invalid data. 데이터가 올바르지 않습니다.")]
+    InvalidData,
+    #[error("An I/O operation failed. 입출력 작업에 실패했습니다.")]
+    Io,
+}
+
+impl From<sqlx::Error> for Error {
+    fn from(_: sqlx::Error) -> Self {
+        Self::Storage
+    }
+}
+
+impl From<std::io::Error> for Error {
+    fn from(_: std::io::Error) -> Self {
+        Self::Io
+    }
+}
+
+impl From<serde_json::Error> for Error {
+    fn from(_: serde_json::Error) -> Self {
+        Self::InvalidData
+    }
+}
+
+impl From<uuid::Error> for Error {
+    fn from(_: uuid::Error) -> Self {
+        Self::InvalidData
+    }
+}
+
+pub fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64
+}
