@@ -14,7 +14,7 @@ files, checked persistence, signed out and signed in with passwords.
 
 ### M1 plan and decisions
 
-1. `m1_schema` will own the migration and constraint tests in
+1. `m1_schema` owns the migration and constraint tests in
    `.worktrees/m1-schema`. Preserve M0 data. Scope every relation by
    workspace, keep actor identities immutable and reserve retired names.
    Keep a single active worker per issue and a single active attempt per
@@ -37,6 +37,111 @@ files, checked persistence, signed out and signed in with passwords.
    cases in SPEC §8. Have each substantial change independently reviewed,
    rerun affected checks and then `./scripts/check` on main. M2 through
    M7 and the stretch goals have not started. No owner questions are open.
+
+### M1 contract decisions
+
+- `m1_identity_plan` checked settings, chat and issue mentions against
+  the spec. Reuse ICU NFKC and full case folding from M0. Reserve the
+  department name as a mention even while the coordinator has another
+  name. Otherwise a worker could take it and prevent clearing an override.
+  Save the two settings atomically. Only a blank override restores
+  automatic naming.
+- Match bare whole tokens such as `@Backend` and `@한별`. Quote names
+  containing spaces or punctuation as `@"Juniper 2"`. Resolve in the
+  conversation once, store scalar offsets and scoped actor IDs, then
+  display current names. Preserve original message text. An agent mention
+  creates no work. Only the current worker is eligible to be mentioned
+  as the worker of an issue.
+- `m1_authority_plan` checked run authority and duplicate delivery.
+  Verify actor and target before reading a replay receipt in the same
+  short SQLite write transaction. Use a workspace, actor, optional calling
+  run and request ID, bound to the request content. Remember every
+  accepted key, including when a different key reaches an active run.
+  Otherwise a delayed retry could create another run after completion.
+- A human uses the workspace owner actor. A coordinator starts a child
+  run under the worker actor, preserving the human initiator and the
+  parent coordinator run. The corresponding activity records the caller.
+  Agent tools are separate from browser routes and require a live running
+  attempt with a verified credential. Retain only its hash. Workers may
+  comment and request review on their issue. SPEC §5 forbids worker
+  issue creation, so the §8 attribution tests must verify that rejection.
+- Browser mutations use a tagged JSON action at
+  `POST /api/workspaces/{workspace_id}/actions`. Require the M0 CSRF
+  and expected identity headers plus a UUID `Idempotency-Key`. Provide
+  scoped department and issue lists and detail reads, including the
+  conversation, attempts and activity. Bound reads and use cursors for
+  older records. No agent credential is accepted as browser auth.
+- Use SQLx `pool.begin_with("BEGIN IMMEDIATE")` for writes. It is available
+  in the locked version. Take the SQLite writer lock before checking
+  identity, target state, limits, replay and names. Keep the transaction
+  local to the database. A canceled operation must not commit a partial
+  start.
+
+### M1 work in progress
+
+- `m1_schema` drafted the product migration and the upgrade, constraint
+  and identity tests. SQLx needs a Cargo build script to detect new
+  embedded migration files on incremental builds. `server/build.rs`
+  now watches the migrations directory.
+- My in-memory populated upgrade passed SQLite's integrity and foreign
+  key checks. I checked each of the 15 business tables and every foreign
+  key for workspace scope. The author also added a regression test.
+- In a separate Chromium probe I used the saved M0 executable to register
+  and create a Korean-named workspace. The new binary reopened the same
+  directory. Both migrations were successful, the session, actor and
+  workspace IDs were unchanged and the same person created another
+  workspace and signed out.
+- `review_m1_schema` and I identified missing tests for issue opener
+  and run mismatch, agent activity without a run and duplicate Start
+  commands. The author added those cases and the reviewer cleared them.
+  I ran `cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo build --workspace --locked`.
+  All 24 Rust tests passed in the worktree and on main at `6ba813e`.
+  The M0 to M1 browser upgrade probe also passed on main. The schema
+  worktree has been removed.
+- `m1_contract` delivered product request and response types, docs/product.md
+  and contract tests at `49eefe6`. Human requests
+  use an `action` tag, agent calls a separate `tool` tag. Limit lists to
+  50 records per page. Resolve a UUID cursor within its authorized scope
+  to avoid revealing global sequence numbers.
+- `review_m1_contract` found that applying creation defaults to updates
+  could reset a custom coordinator name and run limit during a rename.
+  The author made both keys mandatory on updates and tested null, blank
+  and explicit values. I confirmed that malformations, duplicate keys,
+  out-of-scope agent fields and forged identity inputs fail parsing.
+  Rust formatting, Clippy, all 32 tests and `prettier --check docs/*.md`
+  passed. The SQLx round-trip tests include `opencode`, `in_progress`
+  and `waiting_approval`.
+- `m1_scope` delivered `098296f`, the common transaction
+  layer for authorization, replay and activity. Verify the authenticated
+  workspace, daemon and run, role, target, actor retirement, end state and
+  credential before replay. Keep raw credentials out of logs, browser
+  responses and storage. No public tool route.
+- The shared module API is `Scope::owner_read`, `Scope::human` and
+  `Scope::agent`. Write requests return `Authorized::Execute` or a saved
+  receipt. The same transaction writes activity and commits the receipt.
+  Only a new coordinator creation counts toward the five-issue cap.
+  `review_m1_scope` checked the production layer and the tests. I ran
+  the Rust formatting, Clippy and test commands above. All 40 tests
+  passed. Reuse test-only fixtures in `server/tests/support` for the next
+  modules. The quota test stages a fifth issue separately. Test real
+  concurrent attempts, replay of the fifth and a new run by the same
+  coordinator when issue creation lands.
+
+### Parallel M1 work
+
+Each writer has its own worktree and branch under `.worktrees/` and
+`akaito/` with the same name. The schema, DTOs and scope are committed.
+
+- `m1_departments` in `m1-departments` owns department operations, worker
+  naming, retirement and scoped mention resolution in `departments.rs`.
+- `m1_views` in `m1-views` owns scoped department, issue and conversation
+  reads in `views.rs`. Verify every page anchor against its exact stream.
+- `m1_runs` in `m1-runs` owns queued attempts, admission, credential
+  binding, stop, results and linked notices in `runs.rs`. Server-side
+  transitions only. No daemon transport until M2.
+- Next, independently review, verify and integrate those modules. Follow
+  with issue and chat operations including the shared Start path, HTTP
+  and tool dispatch, concurrent identity tests and the full gate.
 
 ## M0 foundation
 
