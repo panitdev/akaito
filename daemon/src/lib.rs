@@ -1,5 +1,6 @@
 //! Local state for the standalone Akaito daemon.
 
+pub mod driver;
 pub mod git;
 pub mod journal;
 pub mod link;
@@ -27,6 +28,16 @@ pub enum Error {
     Locked,
     #[error("This daemon is already paired. 이 데몬은 이미 연결되어 있습니다.")]
     AlreadyPaired,
+    #[error("Pair this daemon first. 먼저 이 데몬을 연결하세요.")]
+    NotPaired,
+    #[error("The server rejected the daemon credential. 서버에서 데몬 인증을 거부했습니다.")]
+    CredentialRejected,
+    #[error(
+        "The server returned a different workspace or daemon. 서버에서 다른 워크스페이스 또는 데몬을 반환했습니다."
+    )]
+    PairingMismatch,
+    #[error("This daemon connection was revoked. 이 데몬의 연결 권한이 취소되었습니다.")]
+    Revoked,
     #[error(
         "Use an HTTPS server origin or HTTP on loopback. HTTPS 서버 주소를 사용하세요. HTTP는 루프백에서만 사용할 수 있습니다."
     )]

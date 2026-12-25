@@ -333,6 +333,59 @@ supports locked linked worktrees. Axum 0.8.9 uses tokio-tungstenite
    - Next, `m2_owners` will exercise the authenticated owner and
      daemon routes together, including a live revocation racing an
      approval. Keep this independent of the driver and CLI checks.
+   - At `c94175f` I ran `./scripts/check` on main. All 311 Rust tests,
+     32 simulated browser tests and the live Chromium test passed.
+     No skips. In a separate loopback check I signed up two local
+     accounts on the built server and used a scripted WebSocket
+     peer. Single-use pairing, repo listing, scoped coordinator and
+     worker calls with duplicate delivery, cross-account approval
+     rejection, filtered progress, linked notices on the next human
+     prompt and both live and reconnect revocation passed. This did
+     not run the CLI or driver.
+   - `review_m2_cli` cleared the corrected storage guard by inspection.
+     Before any writes the CLI checks existing ancestors, including
+     linked checkouts and symlinks, regardless of where it starts.
+     I ran formatting, Clippy, Prettier and
+     `cargo test --locked -p akaito-daemon --test cli -- --exact unsafe_storage_never_creates_files_or_redeems_a_code_from_any_cwd invalid_settings_never_fall_back_and_bad_pair_inputs_stay_local`.
+     Both passed. I repeated it with
+     `help_and_bad_arguments_never_need_configuration_or_echo_input`
+     and `mcp_uses_only_the_relay_socket_and_keeps_stdout_clean` added.
+     Four passed and two were filtered. Repeat all cases outside Git
+     after Q3, since an outer checkout marker can mask individual failures.
+   - `m2_owners` added an authenticated HTTP and WebSocket race test.
+     My first proof passed 312 tests. `review_m2_owners` identified
+     a sensitivity gap when revocation wins. Use a late denial that
+     would otherwise be valid for either outcome and check the receipt
+     stays empty. The reviewer cleared the fix and a foreign poll
+     while an approval is ready. I ran all 312 tests again and repeated
+     the corrected race 20 times with two concurrent test processes.
+     Merged `c726edc` on main. On this commit I ran `./scripts/check`.
+     All 312 Rust tests, 32 simulated Playwright tests and one live
+     Chromium test passed.
+   - `review_m2_driver` checked the foreground library. My initial
+     proof passed 312 tests and 20 more runs of all 16 driver loopback
+     cases. This covers lost replies, a full event spool, cancellation
+     and revocation under an exclusive lock. `m2_driver` is fixing
+     cancellation observed during Sync, an inconsistent Running status
+     on a run stopped before launch, and replay fairness when one
+     request repeatedly drops the connection. I reproduced all four
+     failures before the fix and saw all five focused checks pass after
+     the first change. A slow-link test found starvation beyond a
+     single batch. The fix retains the regular scan position while
+     handling a failed request. Re-review found two remaining cases.
+     Persist cancellations before reporting any missing runs on the
+     page. After a lost tool reply, serve a peer that arrived during
+     the failed attempt before retrying the same ID.
+   - `review_m2_driver` cleared the fixes in `94ff72f`. My final
+     branch check passed 319 Rust tests. All 23 driver cases passed,
+     including a 10-run replay with a consistently busy event at
+     position 3 or 9 and a lost reply before a late launch. I ran
+     the updated two-caller check 24 more times. Integration passed
+     all 335 Rust tests and the locked build.
+   - Next `m2_full` will test the combined library with two owner
+     accounts, a disposable Git fixture and the fake. In parallel
+     `m2_cli` will wire up foreground execution and negative checks.
+     Positive CLI cases and their acceptance still depend on Q3.
 4. Test the actual binaries in disposable repositories, including
    registration, isolation, journal replay, progress, human approval,
    continued work on a retained checkout and revocation. Only start
