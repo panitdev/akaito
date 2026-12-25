@@ -6,12 +6,18 @@ publish = false
 
 [dependencies]
 axum = "0.8"
+cookie = "0.18"
+icu_casemap = "2"
+icu_normalizer = "2"
 pyratite = { version = "0.1.0", default-features = false, features = ["sqlite", "embedded", "router"] }
 serde = { version = "1", features = ["derive"] }
 sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
+tower-http = { version = "0.6", features = ["fs"] }
+url = "2"
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
 serde_json = "1"
 tempfile = "3"
+tower = { version = "0.5", features = ["util"] }
