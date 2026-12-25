@@ -131,6 +131,9 @@ files, checked persistence, signed out and signed in with passwords.
 
 Each writer has its own worktree and branch under `.worktrees/` and
 `akaito/` with the same name. The schema, DTOs and scope are committed.
+At their common base `0fc6415` I ran `./scripts/check`. All 40 Rust
+tests and 33 browser tests passed, including the M0 live restart. M1
+remains in progress.
 
 - `m1_departments` in `m1-departments` owns department operations, worker
   naming, retirement and scoped mention resolution in `departments.rs`.
@@ -139,9 +142,71 @@ Each writer has its own worktree and branch under `.worktrees/` and
 - `m1_runs` in `m1-runs` owns queued attempts, admission, credential
   binding, stop, results and linked notices in `runs.rs`. Server-side
   transitions only. No daemon transport until M2.
-- Next, independently review, verify and integrate those modules. Follow
-  with issue and chat operations including the shared Start path, HTTP
-  and tool dispatch, concurrent identity tests and the full gate.
+- During integration, call `departments::store_result_mentions` in the
+  `finish_run` transaction after inserting the worker or coordinator
+  result. Agent results should render mentions without triggering work.
+  Resolve up to 64 mentions per message. Keep excess mentions in a
+  terminal result as ordinary text so a result cannot block completion.
+- I read all three initial implementation diffs. A bare mention such
+  as `@İpek` gets a combining mark on case folding. The department
+  author is adding coverage for this and the decomposed spelling.
+  The runs author is bounding long results without rejecting the terminal
+  transition. An unknown run must keep the ownership lock and lose
+  its tool credential. An interrupted run with proven termination can
+  accept a new human request. Neither state restarts automatically.
+- `review_m1_departments` found a Thai combining mark with a zero
+  combining class, quoted email and prose boundaries and a possible
+  partial token at a result boundary. The author fixed these, added
+  Arabic punctuation and tested exact Persian and Devanagari joiners.
+  Use ICU mark categories and the normalized name. I repeated the
+  concurrent worker assignment test five times successfully.
+  Review cleared and 54 Rust tests passed at `ec7ede5`. During the
+  merge, `review_m1_runs` found one more case where a truncated result
+  could produce a partial mention before the added ellipsis.
+  `m1_departments` passed the truncation flag into mention resolution.
+  The same stored text can now correctly distinguish a literal ellipsis
+  from a clipped domain. The reviewer cleared the fix. I ran the Rust
+  checks, all 67 tests and a build for the merge at `2e7b5b9`.
+- `review_m1_runs` found that a stop for a never-admitted issue on an
+  offline machine could hold the department's only slot. I reproduced
+  that case with a second machine. Retain the issue lock until the
+  daemon confirms but count only admitted cancellations against the
+  department limit. Also accept identical delayed acknowledgements
+  during an approval without reactivating tool authority. The author
+  records `started_at` at admission and preserves it on acknowledgement.
+  The reviewer cleared both fixes. Merged at `c1cb900` after formatting,
+  Clippy and all 52 Rust tests. Repeated them on main with a successful
+  `cargo build --workspace --locked`. The runs worktree was removed.
+- `review_m1_views` cleared scoped reads. In a local in-memory
+  SQLite fixture with 5,000 issues, 25,000 attempts and 25,000 messages,
+  ordering indexes and selecting the page before joins cut a chat page
+  from about 20 ms to 0.12 ms. A direct index range keeps a deep
+  page at 0.13 ms even in a 500,000-message fixture. New cases cover
+  sibling-issue cursors and paging attempts across runtime sessions.
+  I also checked the query plan for admission with 100 queued attempts
+  in a 25,000-run fixture. Two partial indexes keep that transaction
+  short, taking about 0.1 ms in place of 300 ms for its candidate query.
+  These are local SQL timings. All 47 Rust tests, formatting and Clippy
+  passed at `dada4dc` in the views branch. I ran the same checks and
+  a build on main for `049fd41`. All 74 Rust tests passed. My Chromium
+  M0 upgrade probe also passed with migrations 1, 2 and 3. All three
+  worktrees were removed.
+
+### M1 issue and API work
+
+1. `m1_issues` in `m1-issues` owns `issues.rs` and the issue tests.
+   Use one Start transaction for a human button, a human issue mention
+   and a coordinator tool. Persist the conversation, assigned worker,
+   attempt, command, activity and receipt as applicable. Repeated
+   requests cannot change the status again. A worker requesting review
+   must not reopen a closed issue. Include rollback, concurrent starts,
+   the five-issue quota and retry cases. M1 queues follow-up human
+   input and makes no claim of actual runtime delivery.
+2. Review, verify and merge. Then `m1_api` in `m1-api` wires the product
+   routes and trusted tool dispatch to the same operations. Test two
+   real Pyratite accounts, strict input and authority, all three actor
+   roles, credential revocation, linked notices and isolation. No public
+   tool endpoint. Verify and merge before `./scripts/check` for M1.
 
 ## M0 foundation
 

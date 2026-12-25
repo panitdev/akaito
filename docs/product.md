@@ -101,6 +101,27 @@ Mention ranges count Unicode scalar values from zero, include the `@` and
 exclude the end. In `🦉 @개발`, the range is `[2, 5)`. Render the mention's
 current `name` over this range even after a rename. Department mentions
 target the coordinator's actor ID and display the department name.
+Use a whole word such as `@한별` or quote a name such as `@"Juniper 2"`.
+Escape quotes and backslashes inside the quoted name with a backslash.
+Comments and chats can contain up to 64 resolved mentions. In a runtime
+result, further mentions remain ordinary text. The server limits a result
+to 16,384 scalars, marking truncation with an ellipsis.
+
+## Starting work
+
+New issues are open. Starting a new attempt moves an issue to
+`in_progress`. A repeated Start for an active attempt returns its ID
+without changing its status. Only a human can start fresh. This retires
+the old worker and keeps the checkout. An unknown run retains ownership.
+An interrupted run requires a new human action.
+
+The issue slot limit applies across machines even after a repository
+change. A home conversation has a separate session. A run's `started_at`
+is its admission time, before the daemon acknowledgement. A pending
+stop keeps the issue locked, but a stop before admission takes no slot.
+An unknown run still holds its slot. The department's `active_runs`
+counts admitted issue attempts that are starting, running, waiting for
+approval or stopping. It excludes attempts of unknown state.
 
 ## Errors
 
