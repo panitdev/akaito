@@ -113,6 +113,7 @@ supports locked linked worktrees. Axum 0.8.9 uses tokio-tungstenite
      cases. Check correctable conflicts before pinning. Stop the Git
      process group even if a caller cancels preparation. My updated
      checks passed with 158 tests including the cancellation fixture.
+     `0e044ad` integrated with 182 Rust tests and the locked build.
    - A pending approval can temporarily block a tool. Reject that call
      and allow later calls to be checked again once the run resumes.
      I reproduced a race in the relay test twice in 80 repetitions.
@@ -132,8 +133,9 @@ supports locked linked worktrees. Axum 0.8.9 uses tokio-tungstenite
      checks passed with 155 tests and ten more repetitions of both
      revocation tests. Merged `98297c7` on main.
 2. `m2_events` is implementing contiguous run events, approval receipts
-   and closure on stop or exit. Implement local journal operations
-   and the scriptable fake after their dependencies land.
+   and closure on stop or exit. `m2_fake` owns the scriptable adapter
+   on the reviewed private relay. `m2_journal` owns local SQLite
+   commands, ordered events, acknowledgements and crash recovery.
 3. Wire server dispatch, reconnect and WebSocket routing. Integrate
    local execution, the outbound connection and the foreground CLI.
    Check the actual loopback address before sending secrets over HTTP.

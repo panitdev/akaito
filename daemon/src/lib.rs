@@ -1,5 +1,6 @@
 //! Local state for the standalone Akaito daemon.
 
+pub mod git;
 pub mod runtime;
 mod store;
 
@@ -28,6 +29,14 @@ pub enum Error {
         "Use an HTTPS server origin or HTTP on loopback. HTTPS 서버 주소를 사용하세요. HTTP는 루프백에서만 사용할 수 있습니다."
     )]
     InvalidOrigin,
+    #[error(
+        "Check the local Git root, committed revision and repository configuration. 로컬 Git 루트, 커밋된 리비전과 저장소 설정을 확인하세요."
+    )]
+    Repository,
+    #[error(
+        "Cannot verify the retained worktree. Inspect it locally before retrying. 보관된 작업 트리를 확인할 수 없습니다. 다시 시도하기 전에 로컬에서 점검하세요."
+    )]
+    Checkout,
     #[error("Invalid data. 데이터가 올바르지 않습니다.")]
     InvalidData,
     #[error("An I/O operation failed. 입출력 작업에 실패했습니다.")]
