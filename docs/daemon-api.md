@@ -66,6 +66,10 @@ the daemon cannot launch before the server commits the acknowledgement.
 If an authorized run cannot be proven stopped, keep it `unknown` with its
 session and worktree reserved. Never restart or reassign it automatically.
 
+Each affected thread records a `machine_revoked` activity with the owner
+as actor and initiator, a null `run_id`, the prior run status in `before`
+and the affected run ID in `after`.
+
 Work can queue while a paired machine is offline. After revocation,
 creating or updating a department to use that machine's repository or
 starting a run there fails with 404 `not_found`. Check the repository

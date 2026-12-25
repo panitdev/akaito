@@ -114,6 +114,12 @@ pub async fn router(
     let pool = open_database(data.join("app.db")).await.map_err(
         |_| "Cannot open workspace database. 워크스페이스 데이터베이스를 열 수 없습니다.",
     )?;
+    // Sockets do not survive a process restart. Opening an additional
+    // database handle in the running server must not invalidate live links.
+    sqlx::query("UPDATE daemon SET connection_id = NULL WHERE connection_id IS NOT NULL")
+        .execute(&pool)
+        .await
+        .map_err(|_| "Cannot reset machine connections. 기기 연결을 초기화할 수 없습니다.")?;
     let (provider, browser) = auth::browser(&data.join("auth.db"), &origin, pepper).await?;
     let api = workspace::routes(pool)
         .fallback(|| async { StatusCode::NOT_FOUND })

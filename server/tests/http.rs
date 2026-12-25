@@ -1,3 +1,5 @@
+#[path = "http/machines.rs"]
+mod machines;
 #[path = "http/product.rs"]
 mod product;
 pub mod support;

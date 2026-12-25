@@ -183,7 +183,13 @@ impl Scope {
         // Only human input can be a prompt or a queued follow-up.
         let (delivery, run_id) = if self.kind == ActorKind::Human {
             match self.active_run(department_id, issue_id).await? {
-                Some((_, RunStatus::Canceling | RunStatus::Unknown)) => (Delivery::None, None),
+                Some((id, RunStatus::Unknown)) => {
+                    if issue.is_none() || mentioned {
+                        self.check_run_machine(&id).await?;
+                    }
+                    (Delivery::None, None)
+                }
+                Some((_, RunStatus::Canceling)) => (Delivery::None, None),
                 Some((id, _)) => (Delivery::Queued, Some(id)),
                 None => match issue {
                     Some(_) if !mentioned => (Delivery::None, None),
@@ -235,7 +241,10 @@ impl Scope {
             .active_run(&issue.department_id, Some(&issue.id))
             .await?
         {
-            Some((_, RunStatus::Unknown)) => return Err(ErrorCode::RunUnknown),
+            Some((id, RunStatus::Unknown)) => {
+                self.check_run_machine(&id).await?;
+                return Err(ErrorCode::RunUnknown);
+            }
             Some(_) if fresh => return Err(ErrorCode::RunActive),
             Some((id, _)) => id,
             None => {
@@ -244,6 +253,21 @@ impl Scope {
             }
         };
         Ok(issue.receipt(Some(run_id)))
+    }
+
+    // An unknown run still owns its session and checkout. Its machine
+    // can differ from the department's current repository setting.
+    async fn check_run_machine(&mut self, run_id: &str) -> Result<(), ErrorCode> {
+        sqlx::query(
+            "SELECT 1 FROM run r
+             JOIN daemon d ON d.workspace_id = r.workspace_id AND d.id = r.daemon_id
+             WHERE r.workspace_id = ? AND r.id = ? AND d.revoked_at IS NULL",
+        )
+        .bind(&self.workspace_id)
+        .bind(run_id)
+        .fetch_one(&mut *self.tx)
+        .await?;
+        Ok(())
     }
 
     // Called only after proving inactivity in this same write transaction.
