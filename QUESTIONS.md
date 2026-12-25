@@ -56,3 +56,23 @@ Use the existing login through the CLI. Keep Codex workspace-write
 sandboxing and approvals enabled. Never use danger-full-access or bypass
 flags. Never read or copy credential files. This authorizes the checks.
 Their results are still pending.
+
+## Q3 · Private test directories outside Git checkouts (M2, open)
+
+The local CLI review found that pairing from a subdirectory or an
+unrelated directory could put the bearer credential in a Git checkout.
+The data directory must be checked before opening SQLite, independently
+of where the CLI was invoked. This protects the original checkout and
+keeps the machine credential out of source control.
+
+The checkout also contains all of our current test directories, including
+`test-results/` and the private test home. An unmodified CLI that refuses
+every Git ancestor would refuse all of them. Unix sockets additionally
+require short absolute paths. AGENTS.md allows file changes only in this
+repository.
+
+Can the tests use newly created, private, disposable directories under
+`/tmp` for daemon state, sockets, test worktrees and the disposable runtime
+checks, with cleanup limited to their own fixtures? Alternatively, specify
+another short writable test area outside Git. No extra access to existing
+files, external services, credentials or sandbox changes is requested.

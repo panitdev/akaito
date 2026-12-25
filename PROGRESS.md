@@ -2,8 +2,9 @@
 
 ## Current milestone · M2 daemon
 
-M1 passed at `d7c1fc6`. No owner questions are open. All M1 worktrees
-were removed. Block later work until M2 and earlier gates pass.
+M1 passed at `d7c1fc6`. Q3 in QUESTIONS.md is open for private CLI
+test directories. Keep those checks and the M2 gate on hold. All M1
+worktrees were removed. Block later work until M2 and earlier gates pass.
 
 1. Check the server, wire protocol and local daemon boundaries
    independently. Confirm the available Rust dependencies. Commit the
@@ -246,6 +247,28 @@ supports locked linked worktrees. Axum 0.8.9 uses tokio-tungstenite
      reserve and avoid issuing a false approval receipt. My first
      runner checks passed with 246 tests. The CLI entrypoints are
      with `review_m2_cli` for independent review.
+   - Queue integration landed at `4ea7764`. `m2_server_link` is building
+     the authenticated socket. My initial CLI proof passed 258 Rust
+     tests. `review_m2_cli` found that a different working directory
+     could allow writing to a checkout before registration. Check
+     ancestors of the data path first. Use a short fixture path for
+     Unix sockets. Await Q3 for testing outside a Git checkout.
+   - The runner fix cleared review. One retry with full buffers lets
+     the journal drain. Persistent overflow that could hide an approval
+     stops the producer. Only a successful join of the in-process fake
+     proves termination on that path. `7593be9` passed 249 Rust tests.
+     I ran the compiled `runner` hidden-approval regression 20 times,
+     `akaito_daemon` late approval and downgrade probes 24 times and
+     the ambiguous stall checks four times. The stall keeps ownership
+     and sends neither a false receipt nor dependent progress.
+     Integration passed 291 tests with three fixture inputs updated
+     for the wire change. `m2_notices` is next for coordinator prompts.
+   - I timed the local journal's replay queries over 25,000 terminal
+     pre-admission stops and one active stop. The page took 400,096
+     SQLite VM steps and the pending lookup 75,072. Both scanned
+     historical rows even after ANALYZE. `m2_replay` is indexing
+     active work and unconfirmed receipts. Preserve the original
+     replay order and bounds.
 4. Test the actual binaries in disposable repositories, including
    registration, isolation, journal replay, progress, human approval,
    continued work on a retained checkout and revocation. Only start

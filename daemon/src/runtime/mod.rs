@@ -2,6 +2,7 @@
 
 pub mod fake;
 pub mod mcp;
+pub mod runner;
 
 use std::{
     path::{Component, Path, PathBuf},
