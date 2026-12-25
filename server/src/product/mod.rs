@@ -43,6 +43,7 @@ macro_rules! object_input {
 pub mod departments;
 pub mod issues;
 pub mod runs;
+pub mod scope;
 pub mod views;
 
 use departments::DepartmentSettings;
@@ -216,4 +217,19 @@ impl ErrorCode {
 #[derive(Debug, Serialize)]
 pub struct ErrorBody {
     pub code: ErrorCode,
+}
+
+impl From<sqlx::Error> for ErrorCode {
+    fn from(error: sqlx::Error) -> Self {
+        match error {
+            sqlx::Error::RowNotFound => Self::NotFound,
+            _ => Self::Internal,
+        }
+    }
+}
+
+impl axum::response::IntoResponse for ErrorCode {
+    fn into_response(self) -> axum::response::Response {
+        (self.status(), axum::Json(ErrorBody { code: self })).into_response()
+    }
 }

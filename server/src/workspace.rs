@@ -19,7 +19,7 @@ pub(crate) fn routes(pool: SqlitePool) -> Router {
         .with_state(pool)
 }
 
-fn name_key(name: &str) -> String {
+pub(crate) fn name_key(name: &str) -> String {
     let nfkc = ComposingNormalizer::new_nfkc();
     let normalized = nfkc.normalize(name);
     let folded = CaseMapper::new().fold_string(&normalized);
