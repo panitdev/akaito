@@ -20,6 +20,73 @@ were removed. Block later work until M2 and earlier gates pass.
    isolation, revocation, local Git checkout safety and end-to-end
    journaled fake runs. Rerun the full gate on main. M3 has not started.
 
+### M2 shared contracts
+
+The planning commit is `a70470e`. `m2_server_plan`, `m2_protocol_plan`
+and `m2_local_plan` checked the M1 bindings and constraints. Git 2.56.1
+supports locked linked worktrees. Axum 0.8.9 uses tokio-tungstenite
+0.29.0. There are no known blockers from this static review.
+
+- `m2_schema` delivered `25978af`. I ran the Rust checks below, including
+  the locked build. All 93 tests passed. A populated SQLite upgrade
+  retained 75,008 records across 15 tables and passed integrity and
+  foreign key checks. Regression tests guard against replacement of
+  pending and spent digests, cursor resets, foreign approvals and
+  altered commands. Issue codes with a conditional insert and retry
+  random collisions. Store only credential hashes on the server.
+- `m2_wire` delivered the `akaito-protocol` crate and docs/protocol.md
+  in `bc7180b`. I ran the Rust checks and locked build on the branch and
+  on integration at `c557757` with 99 and 106 tests passing. A single
+  outstanding RPC per outbound WebSocket limits buffering and avoids
+  request correlation state. Use strict versioned messages, bounded
+  sync pages, opaque IDs and an 8 MiB frame limit. Preserve raw JSON
+  tool arguments for the existing strict dispatcher.
+- `review_m2_wire` verified fixes for cancellation after journal loss,
+  Unicode separators in titles and clipping long results. Check the
+  durable start acknowledgement for a missing canceling run. A null
+  acknowledgement proves launch was never authorized. Otherwise retain
+  ownership as unknown. Preserve
+  one extra scalar of terminal text for server-side truncation so a
+  clipped mention cannot be mistaken for a literal one.
+- `m2_scope` delivered `6011da3` integrated at `81c5e27`. Formatting,
+  Clippy, tests and build passed with 98 tests on the branch and 111 on
+  integration. A paired machine needs the current connection for tool
+  reads, writes and receipt replay. Fresh attempts check the actual
+  repository, including retained checkouts. Test the connection check
+  inside the admission and launch transactions once dispatch is wired.
+- `m2_owner_contract` delivered docs/daemon-api.md at `ebb6f11`.
+  Prettier and my endpoint, event, error and link checks passed.
+  Revocation prevents new work on the machine. Preserve old receipts.
+  Close unanswered requests on stop, lost authority and termination.
+  Never apply an old allow after expiry, even if it remains in history.
+- `m2_local` in `m2-local` owns the standalone daemon crate, private
+  SQLite storage, exclusive foreground lock and local journal schema.
+  Next, review these contracts and settle the runtime adapter interface.
+  Commit shared contracts before parallel implementation.
+
+### M2 decisions
+
+- The machine binds one data directory to one server and workspace.
+  `akaito pair CODE` redeems a short-lived single-use code. Use TLS
+  except on loopback. An authenticated link receives a new connection
+  ID. Recheck generation and revocation in the same transaction as all
+  effects, including tool calls. Reject stale link cleanup.
+- `akaito repo add .` registers a local Git root. Keep paths local.
+  A private data directory and exclusive process lock protect the
+  daemon. Pin the checkout and base before creating a worktree.
+  Preserve edits and unmerged commits. No automatic deletion.
+- Save commands before acknowledging, then require launch confirmation.
+  Send stops first, including for never-admitted attempts. A saved
+  stop prevents a late start. Commit the next contiguous event and
+  effects together, acknowledge the stored cursor on gaps and replay.
+  Preserve uncertain ownership and never automatically relaunch.
+- The existing message and approval IDs are durable command IDs for
+  follow-ups and responses. Confirm delivery only on runtime acceptance.
+  On successful completion with queued human input, prompt again within
+  the same attempt. Stop, crash and agent notices never auto-continue.
+  Deny expired approvals even offline. User approval always comes from
+  the verified owner.
+
 ## Gate history
 
 **M1 passed on main at `d7c1fc6` on 2026-12-25 20:22 UTC.**
