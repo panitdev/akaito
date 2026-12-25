@@ -45,9 +45,9 @@ supports locked linked worktrees. Axum 0.8.9 uses tokio-tungstenite
   Unicode separators in titles and clipping long results. Check the
   durable start acknowledgement for a missing canceling run. A null
   acknowledgement proves launch was never authorized. Otherwise retain
-  ownership as unknown. Preserve
-  one extra scalar of terminal text for server-side truncation so a
-  clipped mention cannot be mistaken for a literal one.
+  ownership as unknown. Preserve one extra scalar of terminal text for
+  server-side truncation so a clipped mention cannot be mistaken for a
+  literal one.
 - `m2_scope` delivered `6011da3` integrated at `81c5e27`. Formatting,
   Clippy, tests and build passed with 98 tests on the branch and 111 on
   integration. A paired machine needs the current connection for tool
@@ -59,10 +59,26 @@ supports locked linked worktrees. Axum 0.8.9 uses tokio-tungstenite
   Revocation prevents new work on the machine. Preserve old receipts.
   Close unanswered requests on stop, lost authority and termination.
   Never apply an old allow after expiry, even if it remains in history.
-- `m2_local` in `m2-local` owns the standalone daemon crate, private
-  SQLite storage, exclusive foreground lock and local journal schema.
-  Next, review these contracts and settle the runtime adapter interface.
-  Commit shared contracts before parallel implementation.
+- `m2_owner_types` delivered `5124428` with 118 Rust tests passing.
+  Require one JSON media type for owner mutations. Allowlist progress
+  fields so native IDs, credentials and paths stay private.
+- `m2_local` delivered `fa9a3ce` with 116 tests and the locked standalone
+  build passing. Integration passed with 128 Rust tests and both the
+  daemon and workspace builds. The daemon currently needs Unix owner permissions.
+  The store guards its private SQLite files, exclusive foreground lock
+  and one pairing. A concurrent first open hit SQLite busy once in 50
+  tests before bounded retry. Afterward I ran the compiled store test
+  with `--exact competing_pairings_cannot_replace_the_machine` 200 times
+  twice without failures. Cargo warns about the dependencies reserved
+  for the adapter and WebSocket client until their first use.
+- Local regressions cover trailing-slash symlinks, NULL cursor reset
+  after event pruning, unconfirmed runtime responses and reusing an
+  earlier continuation. Record the next acknowledgement atomically
+  with permission to continue. Keep a failed steer unacknowledged
+  for later delivery as a prompt under the same message ID.
+- Next, `m2_adapter` owns the daemon's runtime interface and bounded
+  channels. `m2_bindings` owns server type conversions at the wire
+  boundary. Review and commit both contracts before building on them.
 
 ### M2 decisions
 
