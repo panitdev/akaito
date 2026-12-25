@@ -1,10 +1,48 @@
 # Akaito progress
 
-## Current milestone · M0 foundation
+## Current milestone · M1 product model
 
-Started at `bbfeac9` on `main`. No gate has passed. The owner answered
+**M0 passed on main at `30fedd5` on 2026-12-25 19:14 UTC.**
+I ran `CARGO_BUILD_TARGET_DIR="$PWD/test-results/m0 custom target" ./scripts/check`.
+Rust formatting, Clippy, tests and build, Bun frozen install, Prettier,
+lint, TypeScript, Vite and both Playwright suites passed. All 17 Rust
+tests, 32 simulated browser tests and one real Chromium integration
+test passed. No tests skipped. The gate logged the exact custom binary.
+The live test registered two users in English and Korean, checked
+isolation, stopped the process, started another with the same SQLite
+files, checked persistence, signed out and signed in with passwords.
+
+### M1 plan and decisions
+
+1. `m1_schema` will own the migration and constraint tests in
+   `.worktrees/m1-schema`. Preserve M0 data. Scope every relation by
+   workspace, keep actor identities immutable and reserve retired names.
+   Keep a single active worker per issue and a single active attempt per
+   session and worktree. Unknown ownership must still block another start.
+2. Review and commit the schema. Settle, test and commit the Rust and
+   HTTP contracts before parallel implementation. Use typed browser
+   actions scoped to a verified owner. Agent tools enter separately
+   through the server's run-credential check. They never select an actor.
+   Use direct database fixtures for machine and repository IDs at M1.
+   Pairing, real delivery, approvals and execution belong to M2 or later.
+3. Build department settings and names, conversation and issue operations,
+   and scoped reads. A department has a repository and a runtime as in
+   the supplied settings. The issue concurrency limit defaults to two.
+   Home chat has its own session so busy workers cannot block it.
+4. Use one transactional Start path for explicit starts, human mentions
+   and coordinator tools. Persist the attempt, the command and replay
+   evidence in the same transaction. Attribute every operation and keep
+   history by IDs. Check role limits and retired names under contention.
+5. Integrate with Axum, test real two-account access and all identity
+   cases in SPEC §8. Have each substantial change independently reviewed,
+   rerun affected checks and then `./scripts/check` on main. M2 through
+   M7 and the stretch goals have not started. No owner questions are open.
+
+## M0 foundation
+
+Started at `bbfeac9` on `main`. The owner answered
 Q1 and Q2 in QUESTIONS.md at 18:44 UTC. The reviewed contract and sign-in
-shell are committed. Parallel M0 work is in separate local worktrees.
+shell are committed. The server, workspace browser and full gate are merged.
 
 ### Preflight
 
@@ -96,38 +134,59 @@ shell are committed. Parallel M0 work is in separate local worktrees.
   for a changed identity during logout and missing identity fields in
   successful responses.
 
-### In progress
+### Server and workspace browser
 
-The following worktrees under `.worktrees/` start at `2fb4c19` and use
-branches named `akaito/<worktree>`. Both sides follow docs/api.md unchanged.
+The M0 worktrees under `.worktrees/` use branches named `akaito/<worktree>`.
+Both sides follow docs/api.md, updated in `67edd1f`.
 
-- `m0_http` in `m0-http` owns the Axum server, published Pyratite router, workspace
+- `m0_http` in `m0-http` delivered `e296c3e` on main with the Axum
+  server, published Pyratite router, workspace
   handlers and two-identity integration tests. Run `akaito-server` from
   the repository root. Use `AKAITO_BIND` (default `127.0.0.1:3210`),
   `AKAITO_ORIGIN` (default `http://localhost:3210`), `AKAITO_DATA_DIR`
   (default `.akaito`), `AKAITO_WEB_DIR` (default `web/dist`) and
   `AKAITO_PEPPER` (required, private and stable across restarts).
-- `m0_workspace` in `m0-workspace` owns the signed-in workspace entry screen and browser
-  tests against the same HTTP contract. Check the verified identity
-  before rendering workspace data.
+- `m0_workspace` in `m0-workspace` delivered `4628437`, merged in
+  `334fa79`. The signed-in workspace entry screen checks the verified
+  identity before rendering workspace data. Both worktrees are removed.
 - `review_m0_http` flagged symlinks in the static web tree and a test
   with a nonexistent traversal target. The author now checks the static
   build at startup and tests against a harmless real file. Keep the
   build immutable while serving. I ran the Rust checks above plus
-  `cargo build --workspace --locked` and all 16 Rust tests passed.
+  `cargo build --workspace --locked` and all 17 Rust tests passed.
   Reopening a router alone does not prove a full process restart because
   Pyratite may still have a background task. Check that separately.
-- `review_m0_workspace` is comparing the workspace screenshots and
-  checking the workspace and identity flows. I tested the two worktree
+- `review_m0_workspace` compared the 24 workspace screenshots in both
+  languages and checked the identity flows. I tested the two worktree
   builds together in Chromium at 390 px against fresh SQLite files. Two
   accounts each created a workspace, received 404 for the other account's
   workspace and received 401 after logout.
 - The workspace creation request had an account-switch race. The
   cookie could change after the last session read but before the write.
   The contract now requires `X-Akaito-Expected-Identity` for that POST,
-  checked against the verified identity on the server. A mismatch returns 412. The browser must discard a stale response after a focus change.
+  checked against the verified identity on the server. A mismatch returns
+  HTTP 412. I verified this in Chromium and in the Rust tests, which also
+  check that neither table changed. I also paused a real form POST in
+  Chromium, signed out and registered a second account in a second tab
+  of that context, then released the POST. The browser cleared the old
+  account and draft, sent only one POST and the second account still
+  owned zero workspaces.
+- A same-account focus check could lose the result of a successful
+  creation. The author now preserves a confirmed creation until it matches
+  the user's membership and warns about ambiguous writes without repeating
+  them. The reviewer cleared the fix. I ran the web checks above,
+  including all 32 simulated browser tests. I repeated the real two-user
+  check on the merged build, and repeated the 17 Rust tests successfully.
+  Vite reports a chunk above 500 kB. Revisit where to split the web
+  bundle when adding full screens in M3.
 
-Next, verify the review fixes and merge both branches. Add a repeatable
-real browser test against the built app in a fresh data directory, then
-run all checks from main. M1 through M7 and the stretch goals have not
-started.
+### Reproducible gate
+
+`m0_gate` delivered `30fedd5`, the gate script and a real browser test against the
+built server with a fresh data directory, including a server process
+restart. My initial `./scripts/check` passed in the worktree. I confirmed
+a review finding from `review_m0_gate`. A configured Cargo output
+directory could cause the browser to run a stale binary. The author
+updated the test to use Cargo's reported executable. The reviewer
+cleared the change. I verified the path with spaces and ran
+`./scripts/check` in the worktree. All checks passed.
