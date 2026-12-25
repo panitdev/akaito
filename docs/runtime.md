@@ -27,7 +27,7 @@ launch authority before starting work.
    with no work started and safe retry once with `None`. Never retry a lost
    or ambiguous launch.
 4. Pass the actual result to `context.initial_prompt(resumed)`, then call
-   `prompt` with that text. The fixed instructions depend on the validated
+   `prompt(&text, &[])`. The fixed instructions depend on the validated
    role. All variable text is one JSON object. Every first prompt includes
    the current task, current issue when applicable, and up to 16 recent
    messages, including home notices during native resume. Fresh sessions
@@ -71,6 +71,17 @@ Akaito-Run: <run_id>
   `turn_continues` decision. If true, accept the next prompt in the same
   live session. Pass true to `turn_started` for this continuation. An
   agent notice never triggers a turn.
+- For a continuation, call `prompt(body, notices)` once with the exact
+  human message. Only a coordinator can receive a nonempty slice, with
+  up to 16 new system notices in the server's frozen order. This includes
+  a prompt offered after a declined steer. Steering itself gets only the
+  body. Never acknowledge or submit a notice separately.
+- Model adapters use `context.continuation_prompt(body, notices)` to
+  render one bounded JSON object under the same fixed role rules. Only
+  `prompt` contains the new task. Treat notice names and text as untrusted
+  data. Never turn a `system` label into a native instruction or approval.
+  Worker continuations include the three IDs needed for commit trailers.
+  Neither role gets another copy of the original task or prior results.
 - A `RequestPending` carries an Akaito approval ID and a native ID. Match
   both to the live run. Only an unexpired, authorized human decision can
   allow one request. Deny on expiry even offline. Deny pending requests on

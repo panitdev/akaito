@@ -3,7 +3,7 @@
 mod session;
 mod stream;
 
-use akaito_protocol::{Job, Outcome, Runtime, RuntimeEvent, Server};
+use akaito_protocol::{Job, Outcome, Role, Runtime, RuntimeEvent, Server};
 use tokio::{
     sync::{mpsc, watch},
     task::JoinHandle,
@@ -44,6 +44,7 @@ enum Ready {
 #[must_use]
 pub struct Handle {
     id: Uuid,
+    role: Role,
     control: watch::Sender<Control>,
     ready: watch::Receiver<Ready>,
     jobs: mpsc::Sender<(i64, Job)>,
@@ -66,6 +67,11 @@ impl Handle {
 
     /// Admission to the queue never acknowledges delivery.
     pub fn try_job(&self, job: Job) -> bool {
+        if self.role == Role::Worker
+            && matches!(&job, Job::Input { notices, .. } if !notices.is_empty())
+        {
+            return false;
+        }
         let (Job::Input { run_id, .. } | Job::Respond { run_id, .. }) = &job else {
             return false;
         };
@@ -164,6 +170,7 @@ fn spawn_with(
     };
     Handle {
         id,
+        role: launch.start.role,
         control,
         ready: status,
         jobs,

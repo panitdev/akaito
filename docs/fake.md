@@ -136,7 +136,10 @@ The [runtime contract](runtime.md) applies. One producer sends events in
 order. At 16 buffered events it waits for the consumer before advancing.
 A single control slot remains available for operations while a step is
 blocked. The adapter rejects blank prompts, forbidden controls, initial
-input over 2 MiB and follow-ups over 16,384 scalars. Attempted resume
+input over 2 MiB and follow-ups over 16,384 scalars. Only coordinator
+follow-ups accept a separate list of up to 16 validated system notices.
+The script never sees this context. An `echo` emits only the exact task,
+and notices cannot select steps or advance the script. Attempted resume
 returns `CannotResume` and steering returns `UnsupportedSteer`.
 
 - Only `respond` for the current native ID can allow once. The journal

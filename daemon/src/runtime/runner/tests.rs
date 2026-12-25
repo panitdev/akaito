@@ -1,5 +1,5 @@
 //! Exercise adapter behaviors the scriptable fake deliberately lacks.
-use akaito_protocol::{Client, InputMode, Role};
+use akaito_protocol::{ActorKind, Client, InputMode, RecentMessage};
 use async_trait::async_trait;
 use std::{
     sync::{
@@ -75,6 +75,19 @@ fn done() -> RuntimeEvent {
     finish(Outcome::Succeeded, "completed", "complete")
 }
 
+fn completions() -> Vec<RecentMessage> {
+    [
+        "Sorrel finished issue 1",
+        "Juniper가 2번 이슈를 완료했습니다.",
+    ]
+    .map(|text| RecentMessage {
+        role: ActorKind::System,
+        name: "Akaito".into(),
+        text: text.into(),
+    })
+    .into()
+}
+
 #[async_trait]
 impl Adapter for Probe {
     async fn initialize(&mut self) -> Reply<Capabilities> {
@@ -109,8 +122,17 @@ impl Adapter for Probe {
         Ok(resume_ref.is_some())
     }
 
-    async fn prompt(&mut self, text: &str) -> Reply<()> {
+    async fn prompt(&mut self, text: &str, notices: &[RecentMessage]) -> Reply<()> {
         let ctx = self.context.as_ref().unwrap();
+        let continuation =
+            self.behavior == Behavior::Late && self.steered.swap(false, Ordering::SeqCst);
+        if continuation {
+            assert_eq!(ctx.start().role, Role::Coordinator);
+            assert_eq!(text, "next");
+            assert!(notices == completions());
+        } else {
+            assert!(notices.is_empty());
+        }
         let resumed = self.behavior == Behavior::Resume;
         if self.behavior == Behavior::MissingStart {
             return ctx.emit(done()).await;
@@ -137,9 +159,9 @@ impl Adapter for Probe {
                     ctx.emit(done()).await.unwrap();
                 }));
             }
-            Behavior::Late if self.steered.load(Ordering::SeqCst) => {
-                assert_eq!(text, "next");
+            Behavior::Late if continuation => {
                 ctx.emit(done()).await?;
+                self.hold_reply().await;
             }
             Behavior::Late | Behavior::Burst | Behavior::StallSteer => {}
             Behavior::StallResponse | Behavior::AcceptedBeforeStop | Behavior::Downgrade => {
@@ -375,7 +397,7 @@ async fn steering_is_fair_under_flood_and_fences_a_burst_larger_than_the_adapter
             .await
             .unwrap();
         }
-        let handle = f.probe(behavior).await;
+        let (handle, mut checkpoints) = f.controlled(behavior).await;
         timeout(Duration::from_secs(5), async {
             while !handle.can_steer() {
                 yield_now().await;
@@ -385,14 +407,15 @@ async fn steering_is_fair_under_flood_and_fences_a_burst_larger_than_the_adapter
         .unwrap();
         let run_id = f.start.run_id;
         let message_id = Uuid::new_v4();
-        let job = |mode| Job::Input {
+        let job = |mode, notices| Job::Input {
             run_id,
             message_id,
             mode,
             body: "next".into(),
-            notices: vec![],
+            notices,
         };
-        assert!(handle.try_job(job(InputMode::Steer)));
+        assert!(!handle.try_job(job(InputMode::Steer, completions())));
+        assert!(handle.try_job(job(InputMode::Steer, vec![])));
         let cursor = f.wait(|s| s.phase == Phase::Finishing).await.through;
         if behavior == Behavior::Late {
             assert!(!handle.can_steer());
@@ -407,8 +430,18 @@ async fn steering_is_fair_under_flood_and_fences_a_burst_larger_than_the_adapter
                 journal::Ack::Continue
             );
             handle.continued(cursor);
-            assert!(handle.try_job(job(InputMode::Prompt)));
-            f.wait(|s| s.phase == Phase::Finishing).await;
+            let prompt = job(InputMode::Prompt, completions());
+            assert!(handle.try_job(prompt.clone()));
+            let release = submitted(&mut checkpoints).await;
+            assert!(handle.try_job(prompt));
+            // Both native events are already queued. Until the adapter
+            // accepts, neither a receipt nor those events may be replayed.
+            assert!(journal::pending(&f.store, run_id).await.unwrap().is_none());
+            assert!(f.events().await.is_empty());
+            release.send(()).unwrap();
+            let state = f.wait(|s| s.phase == Phase::Finishing).await;
+            assert_eq!(state.through, cursor + 2);
+            assert!(checkpoints.try_recv().is_err());
         } else {
             let deltas = if behavior == Behavior::Flood {
                 128
