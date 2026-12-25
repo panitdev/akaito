@@ -4,6 +4,8 @@ use uuid::Uuid;
 
 use crate::product::ErrorCode;
 
+pub mod api;
+
 /// Assigned by the server after authenticating a daemon. Each new link
 /// replaces the previous connection ID, even for the same machine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

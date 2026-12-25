@@ -40,6 +40,8 @@ macro_rules! object_input {
     }
 }
 
+pub(crate) use object_input;
+
 pub(crate) mod api;
 pub mod departments;
 pub mod dispatch;
@@ -53,7 +55,9 @@ use issues::IssueStatus;
 use runs::Delivery;
 
 // Unit variants would otherwise also accept {"done": null}.
-fn string_enum<'de, D: Deserializer<'de>, T: Deserialize<'de>>(input: D) -> Result<T, D::Error> {
+pub(crate) fn string_enum<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    input: D,
+) -> Result<T, D::Error> {
     T::deserialize(String::deserialize(input)?.into_deserializer())
 }
 
