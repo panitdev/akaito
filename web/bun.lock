@@ -7,6 +7,7 @@
       "dependencies": {
         "@charlotte-ui/button": "^0.1.1",
         "@charlotte-ui/input": "^0.1.0",
+        "@charlotte-ui/select": "^0.1.1",
         "@charlotte-ui/theme": "^0.1.1",
         "@fontsource-variable/geist-mono": "^6.0.0",
         "@pyratite/auth-react": "0.3.0",
@@ -37,6 +38,8 @@
     "@charlotte-ui/button": ["@charlotte-ui/button@0.1.1", "", { "dependencies": { "@charlotte-ui/utils": "^0.1.0", "class-variance-authority": "^0.7.1" }, "peerDependencies": { "framer-motion": "^12.23.12", "lucide-react": ">=0.487.0", "radix-ui": "^1.4.3", "react": "^19.0.0", "react-dom": "^19.0.0" } }, "sha512-/ZJc0G1M6la4IqYMr1qnU6cGb3iB2t7PsReTnJjGfLwXZOmH8rapOY2ihqYf7DbGyVKhQaHRwIxAnKT2FJT+ow=="],
 
     "@charlotte-ui/input": ["@charlotte-ui/input@0.1.0", "", { "dependencies": { "@charlotte-ui/utils": "^0.1.0" }, "peerDependencies": { "framer-motion": "^12.23.12", "lucide-react": ">=0.487.0", "react": "^19.0.0", "react-dom": "^19.0.0" } }, "sha512-zfnP8qwKos/gpqGhcoN3aFhLWLt81XKCyX5il1A3gy1bQiGbe4yWfoLdXM8++lLfPkdvufbIFvXFEz1ImUSoKw=="],
+
+    "@charlotte-ui/select": ["@charlotte-ui/select@0.1.1", "", { "dependencies": { "@charlotte-ui/utils": "^0.1.0" }, "peerDependencies": { "lucide-react": ">=0.487.0", "radix-ui": "^1.4.3", "react": "^19.0.0", "react-dom": "^19.0.0" } }, "sha512-2bMRRR9HN0uQDFsKYuk5B12ZtLsZOhBMaCx0BfkoZKzumxAPSpBv9nlZ2BP5lTd/wNxpsjlsTWICrIfSJfAA/A=="],
 
     "@charlotte-ui/theme": ["@charlotte-ui/theme@0.1.1", "", { "dependencies": { "tw-animate-css": "^1.3.6" }, "peerDependencies": { "tailwindcss": "^4.0.0" } }, "sha512-owppIlMxJd1HQMNDr2PWIUurPGG+c0keEw3t6hacg9IDaGKi0ACfuFDXu5LJmk2TisxfHJAz7weNoRdmFnu1JA=="],
 

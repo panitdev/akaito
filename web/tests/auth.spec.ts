@@ -14,6 +14,17 @@ test.beforeEach(async ({ page, baseURL }) => {
     const request = route.request();
     const url = new URL(request.url());
     expect(url.origin).toBe(baseURL);
+    if (url.pathname === "/api/session") {
+      expect(request.method()).toBe("GET");
+      expect(await request.headerValue("cookie")).toContain(cookie);
+      return route.fulfill({
+        json: {
+          identity_id: user.identity.id,
+          name: user.identity.display_name,
+          workspaces: [],
+        },
+      });
+    }
     if (!url.pathname.startsWith(endpoint)) return route.continue();
     expect(url.search).toBe("");
     const path = url.pathname.slice(endpoint.length);
@@ -112,6 +123,93 @@ test("registers with a local username, checks the cookie on reload and signs out
   await expect(page.getByLabel("Username or email")).toBeVisible();
   await page.reload();
   await expect(page.getByLabel("Username or email")).toBeVisible();
+});
+
+test("sign-out during creation clears the draft and list before another login", async ({
+  page,
+}) => {
+  const first = {
+    id: "2530ad24-122e-4712-a431-4b1601d2ef3e",
+    name: "First workspace",
+    actor_id: "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+  };
+  await page.route("**/api/session", (route) =>
+    route.fulfill({
+      json: {
+        identity_id: user.identity.id,
+        name: user.identity.display_name,
+        workspaces: [first],
+      },
+    }),
+  );
+  await page.goto("/");
+  await submit(page, "Username or email", user.username);
+  await submit(page, "Password", password, "flow1/password");
+  await expect(page.getByRole("combobox")).toHaveText(first.name);
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/workspaces", async (route) => {
+    expect(route.request().headers()["x-akaito-expected-identity"]).toBe(
+      user.identity.id,
+    );
+    await pending;
+    await route.fulfill({ status: 401 });
+  });
+  const posting = page.waitForRequest("**/api/workspaces");
+  await submit(page, "New workspace name", "A private draft");
+  await posting;
+  await expect(
+    page.getByRole("button", { name: "Creating workspace…" }),
+  ).toBeDisabled();
+  await page.getByRole("button", { name: "Sign out" }).press("Enter");
+  await expect(page.getByLabel("Username or email")).toBeVisible();
+  await expect(page.locator("body")).not.toContainText(/민아|First workspace/);
+
+  const nextUser = {
+    username: "daniel",
+    identity: { id: "person-b", display_name: "Daniel" },
+  };
+  const nextCookie = "pyratite_session=second-fixture";
+  await page.route("**/flow2/password", (route) =>
+    route.fulfill({
+      json: { session: nextUser, return_to: null },
+      headers: {
+        "Set-Cookie": nextCookie + "; Path=/; HttpOnly; SameSite=Strict",
+      },
+    }),
+  );
+  await page.route("**/whoami", async (route) => {
+    expect(await route.request().headerValue("cookie")).toBe(nextCookie);
+    return route.fulfill({ json: nextUser });
+  });
+  await page.route("**/api/session", async (route) => {
+    expect(await route.request().headerValue("cookie")).toBe(nextCookie);
+    return route.fulfill({
+      json: {
+        identity_id: nextUser.identity.id,
+        name: nextUser.identity.display_name,
+        workspaces: [
+          {
+            id: "c940691f-19cf-41a3-85a4-1314992bbc48",
+            name: "Second workspace",
+            actor_id: "288b0287-2e5e-4538-8187-0fb7ab375dab",
+          },
+        ],
+      },
+    });
+  });
+  await submit(page, "Username or email", nextUser.username);
+  await submit(page, "Password", password, "flow2/password");
+  await expect(page.getByRole("heading")).toHaveText(
+    nextUser.identity.display_name,
+  );
+  release();
+  await expect(page.getByLabel("New workspace name")).toHaveValue("");
+  await page.getByRole("combobox").press("Enter");
+  await expect(page.getByRole("option")).toHaveText(["Second workspace"]);
+  await expect(page.locator("body")).not.toContainText(/민아|First workspace/);
 });
 
 test("sign-in survives closed registration and clears invalid credentials", async ({
@@ -278,6 +376,11 @@ test("an account change during sign-out hides both names and allows recovery", a
     "**/whoami",
     (route) => route.fulfill({ json: sessions.shift() }),
     { times: 2 },
+  );
+  await page.route("**/api/session", (route) =>
+    route.fulfill({
+      json: { identity_id: "person-a", name: "Alice", workspaces: [] },
+    }),
   );
   await page.goto("/");
   await expect(page.getByRole("heading")).toHaveText("Alice");
