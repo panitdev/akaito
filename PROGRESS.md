@@ -2,9 +2,48 @@
 
 ## Current milestone · M2 daemon
 
-M1 passed at `d7c1fc6`. Q3 in QUESTIONS.md is open for private CLI
-test directories. Keep those checks and the M2 gate on hold. All M1
-worktrees were removed. Block later work until M2 and earlier gates pass.
+**M2 blocked on [Q3 in QUESTIONS.md](QUESTIONS.md).**
+M0 and M1 passed. On main at `21e5ed6`, `./scripts/check` passed all 336
+Rust tests, 32 simulated Playwright tests and one live Chromium test.
+No skips. The server and foreground daemon library now work together
+with the fake. This does not verify the standalone CLI.
+
+The only outstanding worktree is `.worktrees/m2-cli` on `akaito/m2-cli`
+at `21e5ed6`. It contains three reviewed, uncommitted files from
+`m2_cli` in `daemon/src/bin/akaito.rs`, `daemon/tests/cli.rs` and
+`docs/daemon.md`. Preserve it. All other M2 worktrees were merged and
+removed. No open review findings. M3 and subsequent milestones have
+not started.
+
+If the owner grants Q3, set a short private `TMPDIR` in the
+approved test area. Repeat **all** CLI cases there, including
+unsafe-path rejection, and the full locked checks. Then accept and
+merge the CLI, exercise the actual binaries together in a disposable
+Git repository, rerun `./scripts/check` on main and record the gate.
+Keep real runtime checks for M5 and M6 under the Q2 restrictions.
+
+### CLI verification still pending
+
+In `.worktrees/m2-cli` on the latest library commit I ran the commands
+below. Formatting, linting and build passed. The test run passed 342
+Rust cases including six CLI cases. The four explicit exclusions all
+require a real data directory outside Git. They compiled but remain
+unverified on the corrected CLI. These exclusions are only a record
+of the partial check. Do not use them for acceptance.
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked -- \
+  --skip pair_persists_only_a_successful_exchange_and_guards_redemption_with_the_lock \
+  --skip after_redemption_the_exit_code_depends_on_storage_and_not_the_status_pipe \
+  --skip add_requires_a_pairing_and_registers_once_while_the_daemon_is_locked \
+  --skip run_holds_ownership_through_sync_and_exits_on_revocation_or_rejection
+cargo build --workspace --locked
+prettier --check PROGRESS.md QUESTIONS.md docs/*.md
+```
+
+### M2 plan
 
 1. Check the server, wire protocol and local daemon boundaries
    independently. Confirm the available Rust dependencies. Commit the
@@ -386,6 +425,38 @@ supports locked linked worktrees. Axum 0.8.9 uses tokio-tungstenite
      accounts, a disposable Git fixture and the fake. In parallel
      `m2_cli` will wire up foreground execution and negative checks.
      Positive CLI cases and their acceptance still depend on Q3.
+   - At `acd5604` I ran `./scripts/check` on main. Passed all 335 Rust
+     tests, 32 simulated browser tests and one live Chromium test.
+     Both worktrees were then based on this commit. For the CLI
+     I built `cargo build --locked -p akaito-daemon --bin akaito`
+     and verified bilingual help, rejection of an unsafe storage
+     directory by pair, repo add and run, and invalid JSON handling
+     without disclosing a path or writing the database. Running the
+     earlier four CLI cases plus
+     `run_rejects_invalid_script_settings_before_opening_storage`
+     passed all five. Three positive tests were filtered.
+   - `review_m2_full` cleared `m2_full` in `21e5ed6`. I ran the
+     locked Rust workspace checks and build with 336 tests passing.
+     `cargo test --locked -p akaito-server --test daemon_link -- full::`
+     passed and I repeated its final binary 14 more times. Two owner
+     sessions, paired server and driver, local MCP, approval, queued
+     Korean follow-up, review request, continuation, history loss,
+     completion notices and joined shutdown on revocation all worked.
+     The fake made no edits. The test wrote separate unstaged edits
+     to the disposable checkout and the retained worktree, then
+     verified the contents and branch of both.
+   - I also exercised `akaito pair` against a live loopback server
+     with a real test code and five unsafe directory choices. No
+     machine was created and no checkout files changed. A scripted
+     peer could still redeem the same code exactly once. Revocation
+     took effect on its live link. This proves CLI rejection only.
+   - `review_m2_run` found output writes could panic on a closed pipe.
+     I reproduced exit 101 on both help and a usage error. `m2_cli`
+     corrected this and added recovery guidance if the server issues
+     a credential but local persistence fails. The reviewer cleared
+     both changes. I verified exit 0 for help and 1 for bad arguments
+     with no backtrace even under `RUST_BACKTRACE=1`. I repeated the
+     five unsafe-directory checks against the server after this fix.
 4. Test the actual binaries in disposable repositories, including
    registration, isolation, journal replay, progress, human approval,
    continued work on a retained checkout and revocation. Only start
