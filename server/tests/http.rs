@@ -1,3 +1,5 @@
+#[path = "http/approvals.rs"]
+mod approvals;
 #[path = "http/machines.rs"]
 mod machines;
 #[path = "http/product.rs"]

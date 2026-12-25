@@ -1,5 +1,8 @@
 //! Owner-facing machines, run progress and approvals. See docs/daemon-api.md.
 
+mod http;
+pub(crate) use http::routes;
+
 use axum::{
     Json,
     extract::{
