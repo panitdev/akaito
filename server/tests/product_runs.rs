@@ -378,6 +378,15 @@ async fn worker_result_and_home_notice_are_scoped_attributed_and_idempotent() {
     let (a, b) = (a.unwrap(), b.unwrap());
     assert_ne!(a.is_some(), b.is_some());
     let result_id = a.or(b).unwrap();
+    let mentioned: Vec<String> = sqlx::query_scalar(
+        "SELECT actor_id FROM message_mention WHERE workspace_id = ? AND message_id = ? ORDER BY start",
+    )
+    .bind(ws.workspace_id.to_string())
+    .bind(&result_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(mentioned, [team.coordinator_id.to_string()]);
     assert_eq!(
         ws.finish(&pool, run, Succeeded, "different").await,
         Err(IdempotencyConflict)
@@ -839,6 +848,42 @@ async fn start_and_completion_roll_back_all_effects_on_failure() {
         read_issue(&pool, &credential, issue).await,
         Err(Unauthorized)
     );
+}
+
+#[tokio::test]
+async fn only_a_literal_trailing_ellipsis_delimits_a_result_mention_even_on_replay() {
+    let (_dir, pool) = database().await;
+    let ws = TestWorkspace::create(&pool, IdentityId::new()).await;
+    let prefix = " ".repeat(16_377) + "@Tansy";
+    for (seed, suffix, expected) in [(1, ".domain", false), (2, "…", true)] {
+        let team = Team::create(&pool, &ws, seed).await;
+        let body = format!("{prefix}{suffix}");
+        let finish = || ws.finish(&pool, team.worker_run, Succeeded, &body);
+        let id = finish().await.unwrap().unwrap();
+        assert_eq!(finish().await, Ok(None));
+        let stored: String = sqlx::query_scalar(
+            "SELECT body FROM message WHERE workspace_id = ? AND id = ? AND kind = 'result'",
+        )
+        .bind(ws.workspace_id.to_string())
+        .bind(&id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(stored, format!("{prefix}…"));
+        let mentions: Vec<(i64, i64, String)> = sqlx::query_as(
+            "SELECT start, end, actor_id FROM message_mention WHERE workspace_id = ? AND message_id = ?",
+        )
+        .bind(ws.workspace_id.to_string())
+        .bind(&id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        if expected {
+            assert_eq!(mentions, [(16_377, 16_383, team.worker_id.to_string())]);
+        } else {
+            assert!(mentions.is_empty(), "{mentions:?}");
+        }
+    }
 }
 
 #[tokio::test]

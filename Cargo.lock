@@ -20,6 +20,7 @@ dependencies = [
  "cookie",
  "icu_casemap",
  "icu_normalizer",
+ "icu_properties",
  "pyratite",
  "serde",
  "serde_json",

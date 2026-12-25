@@ -122,7 +122,7 @@ pub async fn mark_running(
 // Bound both daemon-supplied fields to the message limit. Preserve line
 // breaks and tabs, replace other control characters and flag truncation
 // visibly. Normalize before comparing replays as well as before storage.
-fn bounded_text(text: &str) -> String {
+fn bounded_text(text: &str) -> (String, bool) {
     let mut chars = text.chars();
     let mut body: String = chars
         .by_ref()
@@ -133,11 +133,12 @@ fn bounded_text(text: &str) -> String {
             _ => c,
         })
         .collect();
-    if chars.next().is_some() {
+    let truncated = chars.next().is_some();
+    if truncated {
         body.pop();
         body.push('…');
     }
-    body
+    (body, truncated)
 }
 
 /// Record the authoritative outcome alongside its event. The caller must
@@ -176,8 +177,8 @@ pub async fn finish_run(
     .bind(&run_id)
     .fetch_one(&mut **tx)
     .await?;
-    let result = bounded_text(result);
-    let native_stop_reason = native_stop_reason.map(bounded_text);
+    let (result, truncated) = bounded_text(result);
+    let native_stop_reason = native_stop_reason.map(|reason| bounded_text(reason).0);
     let previous: RunStatus = target.try_get("status")?;
     if previous == status {
         let same_result = status == Unknown || sqlx::query_scalar::<_, bool>(
@@ -236,6 +237,8 @@ pub async fn finish_run(
     .bind(now)
     .execute(&mut **tx)
     .await?;
+    crate::product::departments::store_result_mentions(tx, &workspace_id, &result_id, truncated)
+        .await?;
 
     if let Some(issue_id) = target.try_get::<Option<&str>, _>("issue_id")? {
         sqlx::query(
