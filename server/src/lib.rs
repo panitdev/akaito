@@ -121,7 +121,7 @@ pub async fn router(
         .await
         .map_err(|_| "Cannot reset machine connections. 기기 연결을 초기화할 수 없습니다.")?;
     let (provider, browser) = auth::browser(&data.join("auth.db"), &origin, pepper).await?;
-    let api = workspace::routes(pool)
+    let api = workspace::routes(pool.clone())
         .fallback(|| async { StatusCode::NOT_FOUND })
         .layer(middleware::from_fn_with_state(
             provider,
@@ -131,6 +131,7 @@ pub async fn router(
     Ok(Router::new()
         .nest("/api", api)
         .nest("/auth", browser)
+        .merge(daemon::link::routes(pool))
         .route_service("/", ServeFile::new(&index))
         .route_service("/index.html", ServeFile::new(index))
         .nest_service("/assets", ServeDir::new(assets))
