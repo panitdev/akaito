@@ -99,7 +99,7 @@ pre {
   font-size: inherit;
 }
 
-/* The directory validates credentials. Don't mark any nonempty input as valid. */
+/* A nonempty field alone does not imply valid credentials or a valid name. */
 .auth input + div {
   display: none;
 }
@@ -123,6 +123,18 @@ pre {
   box-shadow: none;
 }
 
+.auth [data-slot="select-trigger"] {
+  min-height: 38px;
+  height: auto;
+  border-radius: 12px;
+  font-size: inherit;
+  padding: 6px 12px;
+}
+
+[data-slot="select-item"] {
+  overflow-wrap: anywhere;
+}
+
 .auth button:focus-visible,
 .auth .group:focus-within {
   outline: 2px solid var(--foreground);
@@ -132,6 +144,11 @@ pre {
 @media (max-width: 820px) {
   .auth {
     padding: 20px 16px;
+  }
+  .auth [data-slot="select-trigger"],
+  [data-slot="select-item"] {
+    min-height: 44px;
+    font-size: 16px;
   }
   .auth input {
     height: 44px;

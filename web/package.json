@@ -13,6 +13,7 @@
   "dependencies": {
     "@charlotte-ui/button": "^0.1.1",
     "@charlotte-ui/input": "^0.1.0",
+    "@charlotte-ui/select": "^0.1.1",
     "@charlotte-ui/theme": "^0.1.1",
     "@fontsource-variable/geist-mono": "^6.0.0",
     "@pyratite/auth-react": "0.3.0",

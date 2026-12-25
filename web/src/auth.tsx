@@ -7,9 +7,10 @@ import {
   useAuthController,
 } from "@pyratite/auth-react";
 import { PyratiteClient, PyratiteError, type Session } from "@pyratite/client";
-import { CircleAlert, LoaderCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Loading, Problem } from "./feedback";
 import { text } from "./text";
+import { WorkspaceEntry } from "./workspace";
 
 const client = new PyratiteClient({
   baseUrl: `${location.origin}/auth`,
@@ -21,24 +22,6 @@ const client = new PyratiteClient({
       signal: AbortSignal.timeout(20_000),
     }),
 });
-
-function Loading({ children }: { children: string }) {
-  return (
-    <p role="status" className="flex items-center gap-2 text-muted-foreground">
-      <LoaderCircle size={16} className="animate-spin" aria-hidden />
-      {children}
-    </p>
-  );
-}
-
-function Problem({ children }: { children: string }) {
-  return (
-    <p role="alert" className="flex items-start gap-2 text-destructive">
-      <CircleAlert size={16} className="mt-0.5 shrink-0" aria-hidden />
-      {children}
-    </p>
-  );
-}
 
 type Step = "username" | "identifier" | "register" | "password" | "totp";
 
@@ -294,7 +277,9 @@ export function Auth() {
   const [session, setSession] = useState<
     Session | null | "checking" | "missing" | "failed" | "changed"
   >("checking");
-  const [logout, setLogout] = useState<"idle" | "busy" | "failed">("idle");
+  const [logout, setLogout] = useState<
+    "idle" | "busy" | "failed" | "unconfirmed"
+  >("idle");
 
   // A retry must still confirm the identity from the completed flow.
   const expectedId = useRef<string | null>(null);
@@ -321,6 +306,11 @@ export function Auth() {
     void check();
   }, [check]);
 
+  const endSession = useCallback((reason: "changed" | null) => {
+    expectedId.current = null;
+    setSession(reason);
+  }, []);
+
   async function signOut() {
     setLogout("busy");
     try {
@@ -328,7 +318,7 @@ export function Auth() {
     } catch (error) {
       // A 401 can mean either an expired session or a rejected CSRF check.
       if (!(error instanceof PyratiteError && error.status === 401)) {
-        setLogout("failed");
+        setLogout("unconfirmed");
         return;
       }
     }
@@ -345,12 +335,12 @@ export function Auth() {
       return;
     }
     if (response !== null) {
-      setLogout("failed");
+      if (id && response && session !== "changed") setSession(response.session);
+      setLogout(id ? "failed" : "unconfirmed");
       return;
     }
-    expectedId.current = null;
     setLogout("idle");
-    setSession(null);
+    endSession(null);
   }
 
   if (session === "checking") return <Loading>{text.checking}</Loading>;
@@ -372,14 +362,26 @@ export function Auth() {
     );
   }
   if (!session) return <SignIn onComplete={check} />;
+  if (typeof session === "object" && logout === "idle") {
+    return (
+      <WorkspaceEntry
+        key={session.identity.id}
+        identityId={session.identity.id}
+        onSessionEnd={endSession}
+        onSignOut={signOut}
+      />
+    );
+  }
   return (
     <>
-      {session === "changed" ? (
-        <Problem>{text.changedSession}</Problem>
-      ) : (
+      {typeof session === "object" && logout === "failed" && (
         <h1>{session.identity.display_name || session.username}</h1>
       )}
-      {logout === "failed" && <Problem>{text.signOutError}</Problem>}
+      {logout === "failed" || logout === "unconfirmed" ? (
+        <Problem>{text.signOutError}</Problem>
+      ) : session === "changed" ? (
+        <Problem>{text.changedSession}</Problem>
+      ) : null}
       <Button loading={logout === "busy"} onClick={signOut}>
         {text.signOut}
       </Button>
