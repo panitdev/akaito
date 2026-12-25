@@ -76,9 +76,37 @@ supports locked linked worktrees. Axum 0.8.9 uses tokio-tungstenite
   earlier continuation. Record the next acknowledgement atomically
   with permission to continue. Keep a failed steer unacknowledged
   for later delivery as a prompt under the same message ID.
-- Next, `m2_adapter` owns the daemon's runtime interface and bounded
-  channels. `m2_bindings` owns server type conversions at the wire
-  boundary. Review and commit both contracts before building on them.
+- At `87d0d1e` I reran `./scripts/check` on main. The earlier gates
+  passed with 128 Rust tests, 32 simulated browser tests and one live
+  Chromium test. No skips. The live daemon flow is still outstanding.
+- `m2_bindings` delivered `e9e7a55` with 135 tests. Exhaustive wire
+  conversions drop private progress fields. `m2_adapter` delivered
+  `13f3c10` with 137 tests. Its test double exercises backpressure,
+  receiver loss, resume fallback and distinct cancellation and
+  completion. The runtime queue holds 16 events. Integration passed
+  with 144 tests and the locked build.
+- `m2_ack` owns the server approval receipt migration and contract.
+  A human permission may expire before reaching a machine. Store the
+  actual response independently and reject conflicting replay.
+  Acknowledge accepted inputs before replaying a later turn finish.
+  Record a response after the pending event and before dependent events.
+  Resend unlaunched stops until their sequenced cancellation arrives.
+
+### M2 implementation order
+
+1. `m2_git` owns local registration and retained checkouts. `m2_mcp`
+   owns the private per-session relay and tool filtering. These use
+   the committed local and runtime contracts. Once the server receipt
+   extension lands, `m2_machines` owns pairing and revocation.
+2. Handle events and approvals on the server. Implement local journal
+   operations and the scriptable fake after their dependencies land.
+3. Wire server dispatch, reconnect and WebSocket routing. Integrate
+   local execution, the outbound connection and the foreground CLI.
+   Check the actual loopback address before sending secrets over HTTP.
+4. Test the actual binaries in disposable repositories, including
+   registration, isolation, journal replay, progress, human approval,
+   continued work on a retained checkout and revocation. Only start
+   M3 after the complete gate passes on main.
 
 ### M2 decisions
 
