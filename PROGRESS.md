@@ -309,6 +309,30 @@ supports locked linked worktrees. Axum 0.8.9 uses tokio-tungstenite
      from the runner and must render them as untrusted context.
      Worker follow-ups preserve all three commit trailer IDs.
      During integration 296 Rust tests and the locked build passed.
+   - `m2_driver` is implementing the foreground library on `598e012`.
+     Keep ordinary disconnects separate from lost authority. Verify
+     both IDs, reconcile both cursor lists before polling and keep
+     each call ID stable across a missing reply.
+   - Server link review cleared the stalled-write fix. My corrected
+     proof passed 287 tests, including 24 further repetitions each of
+     the stalled Welcome and mid-registration generation rotation
+     checks. Repeated both public timeout checks against the rebuilt
+     binary. At 64 connected machines, 12 polls each with a 250 ms
+     pause, all 768 succeeded. With 32 clients polling without delay
+     I saw nine errors, several at the five-second SQLite busy limit.
+     `m2_server_link` is testing fair access to SQLite for daemon
+     traffic. Keep all socket I/O outside the critical section.
+   - `review_m2_server_link` cleared the FIFO queue in `f2f30f2`.
+     The same 64-link test now peaked at 254 ms. All 8,448 polls
+     succeeded across four loads with the existing deadlines, including
+     3,840 continuous polls over 64 links. I checked for duplicate
+     registrations, stale presence, integrity and foreign key errors.
+     No failures. The branch passed 288 Rust tests, eight more runs
+     of the 13 link tests and 24 repeats of both stalled-write tests.
+     Integration passed with 311 Rust tests and the locked build.
+   - Next, `m2_owners` will exercise the authenticated owner and
+     daemon routes together, including a live revocation racing an
+     approval. Keep this independent of the driver and CLI checks.
 4. Test the actual binaries in disposable repositories, including
    registration, isolation, journal replay, progress, human approval,
    continued work on a retained checkout and revocation. Only start

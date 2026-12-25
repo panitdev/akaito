@@ -7,6 +7,7 @@ use crate::product::ErrorCode;
 pub mod api;
 mod convert;
 pub mod events;
+pub(crate) mod link;
 pub mod machines;
 pub mod queue;
 
