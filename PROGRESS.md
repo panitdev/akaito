@@ -68,28 +68,31 @@ on main before starting parallel work in local worktrees.
 - `foundation_contract` prepared the schema, API types, migration tests
   and docs/api.md. The two workspace actor references are deferred until
   commit, so a single transaction must create both the owner and system
-  actors in the right roles. `review_contract` found two problems, both
-  reproduced independently.
-  - Serde accepted `["Studio"]` in addition to a JSON object. Enforce
-    object input, keep duplicate and unknown fields rejected, and assert
-    the HTTP rejection status.
-  - The identity tests accepted any constraint failure. With the identity
-    trigger removed in memory, unrelated foreign key and uniqueness
-    constraints produced the same low error byte. Check the trigger itself.
+  actors in the right roles. `review_contract` found two problems. I
+  reproduced both and the author fixed them. The reviewer cleared the
+  changes. The extractor now rejects arrays, duplicate and unknown
+  fields with 422. The SQL tests check exact identity trigger failures
+  even when a transaction updates the parent reference first.
 - I ran `cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked`
   and `prettier --check PROGRESS.md QUESTIONS.md docs/api.md`. All passed,
-  including five tests. The tests cover reopening a migrated file, two
+  including six tests. The tests cover reopening a migrated file, two
   pooled connections, invalid workspace and role references, immutable
   identities, request validation and response serialization. They do not
   yet prove HTTP isolation.
-- With the first writer finished, `auth_web` is the only product writer.
-  The independent sign-in shell uses the published Pyratite browser
-  interface. It does not consume the uncommitted Akaito API.
-  `review_auth_web` is comparing 24 sign-in and registration screenshots
+- The local documentation commit `c3ebbdd` succeeded with the owner's
+  Git authorization.
+- `auth_web` prepared sign-in with the published Pyratite browser
+  interface. I ran `cd web && bun install --frozen-lockfile && bun run format:check && bun run lint && bun run build && bun run test`.
+  All seven browser tests passed with simulated responses. This is separate
+  from the pending server integration test.
+- `review_auth_web` compared 24 sign-in and registration screenshots
   with the reference forms. The two new screens extend the settings
-  form because the supplied layout starts after sign-in.
+  form because the supplied layout starts after sign-in. I reproduced a
+  rejected logout being shown as successful and a changed cookie showing
+  a different identity after login. Also fix the signup input losing its
+  caret when validation changes, and check the exact submission endpoints.
 
-Next, verify the web component and return the two schema findings to the
-contract author when the writer slot is free. Review fixes and commit the
-contract and the web component separately. M1 through M7 and the stretch
-goals have not started.
+`auth_web` is the sole writer addressing the browser findings. Next, review
+the fixes and commit the web component separately before the server and
+workspace UI worktrees. M1 through M7 and the stretch goals have not
+started.
