@@ -68,38 +68,8 @@ impl TestWorkspace {
         key: Uuid,
         action: HumanAction,
     ) -> Result<Receipt, ErrorCode> {
-        let mut scope =
-            match Scope::human(pool, self.identity, self.workspace_id, key, &action).await? {
-                Authorized::Execute(scope) => scope,
-                Authorized::Replay(receipt) => return Ok(receipt),
-            };
-        let receipt = match action {
-            HumanAction::CreateDepartment { settings } => scope.create_department(settings).await?,
-            HumanAction::Chat {
-                department_id,
-                body,
-            } => scope.chat(department_id, &body).await?,
-            HumanAction::CreateIssue {
-                department_id,
-                title,
-                body,
-                ..
-            } => {
-                scope
-                    .create_issue(Some(department_id), &title, &body)
-                    .await?
-            }
-            HumanAction::Comment { issue_id, body } => scope.comment(issue_id, &body).await?,
-            HumanAction::StartIssue { issue_id, fresh } => {
-                scope.start_issue(issue_id, fresh).await?
-            }
-            HumanAction::SetStatus { issue_id, status } => {
-                scope.set_status(issue_id, status).await?
-            }
-            HumanAction::StopRun { target_run_id } => scope.stop_run(target_run_id).await?,
-            _ => unreachable!(),
-        };
-        scope.commit(receipt).await
+        akaito_server::product::dispatch::human(pool, self.identity, self.workspace_id, key, action)
+            .await
     }
 
     async fn owner(&self, pool: &SqlitePool) -> Scope {
@@ -139,19 +109,13 @@ async fn agent(
     key: Uuid,
     tool: Tool,
 ) -> Result<Receipt, ErrorCode> {
-    let mut scope = match Scope::agent(pool, credential, key, &tool).await? {
-        Authorized::Execute(scope) => scope,
-        Authorized::Replay(receipt) => return Ok(receipt),
+    use akaito_server::product::dispatch::{self, ToolReply};
+    let payload = serde_json::to_vec(&tool).unwrap();
+    let ToolReply::Receipt(receipt) = dispatch::agent(pool, credential, key, &payload).await?
+    else {
+        panic!("expected a mutation receipt");
     };
-    let receipt = match tool {
-        Tool::CreateIssue { title, body } => scope.create_issue(None, &title, &body).await?,
-        Tool::Comment { issue_id, body } => scope.comment(issue_id, &body).await?,
-        Tool::StartIssue { issue_id } => scope.start_issue(issue_id, false).await?,
-        Tool::SetStatus { issue_id, status } => scope.set_status(issue_id, status).await?,
-        Tool::RequestReview { issue_id } => scope.request_review(issue_id).await?,
-        _ => unreachable!(),
-    };
-    scope.commit(receipt).await
+    Ok(receipt)
 }
 
 async fn count(pool: &SqlitePool, sql: &str) -> i64 {

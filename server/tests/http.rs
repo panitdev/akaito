@@ -1,3 +1,7 @@
+#[path = "http/product.rs"]
+mod product;
+pub mod support;
+
 use akaito_server::{open_database, router};
 use axum::{
     Router,

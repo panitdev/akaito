@@ -16,6 +16,7 @@ pub(crate) fn routes(pool: SqlitePool) -> Router {
         .route("/session", get(session))
         .route("/workspaces", post(create))
         .route("/workspaces/{workspace_id}", get(read))
+        .nest("/workspaces/{workspace_id}", crate::product::api::routes())
         .with_state(pool)
 }
 
@@ -79,13 +80,11 @@ async fn read(
     Ok(Json(workspace))
 }
 
-async fn create(
-    Extension(identity): Extension<Identity>,
-    State(pool): State<SqlitePool>,
-    headers: HeaderMap,
-    body: Result<Json<CreateWorkspace>, JsonRejection>,
-) -> Result<(StatusCode, Json<Workspace>), StatusCode> {
-    // A different tab may have replaced the session since this form opened.
+// A different tab may have replaced the session since this form opened.
+pub(crate) fn expected_owner(
+    headers: &HeaderMap,
+    identity: &Identity,
+) -> Result<String, StatusCode> {
     let owner = identity.id.to_string();
     if !headers
         .get_all("x-akaito-expected-identity")
@@ -94,6 +93,16 @@ async fn create(
     {
         return Err(StatusCode::PRECONDITION_FAILED);
     }
+    Ok(owner)
+}
+
+async fn create(
+    Extension(identity): Extension<Identity>,
+    State(pool): State<SqlitePool>,
+    headers: HeaderMap,
+    body: Result<Json<CreateWorkspace>, JsonRejection>,
+) -> Result<(StatusCode, Json<Workspace>), StatusCode> {
+    let owner = expected_owner(&headers, &identity)?;
     let Json(input) = body.map_err(|error| error.status())?;
     let workspace = Workspace {
         id: Uuid::new_v4().to_string(),

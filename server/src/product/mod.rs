@@ -40,7 +40,9 @@ macro_rules! object_input {
     }
 }
 
+pub(crate) mod api;
 pub mod departments;
+pub mod dispatch;
 pub mod issues;
 pub mod runs;
 pub mod scope;
