@@ -1,5 +1,9 @@
 #[path = "daemon_link/frames.rs"]
 mod frames;
+#[path = "daemon_link/owner.rs"]
+mod owner;
+#[path = "daemon_link/owners.rs"]
+mod owners;
 #[path = "daemon_link/runs.rs"]
 mod runs;
 pub mod support;
@@ -26,6 +30,7 @@ type Socket = WebSocketStream<TcpStream>;
 
 struct Instance {
     addr: SocketAddr,
+    http: axum::Router,
     pool: SqlitePool,
     server: JoinHandle<()>,
     _root: TempDir,
@@ -56,6 +61,7 @@ impl Instance {
         .await
         .unwrap();
         let pool = open_database(data.join("app.db")).await.unwrap();
+        let http = app.clone();
         let server = tokio::spawn(async move {
             axum::serve(
                 listener,
@@ -66,6 +72,7 @@ impl Instance {
         });
         Self {
             addr,
+            http,
             pool,
             server,
             _root: root,
