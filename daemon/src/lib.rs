@@ -1,5 +1,6 @@
 //! Local state for the standalone Akaito daemon.
 
+pub mod runtime;
 mod store;
 
 use std::time::{SystemTime, UNIX_EPOCH};
