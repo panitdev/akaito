@@ -10,6 +10,7 @@ use sqlx::{Row, Sqlite, SqlitePool, Transaction};
 use uuid::Uuid;
 
 use super::{ErrorCode, HumanAction, Receipt, Tool, views::ActorKind};
+use crate::daemon::{self, Connection};
 
 pub(crate) fn now_ms() -> i64 {
     SystemTime::now()
@@ -27,15 +28,28 @@ pub(crate) fn credential_hash(secret: &[u8; 32]) -> [u8; 32] {
 pub struct RunCredential {
     workspace_id: Uuid,
     daemon_id: Uuid,
+    connection_id: Option<Uuid>,
     run_id: Uuid,
     hash: [u8; 32],
 }
 
 impl RunCredential {
+    pub fn on_link(connection: Connection, run_id: Uuid, secret: [u8; 32]) -> Self {
+        Self {
+            workspace_id: connection.workspace_id,
+            daemon_id: connection.daemon_id,
+            connection_id: Some(connection.connection_id),
+            run_id,
+            hash: credential_hash(&secret),
+        }
+    }
+
+    /// Only valid for unpaired M1 fixtures.
     pub fn new(workspace_id: Uuid, daemon_id: Uuid, run_id: Uuid, secret: [u8; 32]) -> Self {
         Self {
             workspace_id,
             daemon_id,
+            connection_id: None,
             run_id,
             hash: credential_hash(&secret),
         }
@@ -79,17 +93,12 @@ impl Scope {
         identity: IdentityId,
         workspace_id: Uuid,
     ) -> Result<Self, ErrorCode> {
-        let workspace_id = workspace_id.to_string();
-        let actor_id: String = sqlx::query_scalar(
-            "SELECT owner_actor_id FROM workspace WHERE workspace_id = ? AND owner_identity_id = ?",
-        )
-        .bind(&workspace_id)
-        .bind(identity.to_string())
-        .fetch_one(&mut *tx)
-        .await?;
+        let actor_id = daemon::owner(&mut tx, identity, workspace_id)
+            .await?
+            .to_string();
         Ok(Self {
             tx,
-            workspace_id,
+            workspace_id: workspace_id.to_string(),
             initiated_by: actor_id.clone(),
             actor_id,
             kind: ActorKind::Human,
@@ -115,13 +124,25 @@ impl Scope {
         match action {
             HumanAction::CreateDepartment { settings }
             | HumanAction::UpdateDepartment { settings, .. } => {
-                sqlx::query("SELECT 1 FROM repository WHERE workspace_id = ? AND id = ?")
-                    .bind(&scope.workspace_id)
-                    .bind(settings.repository_id.to_string())
-                    .fetch_one(&mut *scope.tx)
-                    .await?;
+                let revoked: bool = sqlx::query_scalar(
+                    "SELECT d.revoked_at IS NOT NULL FROM repository r
+                     JOIN daemon d ON d.workspace_id = r.workspace_id AND d.id = r.daemon_id
+                     WHERE r.workspace_id = ? AND r.id = ?",
+                )
+                .bind(&scope.workspace_id)
+                .bind(settings.repository_id.to_string())
+                .fetch_one(&mut *scope.tx)
+                .await?;
                 if let HumanAction::UpdateDepartment { department_id, .. } = action {
                     scope.department(*department_id).await?;
+                }
+                // A lost response may still be retrieved after revocation,
+                // but a new request cannot assign this repository.
+                if revoked {
+                    return match scope.receipt(key, action).await? {
+                        replay @ Authorized::Replay(_) => Ok(replay),
+                        Authorized::Execute(_) => Err(ErrorCode::NotFound),
+                    };
                 }
             }
             HumanAction::Chat { department_id, .. } => scope.department(*department_id).await?,
@@ -154,6 +175,19 @@ impl Scope {
         } else {
             pool.begin_with("BEGIN IMMEDIATE").await?
         };
+        if let Some(connection_id) = credential.connection_id {
+            Connection {
+                workspace_id: credential.workspace_id,
+                daemon_id: credential.daemon_id,
+                connection_id,
+            }
+            .check(&mut tx)
+            .await?;
+        } else if !daemon::is_unpaired(&mut tx, credential.workspace_id, credential.daemon_id)
+            .await?
+        {
+            return Err(ErrorCode::Unauthorized);
+        }
         let workspace_id = credential.workspace_id.to_string();
         let run_id = credential.run_id.to_string();
         let row = sqlx::query(

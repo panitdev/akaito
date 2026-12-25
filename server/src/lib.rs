@@ -1,5 +1,6 @@
 mod auth;
 pub mod contract;
+pub mod daemon;
 pub mod product;
 mod workspace;
 

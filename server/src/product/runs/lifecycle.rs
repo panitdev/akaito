@@ -5,6 +5,7 @@ use sqlx::{Row, Sqlite, SqlitePool, Transaction};
 use uuid::Uuid;
 
 use super::{ErrorCode, RunStatus};
+use crate::daemon::is_unpaired;
 use crate::product::scope::{credential_hash, now_ms};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -13,17 +14,34 @@ pub struct ReservedStart {
     pub run_id: Uuid,
 }
 
-/// Claim one eligible start in durable insertion order. Admission counts all
-/// issue writers in the department, even if a settings change has moved new
-/// work to another daemon. Home turns never need an issue slot. started_at
-/// records admission, so stopping an undispatched queued attempt can hold
-/// its own worktree without consuming a department slot.
+/// For unpaired M1 fixtures only. Paired machines use [reserve_start_in].
 pub async fn reserve_start(
     pool: &SqlitePool,
     workspace_id: Uuid,
     daemon_id: Uuid,
 ) -> Result<Option<ReservedStart>, ErrorCode> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    if !is_unpaired(&mut tx, workspace_id, daemon_id).await? {
+        return Ok(None);
+    }
+    let result = reserve_start_in(&mut tx, workspace_id, daemon_id).await?;
+    tx.commit().await?;
+    Ok(result)
+}
+
+/// Call after checking the daemon connection in this same BEGIN IMMEDIATE
+/// transaction. The caller commits on success or rolls back on error.
+///
+/// Claim one eligible start in durable insertion order. Admission counts all
+/// issue writers in the department, even if a settings change has moved new
+/// work to another daemon. Home turns never need an issue slot. started_at
+/// records admission, so stopping an undispatched queued attempt can hold
+/// its own worktree without consuming a department slot.
+pub async fn reserve_start_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    workspace_id: Uuid,
+    daemon_id: Uuid,
+) -> Result<Option<ReservedStart>, ErrorCode> {
     let workspace_id = workspace_id.to_string();
     let daemon_id = daemon_id.to_string();
     let candidate: Option<(String, String)> = sqlx::query_as(
@@ -43,10 +61,9 @@ pub async fn reserve_start(
     )
     .bind(&workspace_id)
     .bind(&daemon_id)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await?;
     let Some((command_id, run_id)) = candidate else {
-        tx.commit().await?;
         return Ok(None);
     };
     let start = ReservedStart {
@@ -61,14 +78,12 @@ pub async fn reserve_start(
     .bind(workspace_id)
     .bind(daemon_id)
     .bind(run_id)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
-    tx.commit().await?;
     Ok(Some(start))
 }
 
-/// A duplicate start acknowledgement must never change a secret, restore
-/// authority after a stop, or move the original start timestamp.
+/// For unpaired M1 fixtures only. Paired machines use [mark_running_in].
 pub async fn mark_running(
     pool: &SqlitePool,
     workspace_id: Uuid,
@@ -77,6 +92,26 @@ pub async fn mark_running(
     secret: [u8; 32],
 ) -> Result<(), ErrorCode> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    if !is_unpaired(&mut tx, workspace_id, daemon_id).await? {
+        return Err(ErrorCode::NotFound);
+    }
+    mark_running_in(&mut tx, workspace_id, daemon_id, run_id, secret).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Call after checking the daemon connection in this same BEGIN IMMEDIATE
+/// transaction. The caller commits on success or rolls back on error.
+///
+/// A duplicate start acknowledgement must never change a secret, restore
+/// authority after a stop, or move the original start timestamp.
+pub async fn mark_running_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    workspace_id: Uuid,
+    daemon_id: Uuid,
+    run_id: Uuid,
+    secret: [u8; 32],
+) -> Result<(), ErrorCode> {
     let workspace_id = workspace_id.to_string();
     let daemon_id = daemon_id.to_string();
     let run_id = run_id.to_string();
@@ -91,7 +126,7 @@ pub async fn mark_running(
     .bind(&workspace_id)
     .bind(&daemon_id)
     .bind(&run_id)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await?;
     match status {
         RunStatus::Running | RunStatus::WaitingApproval if same => return Ok(()),
@@ -112,10 +147,9 @@ pub async fn mark_running(
     .bind(&workspace_id)
     .bind(daemon_id)
     .bind(&run_id)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
-    status_activity(&mut tx, &workspace_id, &run_id, "run_started", status, now).await?;
-    tx.commit().await?;
+    status_activity(tx, &workspace_id, &run_id, "run_started", status, now).await?;
     Ok(())
 }
 
