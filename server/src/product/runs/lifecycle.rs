@@ -1,7 +1,7 @@
 //! Trusted server operations. The authenticated daemon connection supplies
 //! both IDs. These functions are never exposed as agent tools.
 
-use sqlx::{Row, Sqlite, SqlitePool, Transaction};
+use sqlx::{Row, Sqlite, SqliteConnection, SqlitePool, Transaction};
 use uuid::Uuid;
 
 use super::{ErrorCode, RunStatus};
@@ -175,6 +175,28 @@ fn bounded_text(text: &str) -> (String, bool) {
     (body, truncated)
 }
 
+/// Expiry takes effect at the deadline, even if the first writer to
+/// observe it is stopping or closing the run.
+pub(super) async fn close_pending(
+    db: &mut SqliteConnection,
+    workspace_id: &str,
+    run_id: &str,
+    now: i64,
+) -> Result<(), ErrorCode> {
+    sqlx::query(
+        "UPDATE approval
+         SET decision = CASE WHEN expires_at <= ?1 THEN 'expired' ELSE 'canceled' END,
+             decided_at = min(expires_at, ?1)
+         WHERE workspace_id = ?2 AND run_id = ?3 AND decision IS NULL",
+    )
+    .bind(now)
+    .bind(workspace_id)
+    .bind(run_id)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 /// Record the authoritative outcome alongside its event. The caller must
 /// hold BEGIN IMMEDIATE and roll back on error. Only a new result returns
 /// its message ID. Unknown revokes authority without releasing ownership.
@@ -244,6 +266,7 @@ pub async fn finish_run(
     }
 
     let now = now_ms();
+    close_pending(tx, &workspace_id, &run_id, now).await?;
     sqlx::query(
         "UPDATE run SET status = ?, credential_hash = NULL, native_stop_reason = ?, ended_at = ?
          WHERE workspace_id = ? AND daemon_id = ? AND id = ?",

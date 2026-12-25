@@ -6,6 +6,7 @@ use crate::product::ErrorCode;
 
 pub mod api;
 mod convert;
+pub mod events;
 pub mod machines;
 
 /// Assigned by the server after authenticating a daemon. Each new link
