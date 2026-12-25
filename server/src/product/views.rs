@@ -1,4 +1,8 @@
+mod summaries;
+mod thread;
+
 use serde::Serialize;
+use sqlx::{Row, sqlite::SqliteRow};
 use uuid::Uuid;
 
 use super::{
@@ -184,4 +188,73 @@ pub struct ActivityView {
     pub before: Option<String>,
     pub after: Option<String>,
     pub created_at: i64,
+}
+
+// All page queries fetch one extra row, newest first. Only expose an ID
+// when that extra row proves there is more to read.
+fn page<T>(
+    mut rows: Vec<SqliteRow>,
+    read: impl Fn(&SqliteRow) -> sqlx::Result<T>,
+) -> sqlx::Result<Page<T>> {
+    let next_before = if rows.len() > PAGE_SIZE as usize {
+        rows.truncate(PAGE_SIZE as usize);
+        Some(rows[PAGE_SIZE as usize - 1].try_get("id")?)
+    } else {
+        None
+    };
+    Ok(Page {
+        items: rows.iter().map(read).collect::<sqlx::Result<_>>()?,
+        next_before,
+    })
+}
+
+fn actor(row: &SqliteRow) -> sqlx::Result<ActorView> {
+    Ok(ActorView {
+        id: row.try_get("actor_id")?,
+        kind: row.try_get("actor_kind")?,
+        name: row.try_get("actor_name")?,
+        department_id: row.try_get("actor_department_id")?,
+    })
+}
+
+fn initiator(row: &SqliteRow) -> sqlx::Result<ActorView> {
+    Ok(ActorView {
+        id: row.try_get("initiated_by")?,
+        kind: ActorKind::Human,
+        name: row.try_get("initiator_name")?,
+        department_id: None,
+    })
+}
+
+// Shared by the latest attempt in an issue summary and the full history.
+// The attempt's actor can be a retired worker, distinct from today's worker.
+const RUN_COLUMNS: &str = "
+    r.id AS attempt_id, r.status AS attempt_status, r.created_at AS attempt_created_at,
+    r.origin_message_id AS attempt_origin, r.parent_run_id, r.started_at, r.ended_at,
+    r.actor_id AS attempt_actor_id, runner.kind AS runner_kind, runner.name AS runner_name,
+    runner.department_id AS runner_department, r.initiated_by AS attempt_initiator,
+    human.name AS attempt_initiator_name";
+
+fn attempt(row: &SqliteRow) -> sqlx::Result<RunView> {
+    Ok(RunView {
+        id: row.try_get("attempt_id")?,
+        actor: ActorView {
+            id: row.try_get("attempt_actor_id")?,
+            kind: row.try_get("runner_kind")?,
+            name: row.try_get("runner_name")?,
+            department_id: row.try_get("runner_department")?,
+        },
+        initiated_by: ActorView {
+            id: row.try_get("attempt_initiator")?,
+            kind: ActorKind::Human,
+            name: row.try_get("attempt_initiator_name")?,
+            department_id: None,
+        },
+        parent_run_id: row.try_get("parent_run_id")?,
+        origin_message_id: row.try_get("attempt_origin")?,
+        status: row.try_get("attempt_status")?,
+        created_at: row.try_get("attempt_created_at")?,
+        started_at: row.try_get("started_at")?,
+        ended_at: row.try_get("ended_at")?,
+    })
 }
