@@ -2,6 +2,7 @@
 
 pub mod git;
 pub mod journal;
+pub mod link;
 pub mod runtime;
 mod store;
 
@@ -30,6 +31,12 @@ pub enum Error {
         "Use an HTTPS server origin or HTTP on loopback. HTTPS 서버 주소를 사용하세요. HTTP는 루프백에서만 사용할 수 있습니다."
     )]
     InvalidOrigin,
+    #[error("The daemon cannot reach the server. 데몬이 서버에 연결할 수 없습니다.")]
+    LinkClosed,
+    #[error("The server connection timed out. 서버 연결 시간이 초과되었습니다.")]
+    LinkTimeout,
+    #[error("Unexpected server reply. 서버 응답이 올바르지 않습니다.")]
+    LinkProtocol,
     #[error(
         "Check the local Git root, committed revision and repository configuration. 로컬 Git 루트, 커밋된 리비전과 저장소 설정을 확인하세요."
     )]

@@ -182,8 +182,9 @@ supports locked linked worktrees. Axum 0.8.9 uses tokio-tungstenite
      tests and the live two-user restart test passed. No skips.
 3. `m2_queue` owns admission, delivery and cursor reconciliation.
    Then wire the authenticated server WebSocket. `m2_runner` owns
-   per-run execution. `m2_transport` owns the outbound link.
-   Integrate them before writing the foreground driver and CLI.
+   per-run execution. `m2_cli` owns pairing, registration and stdio
+   relay entrypoints on the committed outbound link. Integrate before
+   writing the foreground driver and adding its run subcommand.
    Check the actual loopback address before sending secrets over HTTP.
    - `review_m2_approvals` cleared the progress and approval routes.
      `m2_approvals` delivered `34d6715`. My checks passed with 205
@@ -195,8 +196,39 @@ supports locked linked worktrees. Axum 0.8.9 uses tokio-tungstenite
      runs, 37,500 acknowledged commands and 25,000 historical
      approvals. They took 7.36 ms per idle poll inside a writer
      transaction. After indexing I saw another history scan in Stop
-     when SQLite had statistics. Recheck both query plans, including
-     expiry, after the index and join order changes.
+     when SQLite had statistics. Canceled attempts could also keep
+     undelivered input and unanswered receipts in the search. Start
+     from active runs on this machine. After indexing and fixing join
+     order I counted SQLite VM steps for all six queries including
+     expiry. On 25,000 successful runs they took 800 steps before
+     ANALYZE and 1,962 after. With 25,000 canceled runs, 800 and 1,991.
+     Both fixtures passed integrity and foreign key checks. The new
+     regression test enforces a per-statement budget with and without
+     SQLite statistics. The branch passed 211 Rust tests. I repeated
+     all 13 `daemon_queue` tests 12 times and the Start vs Stop race
+     64 more times.
+   - `review_m2_queue` found three gaps. `m2_queue` is fixing those
+     on the updated base `7567da8`. Index the turn boundaries for
+     steering. Include missed prior human comments in recent history
+     on explicit retry. A coordinator follow-up must also see worker
+     notices posted during its last turn. Freeze a bounded system-only
+     notice list on first prompt dispatch and keep the human text
+     unchanged. No notices on steer or worker input. Extend the
+     adapter after committing this wire and journal change. Keep
+     notices separate from the human task even on replay.
+   - In the runner, finish an already pinned Git creation before
+     honoring Stop so that a later Continue can use the receipt.
+     Check again before any adapter work. Hold MCP calls until
+     TurnStarted and dependent responses commit locally. The driver
+     must forward response receipts before tools. I ran the compiled
+     Stop-at-pin and immediate MCP tests 32 times each without failure.
+   - `review_m2_transport` cleared the outbound transport, including
+     the added timeout regression. `m2_transport` delivered `78225ff`
+     with 245 tests passing on the branch and 252 during integration.
+     I ran all 13 loopback cases 32 times and the timeout test 16 times
+     without failure. No external TLS service was contacted. Verify both
+     IDs on Welcome in the driver. Never enable dependency trace
+     logging of WebSocket frames.
 4. Test the actual binaries in disposable repositories, including
    registration, isolation, journal replay, progress, human approval,
    continued work on a retained checkout and revocation. Only start
