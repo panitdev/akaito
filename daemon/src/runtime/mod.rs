@@ -1,5 +1,6 @@
 //! One adapter instance serves one run, including any confirmed follow-up turns.
 
+pub mod fake;
 pub mod mcp;
 
 use std::{
