@@ -1,8 +1,9 @@
 use serde::de::IgnoredAny;
 
 use crate::{
-    Client, Job, MAX_NAME_CHARS, MAX_NATIVE_CHARS, MAX_RECENT, MAX_TEXT_CHARS, MAX_TITLE_CHARS,
-    MAX_TOOL_BYTES, MAX_TOOL_REPLY_BYTES, PAGE_SIZE, Role, RuntimeEvent, Server, Start, WireError,
+    ActorKind, Client, InputMode, Job, MAX_NAME_CHARS, MAX_NATIVE_CHARS, MAX_RECENT,
+    MAX_TEXT_CHARS, MAX_TITLE_CHARS, MAX_TOOL_BYTES, MAX_TOOL_REPLY_BYTES, PAGE_SIZE,
+    RecentMessage, Role, RuntimeEvent, Server, Start, WireError,
 };
 
 fn require(condition: bool) -> Result<(), WireError> {
@@ -125,9 +126,21 @@ impl Server {
             }
             Self::Work { job } => match job {
                 Job::Start(start) => start.validate(),
-                Job::Input { body, .. } => {
+                Job::Input {
+                    mode,
+                    body,
+                    notices,
+                    ..
+                } => {
                     text(body)?;
-                    require(!body.trim().is_empty())
+                    require(!body.trim().is_empty())?;
+                    require(notices.is_empty() || *mode == InputMode::Prompt)?;
+                    recent(notices)?;
+                    require(
+                        notices
+                            .iter()
+                            .all(|notice| notice.role == ActorKind::System),
+                    )
                 }
                 Job::Idle {} | Job::Stop { .. } | Job::Respond { .. } => Ok(()),
             },
@@ -146,6 +159,15 @@ impl Server {
     }
 }
 
+fn recent(messages: &[RecentMessage]) -> Result<(), WireError> {
+    limit(messages.len(), MAX_RECENT)?;
+    for message in messages {
+        line(&message.name, MAX_NAME_CHARS)?;
+        text(&message.text)?;
+    }
+    Ok(())
+}
+
 impl Start {
     pub fn validate(&self) -> Result<(), WireError> {
         line(&self.department_name, MAX_NAME_CHARS)?;
@@ -158,11 +180,7 @@ impl Start {
             text(&issue.body)?;
         }
         text(&self.prompt)?;
-        limit(self.recent.len(), MAX_RECENT)?;
-        for message in &self.recent {
-            line(&message.name, MAX_NAME_CHARS)?;
-            text(&message.text)?;
-        }
+        recent(&self.recent)?;
         if let Some(last) = &self.last_result {
             text(last)?;
         }

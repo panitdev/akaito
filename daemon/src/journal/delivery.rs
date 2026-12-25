@@ -23,6 +23,7 @@ pub async fn input(store: &Store, job: &Job) -> Result<Input> {
         message_id,
         mode,
         body,
+        notices,
     } = job
     else {
         return Err(Error::InvalidData);
@@ -30,8 +31,22 @@ pub async fn input(store: &Store, job: &Job) -> Result<Input> {
     Server::Work { job: job.clone() }
         .validate()
         .map_err(|_| Error::InvalidData)?;
+    // A refused steer can acquire context on a later home prompt. Context
+    // never changes the human body or grants another prompt claim.
     let payload = json!({"body": body}).to_string();
     let (mut tx, workspace) = write(store).await?;
+    if !notices.is_empty() {
+        let home: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM run r JOIN runtime_session s
+               ON s.workspace_id = r.workspace_id AND s.id = r.session_id
+             WHERE r.workspace_id = ? AND r.id = ? AND s.role = 'coordinator')",
+        )
+        .bind(&workspace)
+        .bind(run_id.to_string())
+        .fetch_one(&mut *tx)
+        .await?;
+        require(home)?;
+    }
     let previous: Option<(bool, bool, bool)> = sqlx::query_as(
         "SELECT kind='input' AND run_id=? AND payload=?, delivered IS 1, prompt_after IS NOT NULL
          FROM command WHERE workspace_id=? AND id=?",

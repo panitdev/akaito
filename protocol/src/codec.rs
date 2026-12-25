@@ -189,7 +189,7 @@ impl<'de> Visitor<'de> for Check<'_> {
             let shape = match key.as_str() {
                 "type" => Shape::Tag,
                 "event" | "job" | "issue" | "checkout" => Shape::Object,
-                "local" | "runs" | "recent" => Shape::Objects,
+                "local" | "runs" | "recent" | "notices" => Shape::Objects,
                 "token" | "secret" | "runtimes" | "can_steer" => Shape::Scalars,
                 _ => Shape::Scalar,
             };

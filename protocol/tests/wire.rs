@@ -173,6 +173,7 @@ fn round_trip_jobs_and_check_flat_start_schema() {
             message_id: CMD,
             mode,
             body: "테스트\n다시".into(),
+            notices: vec![],
         }));
     }
     server(work(Job::Respond {
@@ -634,4 +635,81 @@ fn zero_cursors_cannot_continue_turns_and_issue_titles_are_single_lines() {
         job.issue.as_mut().unwrap().title.push(separator);
         reject(work(Job::Start(Box::new(job))));
     }
+}
+
+#[test]
+fn input_notices_are_bounded_system_objects_on_prompts_only() {
+    let input = |mode, notices| {
+        work(Job::Input {
+            run_id: RUN,
+            message_id: CMD,
+            mode,
+            body: "다음".into(),
+            notices,
+        })
+    };
+    let empty = input(InputMode::Prompt, Vec::new());
+    let raw = empty.encode().unwrap();
+    assert!(!raw.contains("notices"));
+    assert!(Server::decode(&raw).unwrap() == empty);
+
+    let notice = RecentMessage {
+        role: ActorKind::System,
+        name: "가".repeat(MAX_NAME_CHARS),
+        text: "🦉".repeat(MAX_TEXT_CHARS),
+    };
+    server(input(InputMode::Prompt, vec![notice.clone(); MAX_RECENT]));
+    let reject = |job: Server, error| {
+        assert_eq!(job.encode().err(), Some(error));
+        let raw = json!({"v": 1, "message": job}).to_string();
+        assert_eq!(Server::decode(&raw).err(), Some(error));
+    };
+    reject(
+        input(InputMode::Steer, vec![notice.clone()]),
+        WireError::InvalidInput,
+    );
+    for role in [ActorKind::Human, ActorKind::Worker, ActorKind::Coordinator] {
+        reject(
+            input(
+                InputMode::Prompt,
+                vec![RecentMessage {
+                    role,
+                    ..notice.clone()
+                }],
+            ),
+            WireError::InvalidInput,
+        );
+    }
+    for invalid in [
+        vec![notice.clone(); MAX_RECENT + 1],
+        vec![RecentMessage {
+            name: "n".repeat(MAX_NAME_CHARS + 1),
+            ..notice.clone()
+        }],
+        vec![RecentMessage {
+            text: "a".repeat(MAX_TEXT_CHARS + 1),
+            ..notice.clone()
+        }],
+    ] {
+        reject(input(InputMode::Prompt, invalid), WireError::TooLarge);
+    }
+    for value in [
+        json!(null),
+        json!([["system", "Akaito", "done"]]),
+        json!([{"role":"system","name":"Akaito","text":"done","native_id":"x"}]),
+        json!([{"role":"system","name":"\n","text":"done"}]),
+    ] {
+        let mut body: Value = serde_json::from_str(&raw).unwrap();
+        body["message"]["job"]["notices"] = value;
+        assert_eq!(
+            Server::decode(&body.to_string()).err(),
+            Some(WireError::InvalidInput)
+        );
+    }
+    let raw = input(InputMode::Prompt, vec![notice]).encode().unwrap();
+    let duplicate = raw.replace(r#""role":"#, r#""role":"system","role":"#);
+    assert_eq!(
+        Server::decode(&duplicate).err(),
+        Some(WireError::InvalidInput)
+    );
 }
