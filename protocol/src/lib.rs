@@ -157,6 +157,9 @@ pub enum Job {
         message_id: Uuid,
         mode: InputMode,
         body: String,
+        /// Bounded context for a home continuation, separate from the human input.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        notices: Vec<RecentMessage>,
     },
     Respond {
         run_id: Uuid,

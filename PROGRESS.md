@@ -229,6 +229,23 @@ supports locked linked worktrees. Axum 0.8.9 uses tokio-tungstenite
      without failure. No external TLS service was contacted. Verify both
      IDs on Welcome in the driver. Never enable dependency trace
      logging of WebSocket frames.
+   - At `be322f1` I ran `./scripts/check` on main. All 252 Rust tests,
+     32 simulated browser tests and the live Chromium restart test
+     passed. No skips.
+   - The revised queue and wire changes cleared review. I ran the
+     migration over 237,511 records in 18 tables. Integrity and foreign
+     keys passed, the active home cursor initialized, and six invalid
+     bindings failed. Steering past 99,999 progress events used the
+     index in 186 VM steps before ANALYZE and 322 after. Older active
+     home sessions may repeat recent notices once after upgrade.
+     `756cce3` passed 259 Rust tests on the branch and 273 during
+     integration. Next, `m2_server_link` will wire the server socket.
+   - `review_m2_runner` identified an offline approval hidden behind
+     two full event buffers. `m2_runner` reproduced it with 48 echoes.
+     Fix this before integrating the runner. Preserve the terminal
+     reserve and avoid issuing a false approval receipt. My first
+     runner checks passed with 246 tests. The CLI entrypoints are
+     with `review_m2_cli` for independent review.
 4. Test the actual binaries in disposable repositories, including
    registration, isolation, journal replay, progress, human approval,
    continued work on a retained checkout and revocation. Only start

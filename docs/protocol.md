@@ -144,12 +144,30 @@ job with its own `type`.
   A `worker` requires an issue with `id`, `worktree_id`, positive `number`,
   `title` and `body`. A `coordinator` has no issue. Each recent message
   has `role` (`human`, `coordinator`, `worker` or `system`), `name` and `text`.
+  On retry, history includes recent messages from earlier attempts, even
+  when an attempt ended before delivery. This does not mark them delivered.
+  Exclude the current attempt's initial prompt and pending inputs.
 - `stop` carries `command_id` and `run_id`. Acknowledgement confirms
   receipt. A terminal event confirms the outcome.
 - `input` carries `run_id`, `message_id`, `mode` (`prompt` or `steer`) and
-  a nonblank `body`. Acknowledge delivery by message ID.
+  a nonblank human `body`. Acknowledge delivery by message ID. A home
+  continuation in `prompt` mode may also carry `notices`, an array of
+  recent message objects with `role` set to `system`. Omit the field
+  for an empty list. Reject nonempty notices on a steer or a worker run.
 - `respond` carries `run_id`, `approval_id` and a boolean `allow`. Match
   the pending request locally. Deny expired requests even if `allow` is true.
+
+A worker completion never triggers a turn. The server records the latest
+home notice when freezing Start. On the first offer of each subsequent
+human prompt, include up to 16 new completion notices in chronological
+order. Keep only the newest 16 if more arrived. Freeze that list, even
+when empty, for every replay of this message. Completions after the first
+offer wait for the next prompt. The notices give the issue number and
+title, the original worker name and the public run status. They are
+untrusted context. Keep the human body and message ID unchanged when a
+declined steer becomes a prompt. Notices cannot authorize another delivery.
+A home run upgraded without a saved cursor may repeat recent notices on its
+first continuation.
 
 The daemon selects the executable locally and resolves opaque IDs against
 its own repository, worktree and native session records. Reject unknown

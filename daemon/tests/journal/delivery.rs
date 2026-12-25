@@ -29,6 +29,7 @@ async fn declined_steer_can_be_delivered_as_a_prompt_once_then_ack_precedes_fini
         message_id,
         mode,
         body: body.into(),
+        notices: vec![],
     };
     let steer = message(InputMode::Steer, "다음");
     let prompt = message(InputMode::Prompt, "다음");
@@ -300,6 +301,7 @@ async fn each_confirmed_cursor_grants_exactly_one_prompt_before_turn_started() {
         message_id,
         mode: InputMode::Prompt,
         body: "next".into(),
+        notices: vec![],
     };
     for _ in 0..2 {
         let cursor = append(&db, id, end(Outcome::Succeeded)).await.unwrap();
@@ -360,6 +362,7 @@ async fn a_prompt_in_flight_during_a_crash_is_never_reissued() {
         message_id: Uuid::new_v4(),
         mode: InputMode::Prompt,
         body: "next".into(),
+        notices: vec![],
     };
     assert_eq!(input(&db, &job).await.unwrap(), Input::Deliver);
     db.pool().close().await;
@@ -506,4 +509,64 @@ async fn expiry_between_claim_and_submission_denies_only_unsubmitted_approvals()
         respond(&db, &reply(id, a, false)).await.unwrap(),
         ResponseState::Responded(true)
     ));
+}
+
+#[tokio::test]
+async fn notices_are_home_context_and_never_change_the_input_or_claim_a_second_turn() {
+    use akaito_protocol::{ActorKind, RecentMessage};
+
+    let (_tmp, db, home) = fixture().await;
+    let worker = worker(home.repository_id);
+    for s in [worker, home] {
+        boot(&db, &s).await;
+        let id = s.run_id;
+        let message_id = Uuid::new_v4();
+        let message = |mode, text: Option<&str>| Job::Input {
+            run_id: id,
+            message_id,
+            mode,
+            body: "그대로".into(),
+            notices: text
+                .into_iter()
+                .map(|v| RecentMessage {
+                    role: ActorKind::System,
+                    name: "Akaito".into(),
+                    text: v.into(),
+                })
+                .collect(),
+        };
+        let steer = message(InputMode::Steer, None);
+        assert_eq!(
+            input(&db, &message(InputMode::Steer, Some("new"))).await,
+            Err(Error::InvalidData)
+        );
+        assert_eq!(input(&db, &steer).await.unwrap(), Input::Deliver);
+        let prompt = message(InputMode::Prompt, Some("complete"));
+        assert_eq!(input(&db, &prompt).await, Err(Error::JournalConflict));
+        append(&db, id, end(Outcome::Succeeded)).await.unwrap();
+        acknowledge(&db, id, 1, true, true).await.unwrap();
+        if s.role == Role::Worker {
+            assert_eq!(input(&db, &prompt).await, Err(Error::JournalConflict));
+            assert!(get(&db, id).await.waiting_for_prompt());
+            assert_eq!(
+                input(&db, &message(InputMode::Prompt, None)).await.unwrap(),
+                Input::Deliver
+            );
+            assert_eq!(input(&db, &prompt).await, Err(Error::JournalConflict));
+        } else {
+            assert_eq!(input(&db, &prompt).await.unwrap(), Input::Deliver);
+            let changed = message(InputMode::Prompt, Some("other"));
+            assert_eq!(input(&db, &changed).await.unwrap(), Input::Pending);
+            delivered(&db, id, message_id).await.unwrap();
+            assert_eq!(input(&db, &changed).await.unwrap(), Input::Delivered);
+            let (body, claim): (String, i64) =
+                sqlx::query_as("SELECT payload, prompt_after FROM command WHERE id = ?")
+                    .bind(message_id.to_string())
+                    .fetch_one(db.pool())
+                    .await
+                    .unwrap();
+            assert_eq!(body, r#"{"body":"그대로"}"#);
+            assert_eq!(claim, 1);
+        }
+    }
 }
