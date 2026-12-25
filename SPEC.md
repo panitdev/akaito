@@ -1,0 +1,177 @@
+# Akaito v1 specification
+
+Akaito lets a person work with departments of coding agents that run on their own machines. Each department has a lead you talk to. Work happens in issues, which run in the background and report back.
+
+Items marked **[default]** were chosen by the design discussion, not stated by the owner. Follow them, and list any you find wrong in `QUESTIONS.md`.
+
+## 1. Product decisions
+
+- **Open source, hosted and self-hostable.** The owner runs a hosted instance; anyone can run their own. Both use the same server binary. No feature may depend on the hosted instance.
+- **Many accounts per instance.** Each workspace has one owner in v1 **[default]**. Invitations and teams come later.
+- **Workspaces are a security boundary.** No request, event or daemon may reach another workspace's data.
+- **Departments are not a security boundary in v1.** They organize work. The UI and docs must say so. Agents run as the OS user that runs the daemon.
+- **v1 work is coding in Git repositories registered on a daemon [default].**
+- **Agents are first-class actors.** They open issues, comment and change status themselves. Every change answers "who did this?"
+
+## 2. Stack
+
+- Server: Rust, Axum 0.8, SQLite. One process per instance.
+- Auth: the published `pyratite` crate, with default features off and `sqlite`, `embedded`, `router` on. `test-provider` is for tests only.
+- Web: Vite, React 19, Tailwind v4, Charlotte UI (`@charlotte-ui/*` from npm), `@pyratite/client`, `@pyratite/auth-react`. Use Bun.
+- Web design: build `design/layout.html` as described in `design/DESIGN.md`.
+- Daemon: a standalone Rust binary, with no dependency on any desktop UI.
+- Out of scope before M7 passes: GPUI and Compose apps (see stretch goals). Out of scope entirely: builtin agent and Sign in with ChatGPT, memory layers, budgets, routines, MCP connectors, installers, sandboxing beyond what each runtime provides, automatic push or merge.
+
+## 3. Actors and identity
+
+An **actor** is anyone who can cause a change. Kinds: `human`, `coordinator`, `worker`, `system`.
+
+| Field | Notes |
+|---|---|
+| `id`, `workspace_id`, `kind` | Never change |
+| `department_id` | Required for coordinators and workers |
+| `name`, `name_key` | Display name, and its normalized form for uniqueness |
+| `name_overridden` | Coordinators only |
+| `retired_at` | Actors are retired, never deleted |
+
+### Names
+
+- A department has exactly one coordinator. Its name is the department's name unless the user overrides it.
+- Renaming a department renames its coordinator only when there is no override. Clearing the override restores the department's name.
+- Every worker gets a generated, human-friendly name when it is created. Models never choose it.
+- `name_key` is unique within a department across all actors, **including retired ones**, enforced by a database unique index. Reusing an old worker's name would make history ambiguous **[default]**.
+- `name_key` is NFKC-normalized, case-folded and whitespace-collapsed. Names may be in any script, including Korean.
+- On collision, generation retries with another name, then falls back to adding a number. It must never fail because the word list ran out.
+- An override or department rename that collides with an existing name is rejected with a clear error.
+- Department names are unique within a workspace, by the same normalization.
+- Renames apply everywhere, because history refers to `actor_id`. The activity log records the old and new names.
+
+### Worker lifetime [default]
+
+A worker belongs to one issue. Continuing or retrying keeps the same worker and name. "Start fresh" retires it and creates a new one. An issue has at most one active worker in v1.
+
+### Attribution
+
+- Every message, issue change, status change and run stores `actor_id`. When an agent acted, it also stores the `run_id`.
+- Every run stores `initiated_by`, the human whose action began the chain, and `parent_run_id` when an agent started it.
+- The server derives the actor from the credential. Agents never send their own name or id, and any such field is rejected.
+- An agent's authority comes from its run. When the run ends, its credential stops working.
+- Text from an agent never counts as human approval, whatever it says.
+- The UI distinguishes humans, coordinators, workers and system events by more than color, for example "Backend · coordinator" and "Juniper · worker in Backend". Activity reads as a sentence: "Backend changed status to In review".
+- Commits made by a worker keep the machine's Git identity as author and add `Akaito-Agent`, `Akaito-Issue` and `Akaito-Run` trailers **[default]**.
+
+## 4. Data model
+
+Every business table has `workspace_id`. Use composite foreign keys so that rows cannot reference another workspace.
+
+| Table | Purpose |
+|---|---|
+| `workspace`, `department`, `actor` | Scope and identity |
+| `conversation` | `home` (one per department) or `issue` (one per issue) |
+| `message` | A contribution by an actor. Issue comments are messages |
+| `issue` | Number, title, body, status, department, `opened_by` actor, `conversation_id`, optional `origin_message_id` |
+| `activity` | Append-only log: actor, run, action, before, after, time |
+| `daemon`, `repository` | Paired machines, and repositories registered on them |
+| `worktree` | One per issue, with base revision and branch |
+| `runtime_session` | Links conversation, actor, daemon and runtime to the native session reference |
+| `run` | One execution attempt, with status, initiator, parent and native stop reason |
+| `run_event` | Ordered events, unique on `(run_id, seq)` |
+| `approval` | A pending request, the decision and the human who made it |
+| `command` | Durable server-to-daemon commands |
+
+- Issue statuses: `open`, `in_progress`, `in_review`, `done`, `canceled` **[default]**.
+- Run statuses: `queued`, `starting`, `running`, `waiting_approval`, `canceling`, `succeeded`, `failed`, `canceled`, `interrupted`, `unknown`.
+- Keep write transactions short. Never hold one open across I/O. Enforce one active run per runtime session and one active writer per worktree with partial unique indexes.
+
+## 5. Behavior
+
+### Department chat
+- Each department has a persistent home conversation with its coordinator.
+- The coordinator stays available while issues run: its home session and issue runs are separate sessions.
+- The coordinator can answer directly, or open and start issues without asking first **[default]**. A department has a limit on concurrent runs (default 2); more are queued.
+
+### Issues
+- Humans and agents can open issues. The opener is always shown.
+- An issue starts by the Start button, by a human mentioning the department or its coordinator in a comment, or by the coordinator. All of these use the same idempotent path.
+- Starting creates the issue's worker if needed, then a run in the issue's worktree.
+- A human comment on an issue with an active worker reaches that worker. If the runtime can steer mid-turn, it is delivered now; otherwise it is queued for the next turn, and the UI says which.
+- A human comment on an idle issue starts nothing by itself, unless it mentions the department, the coordinator or the worker **[default]**.
+- Stop requests cancellation. The UI shows "stopping" until the daemon confirms.
+- When a run ends, its result is posted as a message by the worker, and a linked notice appears in the home conversation. The notice does not start a model turn. The coordinator sees it on its next turn **[default]**.
+- Progress is shown as an expandable run, not as many comments.
+
+### Loop prevention
+- Mentions written by agents render as mentions but start nothing in v1.
+- Workers cannot open or start issues in v1. They can comment on their own issue and propose a status change to `in_review`. Only humans and coordinators set `done` or `canceled` **[default]**.
+- A coordinator run can open at most 5 issues **[default]**.
+
+### Agent tools
+The daemon gives each session a local MCP server with only the tools for its actor kind:
+- Coordinator: `list_issues`, `read_issue`, `create_issue`, `start_issue`, `comment`, `set_status`, `stop_run`. Limited to its own department.
+- Worker: `read_issue`, `comment`, `request_review`. Limited to its own issue.
+
+The server authorizes every call again using the run's credential. It never trusts the daemon's tool filtering.
+
+## 6. Daemon
+
+- The daemon connects out to the server over WebSocket (TLS required except on loopback). It opens no inbound network port.
+- Pairing uses a short-lived, single-use code. The daemon then holds a revocable credential for one workspace. Store it with owner-only permissions, and store only a hash on the server.
+- **The server must not be able to reach arbitrary paths.** Repositories are registered on the machine, with the daemon CLI. The server refers to them by id. The daemon rejects unknown ids and never accepts a path or shell command from the server. On a hosted instance, this limits what a compromised server can do to users' machines.
+- Worktrees live in the daemon's own data directory. Never touch the user's checkout, and never delete a worktree with uncommitted or unmerged work without explicit human confirmation.
+- Agents run with worktree-scoped write access and the runtime's own sandbox and approvals. Requests beyond that go to a human in Akaito. An unanswered request expires as denied.
+
+### Protocol
+- Versioned messages, at-least-once delivery, idempotent handling.
+- A start creates the run and its command in one transaction. The daemon journals a command before acknowledging it. A repeated command id returns the existing state.
+- Run events carry a per-run sequence number. The server deduplicates them and acknowledges the highest contiguous one stored.
+- On reconnect, both sides exchange active runs and cursors, then replay what is missing.
+- After a daemon crash, a run whose state cannot be proven becomes `interrupted` or `unknown`. **Never restart or reassign it automatically.**
+- Bound every buffer, and define what happens when it fills.
+
+## 7. Runtime adapters
+
+Operations: `initialize`, `open(context, resume_ref?)`, `prompt`, `steer`, `interrupt`, `respond`, `close`.
+
+Events: `turn_started`, `text_delta`, `tool_started`, `tool_updated`, `tool_finished`, `request_pending`, `usage`, `turn_finished`, `runtime_disconnected`.
+
+Capabilities: `resume`, `history_replay`, `steer`, `approval_kinds`, `mcp_transports`, `usage_reporting`, `sandbox_controls`.
+
+- Use Akaito ids everywhere, and keep native ids and stop reasons alongside them.
+- An interrupt is pending until the runtime reports a terminal event.
+- Do not assume that approvals mean every tool call was seen.
+- If a session cannot be resumed, start a new one from the issue, recent messages and the last result, and say so in the UI.
+- Runtimes use their own installed logins. Never read, copy or transmit their credentials.
+
+Order: a scriptable fake, then Codex app-server over stdio (generate its schema from the installed CLI), then ACP with OpenCode. The fake must be able to imitate a runtime with no steering, no resume and delayed cancellation.
+
+## 8. Milestones
+
+Work in order. A milestone is done when its gate passes and all earlier gates still pass. Hours are ceilings, not targets.
+
+| # | Hours | Milestone | Gate |
+|---|---|---|---|
+| M0 | 0–2 | Foundation | Rust workspace, web build, migrations and Pyratite sign-in on SQLite work. Tests prove workspace isolation |
+| M1 | 2–5 | Product model | Department chat, issues, comments, mentions, activity log and idempotent Start. Identity tests below pass |
+| M2 | 5–9 | Daemon | Pairing, revocation, repository registration, worktrees and journaled fake runs |
+| M3 | 9–12 | Full fake slice | Browser test: chat stays usable while an issue runs; progress, approval, stop, continue and completion notice. Every screen matches the layout, checked as `design/DESIGN.md` says |
+| M4 | 12–15 | Failure matrix | Duplicate delivery, lost acknowledgement, disconnect, server restart, daemon crash, cancel while offline |
+| M5 | 15–19 | Real Codex | In a disposable repository: real edits, streaming, continue, interrupt, approval, and a coordinator that opens and starts an issue |
+| M6 | 19–22 | OpenCode over ACP | The same contract tests pass, and missing capabilities degrade visibly |
+| M7 | 22–24 | Handoff | A clean clone builds and runs from the README. Full test run passes. Limitations documented |
+
+Drop M6 first if time runs short. Never shorten M4 or M5 to reach it.
+
+### Stretch goals
+
+Start these only after M7 passes, in order. Each needs its own tests, and all earlier gates must keep passing.
+
+1. **Claude Code runtime**, through ACP or its supported programmatic interface, using the login already on the machine. If that use is not clearly permitted, treat it as a blocker.
+2. **GPUI desktop app** for chat, issues, approvals and pairing, using the same API and layout. It can install and start the daemon but does not contain it.
+3. **Compose app** for chat, issues and approvals.
+
+### Identity tests (M1)
+- A coordinator takes the department's name, follows a rename, keeps an override through a rename, and returns to the department's name when the override is cleared.
+- Many workers created concurrently in one department all get distinct names, also when the word list is exhausted.
+- A retired worker's name is not reused. Colliding overrides and renames are rejected.
+- An agent request that names another actor is rejected. An ended run's credential is rejected.
+- Issues, comments and status changes made by a human, a coordinator and a worker each show the right actor and initiating human.
