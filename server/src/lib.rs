@@ -1,5 +1,6 @@
 mod auth;
 pub mod contract;
+pub mod product;
 mod workspace;
 
 use axum::{

@@ -1,0 +1,118 @@
+# Product API contract
+
+All browser paths below start with `/api/workspaces/{workspace_id}` and use
+the [session and origin rules](api.md). Every lookup checks the owner and
+workspace, including cursors, filters and linked records. Departments
+organize work. Agents share the daemon user's access to files and logins.
+
+## POST /actions
+
+Send JSON, `X-Pyratite-CSRF: 1`, `X-Akaito-Expected-Identity` from the active
+session and one `Idempotency-Key` UUID per intended mutation. The server
+derives the actor from the session. The request and its `settings` field must
+be JSON objects. Unknown and duplicate keys are invalid. IDs are UUID strings.
+
+| `action`            | Fields besides `action`                                        |
+| ------------------- | -------------------------------------------------------------- |
+| `create_department` | `settings`                                                     |
+| `update_department` | `department_id`, `settings`                                    |
+| `chat`              | `department_id`, `body`                                        |
+| `create_issue`      | `department_id`, `title`, `body`, optional `origin_message_id` |
+| `comment`           | `issue_id`, `body`                                             |
+| `start_issue`       | `issue_id`, optional `fresh` (defaults to `false`)             |
+| `set_status`        | `issue_id`, `status`                                           |
+| `stop_run`          | `target_run_id`                                                |
+
+```json
+{
+  "action": "update_department",
+  "department_id": "79938bf2-3280-4cdb-a342-bac36ffabb7a",
+  "settings": {
+    "name": "개발",
+    "coordinator_name": null,
+    "repository_id": "5061ea76-d981-4b9d-a02a-c999493de506",
+    "runtime": "opencode",
+    "run_limit": 2
+  }
+}
+```
+
+Updates replace all five settings. Send an existing override to keep it
+through a rename. A blank or null coordinator name follows the department
+name. Only creation allows omitting `coordinator_name` and `run_limit`,
+defaulting to null and 2. The limit is an integer from 1 through 255.
+Runtime is `fake`, `codex` or `opencode`.
+
+Names are trimmed to 1–120 Unicode scalar values with no control characters.
+Titles are single lines of 1–240 scalars after trimming. Bodies are at most
+16,384 scalars and allow tabs, CR and LF as the only control characters.
+Issue bodies may be empty. Chat and comments require nonblank text and
+preserve whitespace. Issue status is `open`, `in_progress`, `in_review`,
+`done` or `canceled`.
+
+A successful mutation returns HTTP 200 and a receipt with `department_id`
+and nullable `issue_id`, `message_id`, `run_id` and `delivery`. Message delivery
+is `none`, `prompt`, `queued`, `steer` or `delivered`. Only the last confirms
+delivery. Retry a lost response with the same key and typed payload.
+Receipts are scoped by workspace, actor, caller run (null for humans) and
+request UUID. Check authority before replay. Reusing a key with a different
+payload fails. Receipts contain no credentials.
+
+## Agent tools
+
+The trusted transport supplies a run credential and request UUID separately.
+Each call requires a valid live run. Its workspace, role, department, actor,
+initiating human and parentage come from the server. The strict JSON object
+uses `tool` in place of `action`. Tools cannot claim a name, actor, caller
+run, role or approval. A target ID must be in the caller's authorized scope.
+
+- All coordinator tools are limited to their own department. Coordinators
+  can `list_issues`, `read_issue` and `create_issue`. Creation takes just title
+  and body, with at most five issues per run. The server determines the
+  origin. The `start_issue`, `comment`, `set_status` and `stop_run` tools use
+  the same target fields as human actions. Only humans may request `fresh`.
+- Workers can only `read_issue`, `comment` and `request_review` on their own
+  issue. The last takes only `issue_id` and requests `in_review`. Agent
+  mentions are for display and never trigger work.
+
+## Reads
+
+- `GET /departments` and `GET /issues` return summary pages, newest first
+  by creation time then ID descending. Both accept `before`. Issues also
+  accept `department_id`. The coordinator's `list_issues` accepts only
+  `before` and applies the department filter itself.
+- `GET /departments/{id}` returns the department and home thread.
+  `GET /issues/{id}` and `read_issue` (required `issue_id`) return the issue,
+  body, repository, nullable worktree branch and issue thread. A thread
+  has independent `messages`, `attempts` and `activity` pages. Supply
+  `messages_before`, `attempts_before` or `activity_before` to go back in
+  each stream. Each page shows the newest matching rows in ascending
+  insertion order within that stream.
+
+A page contains `items` (at most 50) and `next_before`, the oldest returned
+ID when earlier rows exist, otherwise null. Cursors are exclusive and
+resolved within the same list or thread and filter. Times are Unix
+milliseconds. Actor names are current. Activity keeps historical before
+and after values. Repository and machine IDs and names are public to the
+owner. Filesystem paths, native session references and credentials are
+excluded.
+
+Mention ranges count Unicode scalar values from zero, include the `@` and
+exclude the end. In `🦉 @개발`, the range is `[2, 5)`. Render the mention's
+current `name` over this range even after a rename. Department mentions
+target the coordinator's actor ID and display the department name.
+
+## Errors
+
+Product errors use stable codes such as `{"code":"actor_name_taken"}` for
+the English and Korean clients. Transport and session checks retain their
+existing HTTP statuses, including 412 for failed expected identity.
+
+| HTTP | Product code                                                                                                            |
+| ---- | ----------------------------------------------------------------------------------------------------------------------- |
+| 401  | `unauthorized` for invalid or ended run credentials                                                                     |
+| 403  | `forbidden` for a tool outside the role                                                                                 |
+| 404  | `not_found` for missing or out-of-scope records                                                                         |
+| 409  | `department_name_taken`, `actor_name_taken`, `idempotency_conflict`, `run_active`, `run_unknown`, `issue_limit_reached` |
+| 422  | `invalid_input` for invalid fields or keys                                                                              |
+| 500  | `internal` with no database or runtime details                                                                          |
