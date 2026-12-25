@@ -165,6 +165,7 @@ pub async fn finish_run(
     let run_id = run_id.to_string();
     let target = sqlx::query(
         "SELECT r.department_id, r.issue_id, r.actor_id, r.initiated_by, r.status,
+                r.started_at IS NOT NULL AS admitted,
                 r.native_stop_reason, s.conversation_id, d.home_id, w.system_actor_id
          FROM run r
          JOIN runtime_session s ON s.workspace_id = r.workspace_id AND s.id = r.session_id
@@ -200,6 +201,11 @@ pub async fn finish_run(
     match previous {
         Succeeded | Failed | Canceled | Interrupted => return Err(ErrorCode::IdempotencyConflict),
         RunStatus::Queued => return Err(ErrorCode::InvalidInput),
+        // Before admission the daemon can only confirm the stop. A runner
+        // could not have produced an outcome or lost ownership.
+        RunStatus::Canceling if status != Canceled && !target.try_get::<bool, _>("admitted")? => {
+            return Err(ErrorCode::InvalidInput);
+        }
         _ => {}
     }
 

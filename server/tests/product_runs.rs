@@ -1131,3 +1131,64 @@ async fn duplicate_start_ack_during_approval_preserves_wait_and_admission_time()
         1
     );
 }
+
+#[tokio::test]
+async fn a_stop_before_admission_can_only_be_confirmed_as_canceled() {
+    let (_dir, pool) = database().await;
+    let ws = TestWorkspace::create(&pool, IdentityId::new()).await;
+    let team = Team::create(&pool, &ws, 1).await;
+    let (issue, _) = team.assigned(&pool, &ws, 2).await;
+    let start = || team.start(&pool, &ws, Uuid::new_v4(), Some(issue));
+    let run = start().await.unwrap();
+    ws.stop(&pool, run).await.unwrap();
+
+    // Check for writes on the caller's connection before rollback, including
+    // any partial change to the run, its activity or either conversation.
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+    let changes: i64 = sqlx::query_scalar("SELECT total_changes()")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    for claim in [Succeeded, Failed, Interrupted, Unknown] {
+        let outcome = finish_run(
+            &mut tx,
+            ws.workspace_id,
+            ws.daemon_id,
+            run,
+            claim,
+            Some("native"),
+            "not dispatched",
+        )
+        .await;
+        assert_eq!(outcome, Err(InvalidInput), "{claim:?}");
+    }
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT total_changes()")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap(),
+        changes
+    );
+    tx.rollback().await.unwrap();
+    assert_eq!(start().await, Ok(run));
+    assert!(
+        ws.finish(&pool, run, Canceled, "stopped")
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(ws.finish(&pool, run, Canceled, "stopped").await, Ok(None));
+
+    // A dispatched start may race a stop. Its actual outcome still wins.
+    for claim in [Succeeded, Failed, Interrupted, Unknown] {
+        let admitted = start().await.unwrap();
+        assert_eq!(ws.reserve(&pool).await, Some(admitted));
+        ws.stop(&pool, admitted).await.unwrap();
+        let first = ws.finish(&pool, admitted, claim, "reported").await.unwrap();
+        assert_eq!(first.is_some(), claim != Unknown);
+        assert_eq!(
+            ws.finish(&pool, admitted, claim, "reported").await,
+            Ok(None)
+        );
+    }
+}
