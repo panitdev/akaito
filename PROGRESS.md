@@ -79,20 +79,36 @@ on main before starting parallel work in local worktrees.
   pooled connections, invalid workspace and role references, immutable
   identities, request validation and response serialization. They do not
   yet prove HTTP isolation.
-- The local documentation commit `c3ebbdd` succeeded with the owner's
-  Git authorization.
+- The local documentation commit `c3ebbdd` and contract commit `821970c`
+  succeeded with the owner's Git authorization.
 - `auth_web` prepared sign-in with the published Pyratite browser
   interface. I ran `cd web && bun install --frozen-lockfile && bun run format:check && bun run lint && bun run build && bun run test`.
-  All seven browser tests passed with simulated responses. This is separate
+  All 14 browser tests passed with simulated responses. This is separate
   from the pending server integration test.
 - `review_auth_web` compared 24 sign-in and registration screenshots
   with the reference forms. The two new screens extend the settings
-  form because the supplied layout starts after sign-in. I reproduced a
-  rejected logout being shown as successful and a changed cookie showing
-  a different identity after login. Also fix the signup input losing its
-  caret when validation changes, and check the exact submission endpoints.
+  form because the supplied layout starts after sign-in. The author fixed
+  the false logout confirmation, changed identity after sign-in and lost
+  caret during validation. Tests now also check the exact registration and
+  password endpoints. My two independent browser probes confirmed that an
+  active session after failed logout offers a retry and a different account
+  after sign-in is not displayed. The reviewer rechecked subsequent fixes
+  for a changed identity during logout and missing identity fields in
+  successful responses.
 
-`auth_web` is the sole writer addressing the browser findings. Next, review
-the fixes and commit the web component separately before the server and
-workspace UI worktrees. M1 through M7 and the stretch goals have not
-started.
+### Next steps
+
+Use separate branches under `.worktrees/` after the initial components are
+committed. Both sides follow docs/api.md unchanged.
+
+- `m0-http` owns the Axum server, published Pyratite router, workspace
+  handlers and two-identity integration tests. Run `akaito-server` from
+  the repository root. Use `AKAITO_BIND` (default `127.0.0.1:3210`),
+  `AKAITO_ORIGIN` (default `http://localhost:3210`), `AKAITO_DATA_DIR`
+  (default `.akaito`), `AKAITO_WEB_DIR` (default `web/dist`) and
+  `AKAITO_PEPPER` (required, private and stable across restarts).
+- `m0-workspace` owns the signed-in workspace entry screen and browser
+  tests against the same HTTP contract. Check the verified identity
+  before rendering workspace data.
+- After review and merge, test the built app against a real server with
+  fresh local data. M1 through M7 and the stretch goals have not started.
