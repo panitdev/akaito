@@ -32,6 +32,12 @@ identifies the person within that workspace.
 
 ## POST /api/workspaces
 
+Send `X-Akaito-Expected-Identity` with the `identity_id` from the session
+that opened the form. This prevents a cookie change in a different tab
+from creating the workspace under the wrong account. The server checks
+the header against the verified session. A missing, repeated or mismatched
+header returns `412` without a write. The header grants no authority.
+
 Send an object with only the workspace name.
 
 ```json

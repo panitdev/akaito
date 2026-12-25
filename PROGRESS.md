@@ -3,8 +3,8 @@
 ## Current milestone · M0 foundation
 
 Started at `bbfeac9` on `main`. No gate has passed. The owner answered
-Q1 and Q2 in QUESTIONS.md at 18:44 UTC. Commit the reviewed initial changes
-on main before starting parallel work in local worktrees.
+Q1 and Q2 in QUESTIONS.md at 18:44 UTC. The reviewed contract and sign-in
+shell are committed. Parallel M0 work is in separate local worktrees.
 
 ### Preflight
 
@@ -81,7 +81,7 @@ on main before starting parallel work in local worktrees.
   yet prove HTTP isolation.
 - The local documentation commit `c3ebbdd` and contract commit `821970c`
   succeeded with the owner's Git authorization.
-- `auth_web` prepared sign-in with the published Pyratite browser
+- `auth_web` prepared sign-in in `2fb4c19` with the published Pyratite browser
   interface. I ran `cd web && bun install --frozen-lockfile && bun run format:check && bun run lint && bun run build && bun run test`.
   All 14 browser tests passed with simulated responses. This is separate
   from the pending server integration test.
@@ -96,19 +96,38 @@ on main before starting parallel work in local worktrees.
   for a changed identity during logout and missing identity fields in
   successful responses.
 
-### Next steps
+### In progress
 
-Use separate branches under `.worktrees/` after the initial components are
-committed. Both sides follow docs/api.md unchanged.
+The following worktrees under `.worktrees/` start at `2fb4c19` and use
+branches named `akaito/<worktree>`. Both sides follow docs/api.md unchanged.
 
-- `m0-http` owns the Axum server, published Pyratite router, workspace
+- `m0_http` in `m0-http` owns the Axum server, published Pyratite router, workspace
   handlers and two-identity integration tests. Run `akaito-server` from
   the repository root. Use `AKAITO_BIND` (default `127.0.0.1:3210`),
   `AKAITO_ORIGIN` (default `http://localhost:3210`), `AKAITO_DATA_DIR`
   (default `.akaito`), `AKAITO_WEB_DIR` (default `web/dist`) and
   `AKAITO_PEPPER` (required, private and stable across restarts).
-- `m0-workspace` owns the signed-in workspace entry screen and browser
+- `m0_workspace` in `m0-workspace` owns the signed-in workspace entry screen and browser
   tests against the same HTTP contract. Check the verified identity
   before rendering workspace data.
-- After review and merge, test the built app against a real server with
-  fresh local data. M1 through M7 and the stretch goals have not started.
+- `review_m0_http` flagged symlinks in the static web tree and a test
+  with a nonexistent traversal target. The author now checks the static
+  build at startup and tests against a harmless real file. Keep the
+  build immutable while serving. I ran the Rust checks above plus
+  `cargo build --workspace --locked` and all 16 Rust tests passed.
+  Reopening a router alone does not prove a full process restart because
+  Pyratite may still have a background task. Check that separately.
+- `review_m0_workspace` is comparing the workspace screenshots and
+  checking the workspace and identity flows. I tested the two worktree
+  builds together in Chromium at 390 px against fresh SQLite files. Two
+  accounts each created a workspace, received 404 for the other account's
+  workspace and received 401 after logout.
+- The workspace creation request had an account-switch race. The
+  cookie could change after the last session read but before the write.
+  The contract now requires `X-Akaito-Expected-Identity` for that POST,
+  checked against the verified identity on the server. A mismatch returns 412. The browser must discard a stale response after a focus change.
+
+Next, verify the review fixes and merge both branches. Add a repeatable
+real browser test against the built app in a fresh data directory, then
+run all checks from main. M1 through M7 and the stretch goals have not
+started.
