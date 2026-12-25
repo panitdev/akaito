@@ -5,7 +5,9 @@ use uuid::Uuid;
 use super::{ErrorCode, Receipt, scope::Scope, views::ActorKind};
 
 mod lifecycle;
-pub use lifecycle::{ReservedStart, finish_run, mark_running, reserve_start};
+pub use lifecycle::{
+    ReservedStart, finish_run, mark_running, mark_running_in, reserve_start, reserve_start_in,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
@@ -113,6 +115,8 @@ impl Scope {
              LEFT JOIN worktree t ON t.workspace_id = d.workspace_id AND t.issue_id = c.issue_id
              JOIN repository repo ON repo.workspace_id = d.workspace_id
                                  AND repo.id = coalesce(t.repository_id, d.repository_id)
+             JOIN daemon machine ON machine.workspace_id = repo.workspace_id
+                                AND machine.id = repo.daemon_id AND machine.revoked_at IS NULL
              LEFT JOIN runtime_session s ON s.workspace_id = d.workspace_id
                  AND s.conversation_id = c.id AND s.actor_id = a.id
                  AND s.repository_id = repo.id AND s.runtime = d.runtime
