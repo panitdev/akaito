@@ -46,6 +46,7 @@ dependencies = [
 name = "akaito-server"
 version = "0.1.0"
 dependencies = [
+ "akaito-protocol",
  "axum",
  "cookie",
  "futures-util",
@@ -60,6 +61,7 @@ dependencies = [
  "sqlx",
  "tempfile",
  "tokio",
+ "tokio-tungstenite",
  "tower",
  "tower-http",
  "url",
