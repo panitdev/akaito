@@ -269,6 +269,39 @@ supports locked linked worktrees. Axum 0.8.9 uses tokio-tungstenite
      historical rows even after ANALYZE. `m2_replay` is indexing
      active work and unconfirmed receipts. Preserve the original
      replay order and bounds.
+   - At `628091b` I ran `./scripts/check` on main. All 291 Rust tests,
+     32 simulated browser tests and one live Chromium restart test
+     passed with no skips. Q3 remains open.
+   - With two partial indexes the same replay fixture took 134 and
+     44 VM steps before ANALYZE, then 117 and 44 after. My second
+     populated migration with 800 runs, 4,731 commands, 823 events
+     and 1,569 approvals matched all 47 pages and 800 pending results
+     with and without statistics. Both fixtures passed SQLite
+     integrity and foreign key checks.
+   - I tested real WebSocket deadlines on the built server with
+     disposable machine records. A partial request timed out after
+     5 seconds, idle presence cleared after 30 seconds and control
+     frames could not extend either deadline. SQLite integrity and
+     foreign keys passed. No frame data was logged with RUST_LOG=trace.
+     A committed effect followed by a failed presence update must
+     close the socket for reconciliation. Retain the same request ID.
+     My trigger check confirmed that the committed registration
+     replays once on the next connection and revocation fences it.
+     The server branch passed 285 tests. I repeated its 12 link tests
+     12 times. `review_m2_server_link` found that sending Close can
+     flush a previously timed-out reply. `m2_server_link` is fixing it.
+   - `review_m2_replay` cleared `513faf1`. My branch proof passed
+     275 Rust tests and 12 more runs of the three replay tests. I
+     tested 1 through 4,096 unconfirmed receipts on the 63rd or 64th
+     run in a 131-run fixture. The pages stayed identical. Work grows
+     with outstanding receipts within a page, but a boundary cursor
+     skips all receipts for that run on the next page. During
+     integration, 293 Rust tests passed.
+   - Integrate the connection and prompt changes after review.
+     `m2_driver` will build the driver library against the committed runner
+     handles and protocol. It can use a private store with a local
+     fake under test-results. CLI integration and process-level
+     tests depend on Q3.
 4. Test the actual binaries in disposable repositories, including
    registration, isolation, journal replay, progress, human approval,
    continued work on a retained checkout and revocation. Only start

@@ -6,12 +6,21 @@ use crate::{Error, Result, Store};
 
 /// An exclusive local cursor. Server Sync uses its own independent cursor.
 pub async fn page(store: &Store, after: Option<Uuid>) -> Result<Vec<LocalCursor>> {
+    // Merge the two ordered partial indexes before looking up the page.
+    // A run may have several receipts and unacknowledged events at once.
     let rows: Vec<(String, i64, i64, bool)> = sqlx::query_as(
-        "SELECT id,through,acked,phase<>'terminal' FROM run JOIN machine USING (workspace_id)
-         WHERE id>? AND (phase<>'terminal' OR acked<through OR id IN (
-           SELECT run_id FROM command JOIN machine USING (workspace_id)
-           WHERE acked=0 AND (kind IN ('start','stop') OR delivered=1 OR allowed IS NOT NULL)))
-         ORDER BY id LIMIT ?",
+        "WITH replay(id) AS (
+           SELECT id FROM run INDEXED BY replay_run
+           WHERE workspace_id=(SELECT workspace_id FROM machine) AND id>?1
+             AND (phase<>'terminal' OR acked<through)
+           UNION
+           SELECT run_id FROM command INDEXED BY replay_command
+           WHERE workspace_id=(SELECT workspace_id FROM machine) AND run_id>?1
+             AND acked=0 AND (kind IN ('start','stop') OR delivered=1 OR allowed IS NOT NULL)
+           ORDER BY id LIMIT ?2
+         )
+         SELECT id,through,acked,phase<>'terminal' FROM replay CROSS JOIN run USING (id)
+         WHERE workspace_id=(SELECT workspace_id FROM machine) ORDER BY id",
     )
     .bind(after.map_or_else(String::new, |id| id.to_string()))
     .bind(PAGE_SIZE as i64)
@@ -37,15 +46,15 @@ pub async fn pending(store: &Store, run_id: Uuid) -> Result<Option<Client>> {
         .await?
         .ok_or(Error::JournalConflict)?;
     let command: Option<(String, String, Option<bool>)> = sqlx::query_as(
-        "SELECT c.id,c.kind,c.allowed FROM command c JOIN machine USING (workspace_id)
-         WHERE c.run_id=? AND c.acked=0 AND (
-           c.kind IN ('start','stop') OR c.delivered=1 OR (c.allowed IS NOT NULL AND c.id NOT IN (
+        "SELECT id,kind,allowed FROM command INDEXED BY replay_command
+         WHERE workspace_id=(SELECT workspace_id FROM machine) AND run_id=?1
+           AND acked=0 AND (kind IN ('start','stop') OR delivered=1 OR allowed IS NOT NULL)
+           AND (allowed IS NULL OR id NOT IN (
              SELECT coalesce(json_extract(payload,'$.approval_id'),'')
-             FROM run_event JOIN machine USING (workspace_id) WHERE run_id=?)))
-         ORDER BY CASE c.kind WHEN 'stop' THEN 0 WHEN 'start' THEN 1 WHEN 'input' THEN 2 ELSE 3 END,
-                  c.rowid LIMIT 1",
+             FROM run_event WHERE workspace_id=(SELECT workspace_id FROM machine) AND run_id=?1))
+         ORDER BY CASE kind WHEN 'stop' THEN 0 WHEN 'start' THEN 1 WHEN 'input' THEN 2 ELSE 3 END,
+                  rowid LIMIT 1",
     )
-    .bind(run_id.to_string())
     .bind(run_id.to_string())
     .fetch_optional(&mut *tx)
     .await?;
@@ -54,7 +63,8 @@ pub async fn pending(store: &Store, run_id: Uuid) -> Result<Option<Client>> {
         Some(match kind.as_str() {
             "start" => {
                 let bytes = sqlx::query_scalar(
-                    "SELECT secret FROM run JOIN machine USING (workspace_id) WHERE id=?",
+                    "SELECT secret FROM run
+                     WHERE workspace_id=(SELECT workspace_id FROM machine) AND id=?",
                 )
                 .bind(run_id.to_string())
                 .fetch_one(&mut *tx)
@@ -83,7 +93,8 @@ pub async fn pending(store: &Store, run_id: Uuid) -> Result<Option<Client>> {
     } else if state.acked < state.through {
         let seq = state.acked + 1;
         let payload: String = sqlx::query_scalar(
-            "SELECT payload FROM run_event JOIN machine USING (workspace_id) WHERE run_id=? AND seq=?",
+            "SELECT payload FROM run_event
+             WHERE workspace_id=(SELECT workspace_id FROM machine) AND run_id=? AND seq=?",
         )
         .bind(run_id.to_string())
         .bind(seq)

@@ -10,6 +10,8 @@ use uuid::Uuid;
 mod delivery;
 #[path = "journal/recovery.rs"]
 mod recovery;
+#[path = "journal/replay.rs"]
+mod replay;
 
 fn home(repository_id: Uuid) -> Start {
     Start {

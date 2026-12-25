@@ -71,7 +71,7 @@ async fn read_state(db: &mut SqliteConnection, run_id: Uuid) -> Result<Option<St
                     SELECT 1 FROM command c WHERE c.workspace_id=run.workspace_id
                       AND c.run_id=run.id AND c.prompt_after=run.acked
                 ) AS prompt_claimed
-         FROM run JOIN machine USING (workspace_id) WHERE id=?",
+         FROM run WHERE workspace_id=(SELECT workspace_id FROM machine) AND id=?",
     )
     .bind(run_id.to_string())
     .fetch_optional(db)
