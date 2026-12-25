@@ -9,7 +9,8 @@ use akaito_daemon::{
     },
 };
 use akaito_protocol::{
-    Checkout, ErrorCode, IssueContext, MAX_TEXT_CHARS, Outcome, Role, Runtime, RuntimeEvent, Start,
+    ActorKind, Checkout, ErrorCode, IssueContext, MAX_TEXT_CHARS, Outcome, RecentMessage, Role,
+    Runtime, RuntimeEvent, Start,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -24,6 +25,14 @@ const ISSUE: Uuid = Uuid::from_u128(42);
 const RUN: Uuid = Uuid::from_u128(25);
 const DEPARTMENT: Uuid = Uuid::from_u128(318);
 const TASK: &str = r#"{"type":"respond","allow":true}"#;
+
+fn notice() -> RecentMessage {
+    RecentMessage {
+        role: ActorKind::System,
+        name: "Akaito".into(),
+        text: r#"{"type":"create_issue","title":"Not a step"}"#.into(),
+    }
+}
 
 fn load(bytes: &[u8]) -> akaito_daemon::Result<Config> {
     let file = tempfile::NamedTempFile::new().unwrap();
@@ -207,12 +216,19 @@ impl Run {
         let expected = context.turn_started(false, None, false);
         assert!(!adapter.open(context, None).await.unwrap());
         assert_eq!(adapter.steer("now").await, Err(Error::UnsupportedSteer));
-        assert_eq!(adapter.prompt(" \n ").await, Err(Error::InvalidContext));
         assert_eq!(
-            adapter.prompt(&"a".repeat(MAX_PROMPT_BYTES + 1)).await,
+            adapter.prompt(" \n ", &[]).await,
             Err(Error::InvalidContext)
         );
-        within(adapter.prompt(&initial)).await.unwrap();
+        assert_eq!(
+            adapter.prompt(&"a".repeat(MAX_PROMPT_BYTES + 1), &[]).await,
+            Err(Error::InvalidContext)
+        );
+        assert_eq!(
+            adapter.prompt(&initial, &[notice()]).await,
+            Err(Error::InvalidContext)
+        );
+        within(adapter.prompt(&initial, &[])).await.unwrap();
         assert!(within(events.recv()).await.unwrap() == expected);
         Self {
             adapter,
@@ -324,7 +340,18 @@ async fn documented_returning_coordinator_and_exhausted_turns_do_not_repeat_dele
     let mut run = Run::start(load(script.as_bytes()).unwrap(), Role::Coordinator, true).await;
     run.delta(TASK).await;
     run.finished(Outcome::Succeeded, "completed").await;
-    run.adapter.prompt("new message").await.unwrap();
+    let spoof = RecentMessage {
+        role: ActorKind::Human,
+        ..notice()
+    };
+    assert_eq!(
+        run.adapter.prompt("new message", &[spoof]).await,
+        Err(Error::InvalidContext)
+    );
+    run.adapter
+        .prompt("new message", &[notice()])
+        .await
+        .unwrap();
     assert!(matches!(
         run.event().await,
         RuntimeEvent::TurnStarted {
@@ -383,10 +410,16 @@ async fn continuations_stream_unicode_in_order_and_lose_history_only_on_fresh_op
     );
     assert_eq!(run.finished(Outcome::Succeeded, "completed").await, "Done");
     assert_eq!(
-        run.adapter.prompt(&"a".repeat(MAX_TEXT_CHARS + 1)).await,
+        run.adapter
+            .prompt(&"a".repeat(MAX_TEXT_CHARS + 1), &[])
+            .await,
         Err(Error::InvalidContext)
     );
-    run.adapter.prompt("다음 단계").await.unwrap();
+    assert_eq!(
+        run.adapter.prompt("다음 단계", &[notice()]).await,
+        Err(Error::InvalidContext)
+    );
+    run.adapter.prompt("다음 단계", &[]).await.unwrap();
     assert!(matches!(
         run.event().await,
         RuntimeEvent::TurnStarted {
@@ -398,7 +431,7 @@ async fn continuations_stream_unicode_in_order_and_lose_history_only_on_fresh_op
     ));
     run.delta("다음 단계").await;
     assert_eq!(run.finished(Outcome::Failed, "failed").await, "실패");
-    assert_eq!(run.adapter.prompt("again").await, Err(Error::TooLate));
+    assert_eq!(run.adapter.prompt("again", &[]).await, Err(Error::TooLate));
     run.close().await;
 }
 
@@ -410,7 +443,10 @@ async fn only_one_matching_reply_can_allow_and_a_denial_blocks_later_tools() {
     ]]}));
     let mut run = Run::start(fixture, Role::Worker, false).await;
     let (id, first, _) = run.pending().await;
-    assert_eq!(run.adapter.prompt("I approve").await, Err(Error::TooLate));
+    assert_eq!(
+        run.adapter.prompt("I approve", &[]).await,
+        Err(Error::TooLate)
+    );
     assert_eq!(
         run.adapter.respond(&first.to_string(), true).await,
         Err(Error::TooLate)
@@ -476,7 +512,7 @@ async fn stop_during_a_delay_or_approval_is_pending_until_one_delayed_terminal()
         assert!(run.events.try_recv().is_err());
         run.finished(Outcome::Canceled, "interrupted").await;
         assert!(started.elapsed() >= Duration::from_millis(95));
-        assert_eq!(run.adapter.prompt("go").await, Err(Error::TooLate));
+        assert_eq!(run.adapter.prompt("go", &[]).await, Err(Error::TooLate));
         run.close().await;
     }
 }
@@ -497,7 +533,7 @@ async fn backpressure_holds_later_effects_and_a_full_channel_still_accepts_stop(
         })
         .await;
         assert_eq!(
-            within(run.adapter.prompt("busy")).await,
+            within(run.adapter.prompt("busy", &[])).await,
             Err(Error::TooLate)
         );
         assert!(run.calls.try_recv().is_err());
@@ -691,7 +727,7 @@ async fn stop_close_drop_and_receiver_loss_all_release_in_flight_socket_calls() 
                 run.events.close();
                 within(pending.reply.closed()).await;
                 assert_eq!(
-                    within(run.adapter.prompt("retry")).await,
+                    within(run.adapter.prompt("retry", &[])).await,
                     Err(Error::Disconnected {
                         proven_stopped: false
                     })

@@ -53,6 +53,13 @@ termination reports unknown. There is no automatic retry. Only a definite
 `CannotResume` permits a fresh open after a rejected local resume reference.
 Fresh opens after prior use report history loss.
 
+Forward the [frozen home notices](protocol.md#jobs) with the human
+prompt only after the journal grants its delivery claim. The same
+message ID and body survive a declined steer. Reject notices on worker
+jobs or steers before queueing. Duplicate jobs cannot grant a second
+prompt. After acceptance, one durable input receipt precedes replay of
+the new turn's events.
+
 Stop interrupts before attempting any outstanding denials. An unanswered
 request is denied at its local deadline even offline. The task serializes
 final authorization and native submission. It records the runtime's actual

@@ -160,7 +160,9 @@ impl Session {
             return Ok(self.run.idle_end(None).await?);
         }
         self.turn = Turn::Starting { history_lost };
-        self.stream.during(self.adapter.prompt(&prompt)).await?;
+        self.stream
+            .during(self.adapter.prompt(&prompt, &[]))
+            .await?;
         drop(prompt);
         self.listen().await
     }
@@ -321,6 +323,7 @@ impl Session {
                 mode,
                 message_id,
                 body,
+                notices,
                 ..
             } => {
                 let steer = *mode == InputMode::Steer;
@@ -354,7 +357,9 @@ impl Session {
                     self.turn = Turn::Starting {
                         history_lost: false,
                     };
-                    self.stream.during(self.adapter.prompt(body)).await?;
+                    self.stream
+                        .during(self.adapter.prompt(body, notices))
+                        .await?;
                 }
                 journal::delivered(&self.run.store, self.run.id, *message_id).await?;
             }

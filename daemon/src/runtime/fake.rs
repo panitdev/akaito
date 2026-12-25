@@ -5,7 +5,7 @@ mod steps;
 
 use std::time::Duration;
 
-use akaito_protocol::{MAX_NATIVE_CHARS, MAX_TEXT_CHARS, Outcome, Runtime};
+use akaito_protocol::{MAX_NATIVE_CHARS, MAX_TEXT_CHARS, Outcome, RecentMessage, Role, Runtime};
 use async_trait::async_trait;
 use tokio::{
     sync::{mpsc, oneshot},
@@ -13,7 +13,7 @@ use tokio::{
     time::sleep,
 };
 
-use super::{Adapter, Capabilities, Context, Error, MAX_PROMPT_BYTES};
+use super::{Adapter, Capabilities, Context, Error, validate_prompt};
 use crate::now_ms;
 pub use script::Config;
 use steps::Next;
@@ -35,7 +35,7 @@ impl Drop for Live {
 }
 
 enum Input {
-    Prompt(String),
+    Prompt { text: String, has_notices: bool },
     Interrupt,
     Respond(String, bool),
 }
@@ -98,11 +98,15 @@ impl Adapter for Fake {
         Ok(false)
     }
 
-    async fn prompt(&mut self, text: &str) -> Result<(), Error> {
-        if text.len() > MAX_PROMPT_BYTES || text.trim().is_empty() || !script::valid_text(text) {
-            return Err(Error::InvalidContext);
-        }
-        self.send(Input::Prompt(text.to_owned())).await.map(drop)
+    async fn prompt(&mut self, text: &str, notices: &[RecentMessage]) -> Result<(), Error> {
+        validate_prompt(text, notices)?;
+        // The script has no use for notice contents. Keep them out of echo.
+        self.send(Input::Prompt {
+            text: text.to_owned(),
+            has_notices: !notices.is_empty(),
+        })
+        .await
+        .map(drop)
     }
 
     async fn steer(&mut self, _: &str) -> Result<(), Error> {
@@ -131,7 +135,7 @@ impl Adapter for Fake {
 
 #[derive(Clone, Copy)]
 enum Phase<'a> {
-    Ready { continuation: bool },
+    Ready { continuation: bool, role: Role },
     Busy,
     Approval { id: &'a str, expires_at: i64 },
     Stopping,
@@ -146,8 +150,10 @@ type Commands = mpsc::Receiver<Command>;
 async fn receive(commands: &mut Commands, phase: Phase<'_>) -> Option<Input> {
     while let Some(Command { mut input, reply }) = commands.recv().await {
         let accepted = match (&mut input, phase) {
-            (Input::Prompt(text), Phase::Ready { continuation }) => {
-                if continuation && text.chars().count() > MAX_TEXT_CHARS {
+            (Input::Prompt { text, has_notices }, Phase::Ready { continuation, role }) => {
+                if (*has_notices && (!continuation || role != Role::Coordinator))
+                    || (continuation && text.chars().count() > MAX_TEXT_CHARS)
+                {
                     let _ = reply.send(Err(Error::InvalidContext));
                     continue;
                 }
@@ -177,16 +183,19 @@ async fn receive(commands: &mut Commands, phase: Phase<'_>) -> Option<Input> {
 
 async fn produce(context: &Context, config: &Config, commands: &mut Commands) -> Result<(), Error> {
     let mut turns = config.turns(context).iter();
-    let demo = script::demo(context.start().role);
+    let role = context.start().role;
+    let demo = script::demo(role);
     let mut continuation = false;
-    while let Some(Input::Prompt(prompt)) = receive(commands, Phase::Ready { continuation }).await {
+    while let Some(Input::Prompt { text, .. }) =
+        receive(commands, Phase::Ready { continuation, role }).await
+    {
         context
             .emit(context.turn_started(continuation, None, false))
             .await?;
         // Echo only the human task. The initial envelope contains private
         // instructions and context unrelated to that message.
         let task = if continuation {
-            &prompt
+            &text
         } else {
             &context.start().prompt
         };

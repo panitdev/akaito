@@ -302,6 +302,13 @@ supports locked linked worktrees. Axum 0.8.9 uses tokio-tungstenite
      handles and protocol. It can use a private store with a local
      fake under test-results. CLI integration and process-level
      tests depend on Q3.
+   - `review_m2_notices` cleared `9569e09`. I verified the prompt
+     changes with 294 Rust tests and repeated the steering and
+     notice replay cases 18 and 16 times. Only the exact human text
+     reaches the fake echo. Model adapters receive separate notices
+     from the runner and must render them as untrusted context.
+     Worker follow-ups preserve all three commit trailer IDs.
+     During integration 296 Rust tests and the locked build passed.
 4. Test the actual binaries in disposable repositories, including
    registration, isolation, journal replay, progress, human approval,
    continued work on a retained checkout and revocation. Only start
