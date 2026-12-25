@@ -1,5 +1,7 @@
 #[path = "daemon_link/frames.rs"]
 mod frames;
+#[path = "daemon_link/full.rs"]
+mod full;
 #[path = "daemon_link/owner.rs"]
 mod owner;
 #[path = "daemon_link/owners.rs"]

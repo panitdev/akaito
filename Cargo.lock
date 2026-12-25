@@ -46,6 +46,7 @@ dependencies = [
 name = "akaito-server"
 version = "0.1.0"
 dependencies = [
+ "akaito-daemon",
  "akaito-protocol",
  "axum",
  "cookie",
