@@ -50,6 +50,7 @@ fn post_bodies_only_accept_the_documented_objects() {
         r#"{"decision":"expired"}"#,
         r#"{"decision":"canceled"}"#,
         r#"{"decision":"allow_once","decided_by":"owner"}"#,
+        r#"{"decision":"allow_once","allowed":true}"#,
         r#"{"decision":"deny","actor_id":null}"#,
         r#"{"decision":"allow_once","decision":"deny"}"#,
         r#"{"decision":"deny","decisi\u006fn":"deny"}"#,
@@ -270,11 +271,12 @@ fn approval_pages_and_decisions_share_the_public_record() {
         decided_by: None,
         decided_at: None,
         responded_at: None,
+        allowed: None,
     };
     let mut expected = json!({
         "id":ID, "run_id":OTHER, "issue_id":null, "department_id":ID, "actor_id":OTHER,
         "kind":"command", "summary":"테스트 실행", "created_at":1, "expires_at":50,
-        "decision":null, "decided_by":null, "decided_at":null, "responded_at":null
+        "decision":null, "decided_by":null, "decided_at":null, "responded_at":null, "allowed":null
     });
     let page = Page {
         items: vec![&approval],
@@ -287,12 +289,17 @@ fn approval_pages_and_decisions_share_the_public_record() {
     approval.decision = Some(RecordedDecision::AllowOnce);
     approval.decided_by = Some(ID.into());
     approval.decided_at = Some(2);
-    approval.responded_at = Some(3);
     expected["decision"] = json!("allow_once");
     expected["decided_by"] = json!(ID);
     expected["decided_at"] = json!(2);
+    assert_eq!(to_value(&approval).unwrap(), expected);
+    approval.responded_at = Some(3);
     expected["responded_at"] = json!(3);
-    assert_eq!(to_value(approval).unwrap(), expected);
+    for allowed in [None, Some(false), Some(true)] {
+        approval.allowed = allowed;
+        expected["allowed"] = json!(allowed);
+        assert_eq!(to_value(&approval).unwrap(), expected);
+    }
     assert_eq!(
         to_value([
             RecordedDecision::Deny,

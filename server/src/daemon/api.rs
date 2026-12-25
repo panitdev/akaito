@@ -158,6 +158,7 @@ pub struct ApprovalView {
     pub decided_by: Option<String>,
     pub decided_at: Option<i64>,
     pub responded_at: Option<i64>,
+    pub allowed: Option<bool>,
 }
 
 /// History includes automatic decisions that the owner cannot submit.

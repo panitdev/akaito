@@ -77,10 +77,11 @@ Before polling, send `lost` for each `running`, `waiting_approval` or
 The server checks the durable start command's `acked_at` and applies
 the recovery decision in one transaction.
 
-- A null `acked_at` proves the server never authorized launch. Deliver
-  any pending stop so the daemon can report cancellation in a sequenced
-  event. A `starting` run with no acknowledgement can receive the same
-  start command again.
+- A null `acked_at` proves the server never authorized launch. A
+  `starting` run can receive the same start command again. For a
+  `canceling` run, reoffer the same stop until the daemon confirms
+  cancellation with a sequenced terminal event. This applies even if
+  the daemon sent `stop_ack` before losing the journal.
 - A non-null `acked_at` means launch was authorized. With no journal,
   mark the run `unknown` and retain ownership of the session and checkout.
 
@@ -101,9 +102,28 @@ A stop remains pending until the daemon confirms termination.
 Journal a command before acknowledging it. Repeated delivery returns the
 existing state. Generate a fresh local secret for a new run and use the
 same secret for a retried acknowledgement. Store only its hash on the
-server. A true `launch` permits starting a still-unlaunched command once.
+server. Set the start command's `acked_at` only when granting launch
+permission. Rejecting a late `start_ack` leaves `acked_at` unchanged.
+A true `launch` permits starting a still-unlaunched command once.
 Check the journal before execution. Never relaunch after a stop, a lost
 reply or an uncertain crash.
+
+On initial delivery and replay, send `input_ack` for each accepted input
+before the next `turn_finished` for that run. Send `response_ack` after
+the server has stored the matching `request_pending` and before any
+event that depends on the response. Report the actual response to the
+runtime in `allowed`. Only an `allow_once` decision permits true. If the
+request expired before the daemon could act, report false and preserve
+the human decision. Replay the original outcome even after expiry. The
+server stores `allowed` and `responded_at` together on first receipt.
+Acknowledge identical retries without changing the record and reject
+conflicting outcomes with `idempotency_conflict`.
+
+For legacy receipts with a timestamp in `responded_at` and a null
+`allowed`, the original outcome cannot be determined. Acknowledge
+replays with `allowed: false` for any recorded decision. For
+`allowed: true`, acknowledge only `allow_once` and reject every other
+decision. Never change either field or apply the response again.
 
 Pass the exact JSON object text in `payload` to the
 [agent tool decoder](product.md#agent-tools) so it can reject duplicate
@@ -129,8 +149,7 @@ job with its own `type`.
 - `input` carries `run_id`, `message_id`, `mode` (`prompt` or `steer`) and
   a nonblank `body`. Acknowledge delivery by message ID.
 - `respond` carries `run_id`, `approval_id` and a boolean `allow`. Match
-  the pending request locally. Expired requests are denied. Acknowledge
-  the actual decision in `allowed`.
+  the pending request locally. Deny expired requests even if `allow` is true.
 
 The daemon selects the executable locally and resolves opaque IDs against
 its own repository, worktree and native session records. Reject unknown

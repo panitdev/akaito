@@ -119,6 +119,14 @@ these fields.
 | `decision`                                              | Null while pending, otherwise `allow_once`, `deny`, `expired` or `canceled`         |
 | `decided_by`, `decided_at`                              | Owner actor ID for human decisions only, and decision time. Both null while pending |
 | `responded_at`                                          | Null until the daemon acknowledges the response, then the acknowledgement time      |
+| `allowed`                                               | Boolean response the daemon gave the runtime, or null if unknown                    |
+
+Only `allow_once` can yield `allowed: true`. If the owner grants
+permission while the daemon is offline and the request expires before
+the daemon can act, the decision stays `allow_once` and the daemon
+reports `allowed: false`. Until acknowledgement, both `responded_at`
+and `allowed` are null. Older acknowledgements that recorded only the
+time retain a null `allowed`.
 
 ## POST /approvals/{id}/decision
 

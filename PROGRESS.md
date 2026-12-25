@@ -85,11 +85,15 @@ supports locked linked worktrees. Axum 0.8.9 uses tokio-tungstenite
   receiver loss, resume fallback and distinct cancellation and
   completion. The runtime queue holds 16 events. Integration passed
   with 144 tests and the locked build.
-- `m2_ack` owns the server approval receipt migration and contract.
+- `m2_ack` delivered `223e4b7` with 136 tests. A populated upgrade
+  preserved the 75,008-row fixture, legacy receipts and foreign keys.
+  Integration passed the Rust checks and build with 145 tests.
   A human permission may expire before reaching a machine. Store the
   actual response independently and reject conflicting replay.
   Acknowledge accepted inputs before replaying a later turn finish.
   Record a response after the pending event and before dependent events.
+  A permission accepted within the deadline can be reported later.
+  Leave unknown outcomes on historical receipts unchanged.
   Resend unlaunched stops until their sequenced cancellation arrives.
 
 ### M2 implementation order
@@ -119,6 +123,10 @@ supports locked linked worktrees. Axum 0.8.9 uses tokio-tungstenite
   A private data directory and exclusive process lock protect the
   daemon. Pin the checkout and base before creating a worktree.
   Preserve edits and unmerged commits. No automatic deletion.
+- The local relay authenticates a private Unix socket per runtime
+  session. `akaito mcp` uses stdio and a short-lived local capability
+  in the child environment. The model never receives the daemon or
+  run credential. The server still reauthorizes every tool call.
 - Save commands before acknowledging, then require launch confirmation.
   Send stops first, including for never-admitted attempts. A saved
   stop prevents a late start. Commit the next contiguous event and
