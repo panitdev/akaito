@@ -1,6 +1,7 @@
 //! Local state for the standalone Akaito daemon.
 
 pub mod git;
+pub mod journal;
 pub mod runtime;
 mod store;
 
@@ -37,6 +38,14 @@ pub enum Error {
         "Cannot verify the retained worktree. Inspect it locally before retrying. 보관된 작업 트리를 확인할 수 없습니다. 다시 시도하기 전에 로컬에서 점검하세요."
     )]
     Checkout,
+    #[error(
+        "This command conflicts with the local journal. 이 명령은 로컬 실행 기록과 충돌합니다."
+    )]
+    JournalConflict,
+    #[error(
+        "The local queue is full. Wait for delivery before retrying. 로컬 대기열이 가득 찼습니다. 전송이 끝난 후 다시 시도하세요."
+    )]
+    JournalFull,
     #[error("Invalid data. 데이터가 올바르지 않습니다.")]
     InvalidData,
     #[error("An I/O operation failed. 입출력 작업에 실패했습니다.")]

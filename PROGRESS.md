@@ -167,15 +167,27 @@ supports locked linked worktrees. Axum 0.8.9 uses tokio-tungstenite
      event before deciding if its continuation can be served. Bound
      each run to 512 events and 2 MiB with room for a terminal. The
      compiled 15-test suite passed 12 more times in parallel pairs.
-     `review_m2_journal` found two gaps. Recheck authority just before
+     `review_m2_journal` found and rechecked two gaps. Recheck authority just before
      supplying approval to the runtime. Fence a pending claim on Stop
      or revocation. Durably claim one prompt per continuation, including
-     a steer that became a prompt. `m2_journal` is fixing both cases.
-     No other local journal writers until this contract is committed.
+     a steer that became a prompt. `d75360c` passed 203 Rust tests on
+     the branch. The store test now expects two migrations. My populated
+     upgrade preserved 40,004 commands and rejected six invalid claims.
+     I ran the 21 journal tests 24 more times, three at a time, without
+     failures. Call `response.authorize(&store).await?` once immediately
+     before submission. Preserve the actual acceptance on a later Stop.
+     Integration passed with 231 Rust tests and the locked build.
+   - At `d07c98b`, before integrating the journal, I ran
+     `./scripts/check` on main. All 210 Rust tests, 32 simulated browser
+     tests and the live two-user restart test passed. No skips.
 3. `m2_queue` owns admission, delivery and cursor reconciliation.
    `m2_approvals` owns scoped owner progress and approval routes.
+   Five polling queries in a fixture with 25,000 finished runs took
+   7.36 ms per idle poll under a write transaction. Testing selective
+   indexes to avoid scanning this history on every poll.
    Then wire the authenticated server WebSocket. Integrate
-   local execution, the outbound connection and the foreground CLI.
+   per-run execution (`m2_runner`), the outbound link (`m2_transport`)
+   and then the foreground driver and CLI.
    Check the actual loopback address before sending secrets over HTTP.
 4. Test the actual binaries in disposable repositories, including
    registration, isolation, journal replay, progress, human approval,
