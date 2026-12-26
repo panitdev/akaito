@@ -157,6 +157,12 @@
   text-align: center;
 }
 
+/* Sidebar's icon slot takes a component type. Keep each mark in the
+   node slot and place it first so polling never remounts the icon. */
+.workspace-departments .mark {
+  order: -1;
+}
+
 .workspace-departments .truncate {
   flex: 0 1 auto;
 }

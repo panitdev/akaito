@@ -333,16 +333,18 @@ export function Shell({ route, account, onSignOut, children }: Props) {
           panelClassName="workspace-links workspace-departments"
           sections={[
             {
+              // An omitted label makes Sidebar key this section by all item IDs.
+              label: "",
               items: departments.map(
                 ({ id, name, coordinator, name_overridden, active_runs }) => ({
                   id,
-                  icon: () => <ActorMark actor={coordinator} small />,
                   label: name,
                   href: href(workspace.id, { kind: "home", departmentId: id }),
                   active: "departmentId" in route && route.departmentId === id,
                   onClick: close,
                   badge: (
                     <>
+                      <ActorMark actor={coordinator} small />
                       {name_overridden && (
                         <span className="mut cut" title={coordinator.name}>
                           · <bdi>{coordinator.name}</bdi>

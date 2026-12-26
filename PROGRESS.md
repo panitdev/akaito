@@ -314,6 +314,132 @@ commands as for progress, on port 4181, passed all 69 and 42 cases.
 I ran the merged web checks on port 4187. All 69 passed. Verify with
 the full chat and detached scroll in the next set of screen tests.
 
+### Checks during screen assembly
+
+The three authors started from `56a28b8`. The lists worktree also owns
+the unassigned issue card's screen-reader label in `shared.tsx` to
+include the department. The three sets of comparisons and the
+integrated entry point still need review.
+
+- I mounted setup under the actual shell. The first keyboard check
+  matched the form link and three sidebar links. I scoped the locator
+  to the form. `cd web && AKAITO_TEST_PORT=4191 bun run playwright test --config test-results/proof.config.ts --workers=1`
+  passed 33 checks. At 390, 820, 821, 1181 and 1440 px a paused session
+  hid the pairing command and blocked hidden keyboard and pointer actions.
+  The original selection, dropdown and portaled form focus returned.
+- I built a disposable preview from the three works in progress. It
+  uses the real shell and provider with a local account and paired CLI.
+  I checked two previous attempts by one worker and a denied third
+  attempt after Start fresh. On desktop in English and mobile in
+  Korean each notice named the worker from the original attempt.
+  The old comment displayed all three current names after a rename.
+  Its original quoted mention contained both quotes and a backslash.
+  Following a notice and Back made no writes.
+- On both screen sizes I used the browser to chat, open the resulting
+  issue, inspect progress, chat again while awaiting approval, comment,
+  allow once, stop and continue. I saw the stopping interval, confirmation,
+  loss of history and the same worker on Continue. There were two home
+  attempts and two notices. The client submitted five product writes
+  and one approval. The source checkout retained all edits.
+- I verified two failures before and after the authors' changes. A sent
+  chat message resurfaced as Saved after 51 newer messages displaced
+  it. The refreshed log now contains exactly 50 recent rows. In a
+  separate live check I dropped the first Start response after the
+  server committed it. Another client completed a second attempt. The
+  first client's explicit retry correctly reused the original UUID and
+  got the first receipt back. The button stayed on Starting indefinitely.
+  It now returns to Continue on a refreshed detail, without launching
+  another attempt. Repeat both checks after review.
+
+These previews use ignored test entries. The M3 gate requires the
+real account entry, committed tests and integrated layout comparisons.
+
+### Review findings and retests
+
+I reran each branch's web and isolated commands before the first review
+round. All three passed 69 regular tests. Lists on port 4183 passed
+59 isolated checks, home on 4181 passed 47 and issue on 4182 passed 26. These checks missed cases in the combined product.
+
+- A second real browser flow held a worker and its coordinator at
+  different approvals simultaneously. I denied the coordinator, checked
+  that only the worker was still pending and allowed that worker once.
+  The worker commented with a department mention and requested review.
+  I marked the issue done. I checked each decision, both initiating
+  actors, the final status and the absence of a new turn. This passed
+  in English and Korean.
+- `review_m3_lists` identified stale names in review previews and an
+  obsolete Done button after replaying a lost receipt. Both failed and
+  then passed with the live server. I verified that a new click uses a
+  new key if a review is reopened. On mobile, Back could leave the
+  creation dialog over chat. Key Board by home or board in the entry
+  point. I checked Back both before posting and while a receipt was
+  outstanding. Neither the dialog nor a late redirect displaced chat.
+- Board and All issues now say Waiting for the machine after an owner
+  decision while the daemon response is pending. This requires a
+  complete and successful pending list. Carry the same display state
+  into home links and the issue pane when integrating.
+- I confirmed the two `review_m3_issue` findings. Before the active
+  activity window, a worker result and three comments appeared in
+  reverse order when timestamps went backward. Continue also removed
+  a visible history warning. The same checks passed after the fixes.
+  The keyed attempt now owns its progress. Recheck in progress.
+- `review_m3_home` found invisible attempts and duplicate replies. With
+  53 attempts and two messages per run, loading earlier runs left only
+  25 disclosures. Replaying a lost chat receipt while a read failed
+  showed a duplicate Saved bubble. The author is fixing both, sharing
+  detail reads across notices on the same issue and labeling the
+  default runtime when a run might be using earlier settings.
+- My assembled preview checked 320, 360, 390, 640, 820, 821, 960, 1180,
+  1181 and 1440 px. The grid dimensions were correct. On two widths
+  the motion check detected that every refresh replaced three sidebar
+  marks. I reproduced this with an element handle across a poll.
+  `m3-nav-mark` is a small integration change keeping the same marks
+  mounted. The ten-width sweep now passes. Independent review pending.
+
+### Screen retests and integration plan
+
+For each change I reran the web checks and then, from `web`, the
+isolated browser harness. The commands were
+
+```sh
+bun install --frozen-lockfile && bun run format:check && bun run lint && bun run build
+AKAITO_TEST_PORT=4182 bun run test
+AKAITO_TEST_PORT=4182 bun run playwright test --config test-results/proof.config.ts
+```
+
+Use the branch's own port below. The harness is review evidence in
+`test-results/review/`. The integrated tests will live under `web/tests/`.
+
+- `review_m3_issue` cleared all fixes and 12 screenshot comparisons.
+  On port 4182 I got 69 regular and 30 isolated passes. The issue pane
+  is on main at `cdc9097`. In the combined preview I verified that a
+  previous run keeps its expanded tools as well as its history warning.
+- `review_m3_nav_mark` found a second focus problem on additions from
+  another tab. Charlotte keys an unlabeled section by all item IDs.
+  I confirmed the lost focus before supplying a stable empty label.
+  Appending and prepending both kept focus and the original mark in
+  the preview. The newest-first case moved the old row down 38 px.
+  The reviewer cleared the change. On port 4189 I got 69 regular and
+  44 isolated passes. I repeated the regular suite on main with the
+  sidebar and issue pane together on port 4187. All 69 passed.
+- On port 4183 I got 69 regular and 67 isolated passes in `m3-lists`.
+  Review found that an older approval could still retain a stale name
+  when both indexes stop at 20 pages. Poll just the visible rows
+  missing their departments in a partial index. Recheck cleared.
+  The author is investigating a keyboard test that lost title focus
+  when opening the creation dialog after choosing a filter.
+- On port 4181 I got 69 regular and 53 isolated passes in `m3-home`.
+  In the preview I loaded 53 historical attempts and checked a lost
+  reply during failed reads. Both passed. A retry after 51 new messages
+  still produced an obsolete Saved row. The author is correcting this
+  and the empty result shown before an earlier attempt is loaded.
+
+Next connect the authenticated entry point, align the waiting status
+across issue links and capture the integrated layout matrix. These
+changes use the committed browser, data and screen contracts above.
+Then add repeatable setup, interaction and live fake tests. Repeat all
+checks using the real entry point before accepting the milestone.
+
 ## M2 daemon
 
 **M2 resumed on 2026-12-26 at 04:16 UTC.**
