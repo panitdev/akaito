@@ -648,6 +648,48 @@ navigation tests are on main in `a330d8c`.
   Check the final matrix and add focused interaction regressions before
   the gate.
 
+### Final M3 checks in progress
+
+- The live story is on main in `7ce15e3`. My clean web install,
+  formatting, lint, build, `bun run test` and `bun run test:integration`
+  passed all 99 regular and three live cases. The third test talks to
+  the running server and paired daemon with the scripted runtime.
+- `review_m3_matrix` and I each compared all seven signed-in screens
+  next to the layout at 1440, 1000 and 390 px in English and Korean,
+  light and dark. Keep the real origin, expiry and daemon command on
+  setup, the warning about shared daemon access, actual active counts,
+  delivery labels and explicit role names. Phone controls take at least
+  44 px, increasing the height of the settings form. Issue activity now
+  places the role before the acting name. The worker assigned by the
+  coordinator no longer appears to hold that role. The branch name can
+  move down a line. I compared all 12 issue views again after the fix.
+- The attribution change in `e74d565` passed 103 regular and three live
+  checks. One extra local diagnostic expected superseded copy for queued
+  comments. I checked the wording against the actual live test, updated
+  the local expectation and all 46 diagnostics passed.
+- `d20813d` adds the pairing, settings and revocation cases. I ran
+  `AKAITO_TEST_PORT=4186 bun run test setup.spec.ts --repeat-each=2`
+  after the build. All 12 passed, including actual scrolling on a short
+  phone and the transition from pairing to a populated department form.
+- `9dfa7a5` adds approval and review regressions. Its reviewer
+  confirmed that the deadline check keeps the clock paused and the
+  button focused while pressing Enter. My independent check using
+  `AKAITO_TEST_PORT=4188 bun run test approvals.spec.ts --repeat-each=3`
+  passed all 15 cases. With the updated build, a separate Chromium check
+  paired a CLI, rejected code replay, registered a repository, ran the
+  foreground daemon, changed department settings and revoked the machine.
+  In another run I changed accounts in a second tab while a new issue and
+  chat draft were open. The prior content cleared, the other account
+  got a 404 for the workspace and the original tab made no product write.
+- I confirmed two open bugs. Tab can reach the underlying page on a
+  phone after opening pairing, revocation or Start fresh. `m3_dialogs`
+  is correcting focus. With 51 newer messages, navigating away and
+  back before retrying an old message can show it as newly saved when
+  reads fail. Both writes used the same key. `m3_threads` is fixing the
+  display and strengthening the historical and interruption tests.
+  Review and integrate both fixes, rerun the layout matrix, repeat the
+  live walkthroughs and run `./scripts/check` before closing M3.
+
 ## M2 daemon
 
 **M2 resumed on 2026-12-26 at 04:16 UTC.**
