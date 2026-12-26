@@ -57,11 +57,11 @@ fn fixture_git(repo: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-fn items(page: &Value) -> &[Value] {
+pub(super) fn items(page: &Value) -> &[Value] {
     page["items"].as_array().unwrap()
 }
 
-fn id(value: &Value) -> Uuid {
+pub(super) fn id(value: &Value) -> Uuid {
     value.as_str().unwrap().parse().unwrap()
 }
 
@@ -96,18 +96,19 @@ async fn completed(owner: &Owner<'_>, store: &Store, run: Uuid) -> Value {
     page
 }
 
-#[tokio::test]
-async fn paired_driver_runs_a_coordinator_and_continues_its_worker_in_place() {
-    let app = Instance::start().await;
-    let owner = Owner::new(&app, "mina").await;
-    let other = Owner::new(&app, "jun").await;
-    let tmp = tempfile::tempdir().unwrap();
-    let store = Store::open(&tmp.path().join("d")).await.unwrap();
+pub(super) async fn pair_project(
+    app: &Instance,
+    owner: &Owner<'_>,
+    store: &Store,
+    origin: String,
+    repo: &Path,
+) -> (Uuid, Uuid) {
     let issued = app
         .expect(owner.request("pairing-codes", Some(json!({}))), 201)
         .await;
-    let origin = format!("http://{}", app.addr);
-    let mut link = Link::connect(&origin).await.unwrap();
+    let mut link = Link::connect(&format!("http://{}", app.addr))
+        .await
+        .unwrap();
     let Server::Paired {
         workspace_id,
         daemon_id,
@@ -130,15 +131,27 @@ async fn paired_driver_runs_a_coordinator_and_continues_its_worker_in_place() {
         .await
         .unwrap();
 
-    let repo = tmp.path().join("project");
-    fs::create_dir(&repo).unwrap();
-    fixture_git(&repo, &["init", "--initial-branch=main", "--template="]);
+    fs::create_dir(repo).unwrap();
+    fixture_git(repo, &["init", "--initial-branch=main", "--template="]);
     let original = repo.join("draft");
     fs::write(&original, "base").unwrap();
-    fixture_git(&repo, &["add", "draft"]);
-    fixture_git(&repo, &["commit", "-m", "fixture"]);
+    fixture_git(repo, &["add", "draft"]);
+    fixture_git(repo, &["commit", "-m", "fixture"]);
     fs::write(&original, "owner edit").unwrap();
-    let repository = git::register(&store, &repo).await.unwrap().repository_id;
+    let repository = git::register(store, repo).await.unwrap().repository_id;
+    (daemon_id, repository)
+}
+
+#[tokio::test]
+async fn paired_driver_runs_a_coordinator_and_continues_its_worker_in_place() {
+    let app = Instance::start().await;
+    let owner = Owner::new(&app, "mina").await;
+    let other = Owner::new(&app, "jun").await;
+    let tmp = tempfile::tempdir().unwrap();
+    let store = Store::open(&tmp.path().join("d")).await.unwrap();
+    let repo = tmp.path().join("project");
+    let (daemon_id, repository) =
+        pair_project(&app, &owner, &store, format!("http://{}", app.addr), &repo).await;
     let script = tmp.path().join("script.json");
     fs::write(&script, SCRIPT).unwrap();
     let driver = tokio::spawn(driver::run(
