@@ -1,5 +1,7 @@
 #[path = "codex/approvals.rs"]
 mod approvals;
+#[path = "codex/elicitation.rs"]
+mod elicitation;
 #[path = "codex/fixture.rs"]
 mod fixture;
 
@@ -23,7 +25,7 @@ async fn checks_local_executable_and_exposes_only_supported_capabilities() {
     let caps = run.adapter.initialize().await.unwrap();
     assert!(caps.resume && caps.sandbox_controls && caps.steer && caps.usage_reporting);
     assert!(!caps.history_replay);
-    assert_eq!(caps.approval_kinds, &["command", "file"]);
+    assert_eq!(caps.approval_kinds, &["command", "file", "mcp"]);
     assert_eq!(caps.mcp_transports, &["stdio", "unix"]);
     for bad in ["../../other", THREAD] {
         assert_eq!(

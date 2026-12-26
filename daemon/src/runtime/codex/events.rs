@@ -1,5 +1,6 @@
 //! Project public v2 notifications onto the Akaito stream. Nothing from
-//! stderr, tool arguments, raw output, reasoning or diagnostic messages.
+//! stderr, raw output, reasoning or diagnostics. Only a correlated human
+//! confirmation can expose reviewed tool arguments.
 use std::collections::HashMap;
 
 use akaito_protocol::{MAX_TEXT_CHARS, Outcome, PAGE_SIZE, RuntimeEvent, terminal_text};
@@ -11,6 +12,7 @@ pub(super) struct Turn {
     pub id: String,
     pub stopping: bool,
     pub files: HashMap<String, String>,
+    pub calls: HashMap<String, approvals::McpCall>,
     started: bool,
     // Whether this item has already reported an output update.
     tools: HashMap<String, bool>,
@@ -167,6 +169,7 @@ impl Turn {
             answer: String::new(),
             tools: HashMap::new(),
             files: HashMap::new(),
+            calls: HashMap::new(),
         })
     }
 
@@ -243,6 +246,12 @@ impl Turn {
     async fn item(&mut self, context: &Context, item: &Value, start: bool) -> Result<(), Error> {
         let kind = item["type"].as_str().ok_or(LOST)?;
         let id = text::id(&item["id"])?;
+        if start && self.calls.contains_key(id) {
+            return Err(LOST);
+        }
+        if !start {
+            self.calls.remove(id);
+        }
         let (name, summary) = match kind {
             "agentMessage" => {
                 if !start {
@@ -286,6 +295,20 @@ impl Turn {
                 let tool = mcp::tool_names(context.start().role)
                     .find(|name| item["tool"] == *name && item["server"] == "akaito")
                     .ok_or(LOST)?;
+                if start {
+                    if item["status"] != "inProgress"
+                        || !item["environmentId"].is_null()
+                        || !item["appContext"].is_null()
+                        || !item["pluginId"].is_null()
+                        || !item["mcpAppResourceUri"].is_null()
+                        || !item["mcpAppUi"].is_null()
+                        || !item["error"].is_null()
+                        || !item["result"].is_null()
+                    {
+                        return Err(LOST);
+                    }
+                    self.track_call(context, id, tool, &item["arguments"]);
+                }
                 let summary = match tool {
                     "list_issues" => "Listing issues · 이슈 목록 확인 중",
                     "read_issue" => "Reading the issue · 이슈 읽는 중",

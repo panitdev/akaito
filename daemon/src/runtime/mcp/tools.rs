@@ -109,19 +109,19 @@ pub(super) fn list(session: &Session) -> Value {
     json!({"tools":tools})
 }
 
-pub(super) fn payload(session: &Session, params: &Value, line: &[u8]) -> Result<String, ErrorCode> {
-    let name = params["name"].as_str().ok_or(ErrorCode::InvalidInput)?;
-    let tool = definitions(session.role)
+pub(in crate::runtime) fn validate_arguments<'a>(
+    role: Role,
+    issue_id: Option<Uuid>,
+    name: &str,
+    arguments: &'a Value,
+) -> Result<&'a Map<String, Value>, ErrorCode> {
+    let tool = definitions(role)
         .iter()
         .find(|tool| tool.name == name)
         .ok_or(ErrorCode::Forbidden)?;
     // The entire frame has already passed duplicate-key validation. Only
     // strings and nullable cursors can enter the product tool decoder.
-    let empty = Map::new();
-    let fields = match params.get("arguments") {
-        Some(value) => value.as_object().ok_or(ErrorCode::InvalidInput)?,
-        None => &empty,
-    };
+    let fields = arguments.as_object().ok_or(ErrorCode::InvalidInput)?;
     if tool.required.iter().any(|key| !fields.contains_key(*key)) {
         return Err(ErrorCode::InvalidInput);
     }
@@ -148,8 +148,7 @@ pub(super) fn payload(session: &Session, params: &Value, line: &[u8]) -> Result<
             "status" => STATUSES.contains(&text),
             _ => {
                 let id = text.parse::<Uuid>().map_err(|_| ErrorCode::InvalidInput)?;
-                if key == "issue_id" && session.role == Role::Worker && session.issue_id != Some(id)
-                {
+                if key == "issue_id" && role == Role::Worker && issue_id != Some(id) {
                     return Err(ErrorCode::NotFound);
                 }
                 true
@@ -159,6 +158,14 @@ pub(super) fn payload(session: &Session, params: &Value, line: &[u8]) -> Result<
             return Err(ErrorCode::InvalidInput);
         }
     }
+    Ok(fields)
+}
+
+pub(super) fn payload(session: &Session, params: &Value, line: &[u8]) -> Result<String, ErrorCode> {
+    let name = params["name"].as_str().ok_or(ErrorCode::InvalidInput)?;
+    let empty = json!({});
+    let arguments = params.get("arguments").unwrap_or(&empty);
+    let fields = validate_arguments(session.role, session.issue_id, name, arguments)?;
     // Name came from the allowlist. Add only its discriminator, preserving
     // the original argument keys and values for server-side authorization.
     #[derive(Deserialize)]
