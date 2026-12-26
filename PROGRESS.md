@@ -1,22 +1,24 @@
 # Akaito progress
 
-## Current milestone · M4 failure matrix
+## Current milestone · M5 real Codex
 
-**M0–M3 passed. M4 in progress.** The owner removed M6 on 2026-12-26.
-M5 retains Q2 authorization and leads directly to M7. No open questions.
+**Started 2026-12-26 at 07:06 UTC.** M0–M4 passed. The owner removed M6.
+Q2 still covers M5. No open questions.
 
-### M4 plan
+- Codex 0.180.0 generated the schema with
+  `codex app-server generate-json-schema --out schema`. An isolated
+  thread accepted manual review, scoped writes and a local stdio MCP.
+- Follow [the Codex contract](docs/codex.md). `m5-codex` owns the adapter
+  and `m5-live` the opt-in proof. Wire the adapter into the daemon next.
+  Then run the real disposable check and `./scripts/check` before M7.
 
-Use the existing v1 contracts and the scripted runtime. No production
-fault switches. Keep process controls and the WebSocket relay test-only.
+## M4 failure matrix · passed
 
-- `m4-wire` will drop replies around durable writes and duplicate frames
-  over loopback. Assert one execution, contiguous replay, one tool effect,
-  one result and one notice. Exercise journal recovery across reopen.
-- `m4-process` will restart the server and daemon independently. Verify
-  offline Stop, retained work and explicit continuation after a crash.
-- Each author tests and commits once. Merge passing branches, then run
-  `./scripts/check` on main before M5.
+`./scripts/check` on `cbe2242` passed 349 Rust tests, 140 browser tests
+and six live integrations with no skips. `c725c7d` covers dropped replies,
+duplicate delivery, cursor replay and journal recovery. `fcef424` covers
+server restart, offline cancellation and retained edits after daemon death.
+These checks used the fake and POSIX process signals.
 
 ## M3 browser and fake runtime
 
