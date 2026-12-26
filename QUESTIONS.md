@@ -81,3 +81,18 @@ files, external services, credentials or sandbox changes is requested.
 disposable directories under `/tmp` for tests, including daemon state,
 sockets, disposable repositories and test worktrees. Clean up only
 the fixtures we create. Q2 still governs real runtime access.
+
+## Q4 · M5 disposable directory on the host (open)
+
+The sandboxed test paired and registered its private repository under
+`/tmp`. The authorized host daemon then refused its data path. On the
+host, `/tmp/.git` is an empty, writable 0755 directory. Inside the sandbox
+it is a separate read-only mount. The daemon correctly rejects the host
+path to protect credentials. We must leave that marker alone and keep
+the Git check intact. No real turn was submitted.
+
+May the M5 check use a private disposable directory under `/var/tmp`
+and run its local Playwright harness, Chromium with its own sandbox,
+server and CLI there outside the outer sandbox? Q2 protections still
+apply. Alternatively, provide another short, writable, shared test
+root without a Git marker in any ancestor.

@@ -3,14 +3,23 @@
 ## Current milestone · M5 real Codex
 
 **Started 2026-12-26 at 07:06 UTC.** M0–M4 passed. The owner removed M6.
-Q2 still covers M5. No open questions.
+Q2 still covers M5. [Q4](QUESTIONS.md) blocks the live gate.
 
 - Codex 0.180.0 generated the schema with
   `codex app-server generate-json-schema --out schema`. An isolated
   thread accepted manual review, scoped writes and a local stdio MCP.
-- Follow [the Codex contract](docs/codex.md). `m5-codex` owns the adapter
-  and `m5-live` the opt-in proof. Wire the adapter into the daemon next.
-  Then run the real disposable check and `./scripts/check` before M7.
+- Installed settings contributed five unrelated MCP servers. A disposable
+  test proved that per-thread overrides disable inherited servers. Check
+  the resulting inventory before sending any prompt.
+- The opt-in test (`5becd78`) rejected a fake-only machine before chat.
+  The [adapter](docs/codex.md) (`4ee668f`) passed 173 daemon tests with
+  scripted peers. `904f57d` connected it to `akaito run` and passed 59
+  focused tests. External loss without terminal evidence stays unknown.
+- `./scripts/check` on `904f57d` passed 375 Rust tests, 140 browser
+  tests and six live integrations with no skips. The separate M5 check
+  `bun run playwright test --config playwright.codex.config.ts` paired
+  and registered, but the host daemon rejected the writable `/tmp/.git`
+  ancestor. No model request. Resolve Q4 and finish M5 before M7.
 
 ## M4 failure matrix · passed
 
