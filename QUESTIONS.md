@@ -121,3 +121,20 @@ call for the same disposable issue. Both decisions were entered by hand.
 fixture actions on subsequent checks without asking again. Keep each
 decision manual, limited to the verified disposable issue. The owner
 requests confirmation only for very high risks.
+
+## Q6 · Claude Code login permission (open)
+
+The first stretch goal requires clear permission to use the machine's
+existing login from Akaito. With an empty home and networking blocked,
+`claude --version` and `claude --help` showed Claude Code 2.1.358,
+noninteractive streaming and host-mediated permissions. The help does
+not establish whether a third-party app can use this login. Bare mode
+excludes OAuth. No account or credential was inspected.
+
+AGENTS.md limits outside contact to dependencies and M5. Q2 and Q4 do
+not cover Claude. May I consult Anthropic's official terms and technical
+docs, then run a disposable test with the existing CLI login only if
+clearly permitted? That check may consume account usage. Keep the normal
+sandbox and human approvals. Alternatively, supply the applicable
+permission and authorize the test, defer Claude and proceed to GPUI,
+or stop with v1. The ordered stretch goals are on hold.

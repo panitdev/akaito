@@ -1,10 +1,11 @@
 # Akaito progress
 
-## Current milestone · Claude Code prerequisite
+## Current milestone · v1 passed, stretch goals on hold
 
-M0–M5 and M7 passed. The owner removed M6. Check whether the installed
-Claude Code interface clearly permits Akaito to use the existing login
-before changing any contracts or starting the desktop and mobile apps.
+M0–M5 and M7 passed. The owner removed M6. Offline `claude --help`
+confirms streaming but leaves login permission unclear. Resolve
+[Q6](QUESTIONS.md#q6--claude-code-login-permission-open) before Claude,
+GPUI or Compose. No Claude login was used.
 
 ## M7 handoff · passed
 
