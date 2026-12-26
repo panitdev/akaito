@@ -1,9 +1,11 @@
 # Foreground daemon
 
 Call `akaito_daemon::driver::run(store, config).await` with the private
-store and a [fake configuration](fake.md) loaded once at startup. The
-driver requires a saved pairing. It never pairs, replaces a rejected
-credential or selects an executable. Login advertises only `fake`.
+store and a saved pairing. The driver never pairs or replaces a rejected
+credential. A [fake configuration](fake.md) alone advertises only `fake`.
+The [CLI](daemon.md#run-in-the-foreground) can opt in locally with
+`runtime::Config::from(fake).with_codex(path)?`. Each login advertises
+`fake` first and adds `codex` if the configured file is still executable.
 The [runner](runner.md) records an unavailable runtime as a failed run.
 
 ## Ownership

@@ -120,6 +120,10 @@ impl Fixture {
     }
 
     pub async fn accept(&self) -> Peer {
+        self.accept_with(vec![Runtime::Fake]).await
+    }
+
+    pub async fn accept_with(&self, runtimes: Vec<Runtime>) -> Peer {
         let (stream, _) = timeout(LIMIT, self.listener.accept())
             .await
             .unwrap()
@@ -128,7 +132,7 @@ impl Fixture {
         assert!(
             peer.read().await
                 == Client::Login {
-                    runtimes: vec![Runtime::Fake],
+                    runtimes,
                     token: self.pairing.token.clone(),
                 }
         );

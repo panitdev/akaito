@@ -8,7 +8,7 @@ An ordinary transport disconnect leaves the owner running.
 
 ## Driver contract
 
-1. Load [fake::Config](fake.md) once from the local configuration. For
+1. Load the [local runtime configuration](driver.md) once at startup. For
    each fresh `Some(launch)` from `journal::launch`, retain one handle by
    run ID. Call `runner::spawn(store.clone(), launch, config.clone(), calls.clone())`
    with a bounded `mpsc::Sender<mcp::ToolCall>`. A repeated grant yields
@@ -40,8 +40,10 @@ An ordinary transport disconnect leaves the owner running.
 
 ## Ordering and failure
 
-Only the in-process fake is available. Other runtime selections record
-an explicit failure. Git verifies the local registration and reservation
+The runner accepts `fake::Config` for the in-process fake alone. With
+`runtime::Config`, a [Codex](codex.md) job can also use a locally configured
+executable. Disabled or unsupported jobs fail with `runtime_unavailable`
+before Git runs. Git verifies the local registration and reservation
 before adapter startup. A Stop during checkout creation lets Git reach a
 safe boundary so a later manual Continue can verify the retained checkout.
 No session starts when preparation fails or the run is already stopping.
@@ -81,15 +83,18 @@ revocation and final shutdown close the relay and all pending waiters.
 - The adapter's 16 event slots plus 16 held events while awaiting a
   native operation, and one event being journaled. Held events cannot
   pass an uncommitted receipt. At capacity, backpressure reaches the
-  producer. An operation without a reply in five seconds is ambiguous.
-  This timeout applies to the call, including interrupt submission.
-  Delayed cancellation still waits for a terminal event.
+  producer. The runner allows 40 seconds for each Codex open, including
+  MCP discovery and cleanup. Fake opens, initialization and active calls
+  including interrupt submission have a five-second limit. A timeout
+  cannot prove cancellation. Stop waits for a terminal event. On revoked
+  authority, after interrupt and pending denials, the runner waits up to
+  five more seconds for Codex evidence before reporting unknown.
 - On `JournalFull`, retry the same event at most 50 ms between attempts
   while servicing Stop and local deadlines. Check buffered approvals
   behind the blocked event. If all 16 held slots fill and unread events
   could hide a deadline, give the journal one retry. If those events
   remain hidden, an approval expires before it can be recorded, or
-  revocation prevents delivery, interrupt and join the fake. Use the
+  revocation prevents delivery, interrupt and close the adapter. Use the
   reserved terminal slot to report lost progress without fabricating a
   response receipt. Only the joined in-process producer proves
-  termination on this path.
+  termination on this path. Codex retains its reservation as unknown.

@@ -1,12 +1,15 @@
 use std::{collections::HashMap, time::Duration};
 
-use akaito_protocol::{ErrorCode, InputMode, Job, Outcome, RuntimeEvent};
-use tokio::{sync::mpsc, time::sleep};
+use akaito_protocol::{ErrorCode, InputMode, Job, Outcome, Runtime, RuntimeEvent};
+use tokio::{
+    sync::mpsc,
+    time::{Instant, sleep, sleep_until},
+};
 use uuid::Uuid;
 
 use super::{
     Context, NativeError, Ready, Run, finish, mcp,
-    stream::{LOST, Stream},
+    stream::{LOST, OPERATION_TIMEOUT, Stream},
 };
 use crate::{
     Error, Result, journal, now_ms,
@@ -67,6 +70,7 @@ impl Session {
     }
 
     pub async fn execute(mut self, context: Context, native_ref: Option<String>) -> Result<()> {
+        let runtime = context.start().runtime;
         let result = self.drive(context, native_ref).await;
         self.run.ready.send_replace(Ready::Busy);
         self.stream.shutdown().await;
@@ -76,9 +80,9 @@ impl Session {
             Err(Failure::Journal(error)) => return Err(error),
             Err(Failure::Overflow) => RuntimeEvent::RuntimeDisconnected {
                 reason: Error::JournalFull.to_string(),
-                // This runner only launches the in-process fake. Its close joins
-                // the producer. Closing a pipe to an external agent is not proof.
-                proven_stopped: closed.is_ok(),
+                // Only joining the in-process producer proves termination.
+                // An external process may leave work behind after close.
+                proven_stopped: runtime == Runtime::Fake && closed.is_ok(),
             },
             Err(Failure::Native(NativeError::Disconnected { proven_stopped })) => {
                 RuntimeEvent::RuntimeDisconnected {
@@ -122,10 +126,12 @@ impl Session {
     }
 
     async fn drive(&mut self, context: Context, native_ref: Option<String>) -> Running<()> {
+        let codex = context.start().runtime == Runtime::Codex;
         self.capabilities = self.stream.during(self.adapter.initialize()).await?;
         if !self.capabilities.sandbox_controls
             || self.capabilities.approval_kinds.is_empty()
             || !self.capabilities.mcp_transports.contains(&"unix")
+            || (codex && !self.capabilities.mcp_transports.contains(&"stdio"))
         {
             return Err(NativeError::Unavailable.into());
         }
@@ -134,9 +140,16 @@ impl Session {
         }
         let resume = native_ref.filter(|_| self.capabilities.resume && context.previously_used());
         let mut requested = resume.is_some();
+        // Codex allows 35 seconds for startup including MCP discovery.
+        // Leave room for cleanup without extending active operations.
+        let open_timeout = if codex {
+            Duration::from_secs(40)
+        } else {
+            OPERATION_TIMEOUT
+        };
         let resumed = match self
             .stream
-            .during(self.adapter.open(context.clone(), resume))
+            .during_for(open_timeout, self.adapter.open(context.clone(), resume))
             .await
         {
             Err(NativeError::CannotResume) if requested => {
@@ -145,7 +158,7 @@ impl Session {
                 }
                 requested = false;
                 self.stream
-                    .during(self.adapter.open(context.clone(), None))
+                    .during_for(open_timeout, self.adapter.open(context.clone(), None))
                     .await?
             }
             result => result?,
@@ -164,10 +177,11 @@ impl Session {
             .during(self.adapter.prompt(&prompt, &[]))
             .await?;
         drop(prompt);
-        self.listen().await
+        self.listen(codex).await
     }
 
-    async fn listen(&mut self) -> Running<()> {
+    async fn listen(&mut self, codex: bool) -> Running<()> {
+        let mut shutdown = None;
         loop {
             let control = *self.run.control.borrow_and_update();
             if matches!(self.turn, Turn::Finished(_) | Turn::Waiting(_)) && control.ending() {
@@ -186,6 +200,11 @@ impl Session {
                 }
             }
             self.service().await?;
+            // Stop alone waits for terminal evidence. A revoked daemon must
+            // also drain its owners if a peer accepts interrupt then hangs.
+            if codex && control.revoked {
+                shutdown.get_or_insert_with(|| Instant::now() + OPERATION_TIMEOUT);
+            }
             enum Work {
                 Event(Option<RuntimeEvent>),
                 Call(mcp::ToolCall),
@@ -196,6 +215,7 @@ impl Session {
             // alternate fairly even under continuous streaming or job replay.
             let work = tokio::select! {
                 biased;
+                _ = sleep_until(shutdown.unwrap_or_else(Instant::now)), if shutdown.is_some() => return Err(LOST.into()),
                 _ = self.run.control.changed() => continue,
                 _ = sleep(until_expiry), if !self.requests.is_empty() => continue,
                 work = async {
@@ -218,7 +238,7 @@ impl Session {
         }
     }
 
-    // The fake can invoke a tool before prompt/respond returns. Only this
+    // A runtime can invoke a tool before prompt/respond returns. Only this
     // owner forwards it, after the turn start and any receipt have committed.
     fn forward(&self, call: mcp::ToolCall) {
         if call.reply.is_closed() {

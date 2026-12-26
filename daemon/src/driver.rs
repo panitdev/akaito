@@ -10,7 +10,7 @@ use std::{
     time::Duration,
 };
 
-use akaito_protocol::{Client, ErrorCode, Runtime, Server};
+use akaito_protocol::{Client, ErrorCode, Server};
 use tokio::{
     sync::{mpsc, oneshot},
     time::{Instant, sleep},
@@ -20,14 +20,15 @@ use uuid::Uuid;
 use crate::{
     Error, Pairing, Result, Store, journal,
     link::Link,
-    runtime::{fake, mcp::ToolCall, runner},
+    runtime::{Config, mcp::ToolCall, runner},
 };
 
 const CALLS: usize = 16;
 
 /// Run until authority is lost or an unrecoverable error occurs. Dropping
 /// the caller requests shutdown. The owner keeps the lock through all joins.
-pub async fn run(store: Store, config: fake::Config) -> Result<()> {
+pub async fn run(store: Store, config: impl Into<Config>) -> Result<()> {
+    let config = config.into();
     let (guard, cancel) = oneshot::channel();
     let task = tokio::spawn(async move {
         let lock = store.try_lock()?;
@@ -78,7 +79,7 @@ struct Waiting {
 
 struct Driver {
     store: Store,
-    config: fake::Config,
+    config: Config,
     owners: HashMap<Uuid, runner::Handle>,
     canceling: HashSet<Uuid>,
     replay_after: Option<Uuid>,
@@ -136,7 +137,7 @@ impl Driver {
         };
         let login = Client::Login {
             token: pairing.token.clone(),
-            runtimes: vec![Runtime::Fake],
+            runtimes: self.config.advertised(),
         };
         let Server::Welcome {
             workspace_id,

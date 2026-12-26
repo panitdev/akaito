@@ -3,14 +3,14 @@
 mod session;
 mod stream;
 
-use akaito_protocol::{Job, Outcome, Role, Runtime, RuntimeEvent, Server};
+use akaito_protocol::{Job, Outcome, Role, RuntimeEvent, Server};
 use tokio::{
     sync::{mpsc, watch},
     task::JoinHandle,
 };
 use uuid::Uuid;
 
-use super::{Adapter, Context, Error as NativeError, fake, mcp};
+use super::{Adapter, Config, Context, Error as NativeError, mcp};
 use crate::{
     Error, Result, Store, git,
     journal::{self, Launch, Phase},
@@ -144,16 +144,17 @@ struct Run {
 pub fn spawn(
     store: Store,
     launch: Launch,
-    config: fake::Config,
+    config: impl Into<Config>,
     calls: mpsc::Sender<mcp::ToolCall>,
 ) -> Handle {
-    spawn_with(store, launch, Box::new(fake::Fake::new(config)), calls)
+    let adapter = config.into().adapter(launch.start.runtime);
+    spawn_with(store, launch, adapter, calls)
 }
 
 fn spawn_with(
     store: Store,
     launch: Launch,
-    adapter: Box<dyn Adapter>,
+    adapter: Option<Box<dyn Adapter>>,
     calls: mpsc::Sender<mcp::ToolCall>,
 ) -> Handle {
     let id = launch.start.run_id;
@@ -213,8 +214,8 @@ impl Run {
         Ok(())
     }
 
-    async fn start(self, launch: Launch, adapter: Box<dyn Adapter>) -> Result<()> {
-        if launch.start.runtime != Runtime::Fake {
+    async fn start(self, launch: Launch, adapter: Option<Box<dyn Adapter>>) -> Result<()> {
+        let Some(adapter) = adapter else {
             return self
                 .idle_end(Some(finish(
                     Outcome::Failed,
@@ -222,7 +223,7 @@ impl Run {
                     NativeError::Unavailable,
                 )))
                 .await;
-        }
+        };
 
         // Git verifies the registration and the launch claim on both sides of
         // filesystem work. Never select an executable or path from the job.

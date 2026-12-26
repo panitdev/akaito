@@ -8,7 +8,7 @@ use std::{
 use akaito_daemon::{
     Error, Pairing, Store, driver, git,
     link::Link,
-    runtime::{fake::Config, mcp},
+    runtime::{Config, fake, mcp},
     server_origin,
 };
 use akaito_protocol::{Client, ErrorCode, Server};
@@ -19,8 +19,8 @@ const HELP: &str = "Akaito · Local daemon / 로컬 데몬
                      연결 코드로 이 기기를 작업 공간에 연결합니다.
   akaito repo add .  Register the current Git root locally.
                      현재 Git 루트 디렉터리를 이 기기에 등록합니다.
-  akaito run         Run the fake runtime daemon in the foreground.
-                     모의 런타임 데몬을 포그라운드에서 실행합니다.
+  akaito run         Run the daemon in the foreground (fake by default).
+                     데몬을 포그라운드에서 실행합니다. 기본값은 모의 런타임입니다.
   akaito mcp         Relay runtime stdio (internal).
                      런타임 표준 입출력을 중계합니다(내부용).
   akaito --help      Show this help. 이 도움말을 표시합니다.
@@ -32,7 +32,9 @@ AKAITO_DAEMON_DIR    Private absolute path outside checkouts.
                      $XDG_DATA_HOME/akaito
                      $HOME/.local/share/akaito (fallback / 대체 경로)
 AKAITO_FAKE_SCRIPT   Optional local JSON file for run (default demo).
-                     모의 실행용 로컬 JSON 파일입니다. 생략하면 기본 예시를 실행합니다.";
+                     모의 실행용 로컬 JSON 파일입니다. 생략하면 기본 예시를 실행합니다.
+AKAITO_CODEX_BIN     Enable Codex with the absolute path to a trusted local executable.
+                     Codex를 사용하려면 신뢰하는 로컬 실행 파일의 절대 경로를 지정하세요.";
 
 #[derive(Debug, thiserror::Error)]
 enum Failure {
@@ -46,6 +48,10 @@ enum Failure {
         "Check the local JSON file in AKAITO_FAKE_SCRIPT. AKAITO_FAKE_SCRIPT에 지정한 로컬 JSON 파일을 확인하세요."
     )]
     Script,
+    #[error(
+        "Set AKAITO_CODEX_BIN to the absolute path of a trusted Codex executable. AKAITO_CODEX_BIN에 신뢰하는 Codex 실행 파일의 절대 경로를 지정하세요."
+    )]
+    Codex,
     #[error(
         "Set AKAITO_DAEMON_DIR to a private absolute path outside the checkout. AKAITO_DAEMON_DIR에 저장소 밖의 소유자 전용 절대 경로를 지정하세요."
     )]
@@ -99,8 +105,12 @@ async fn execute() -> Result<()> {
         [command] if command == "--help" => print_status(HELP),
         [command] if command == "run" => {
             let script = setting("AKAITO_FAKE_SCRIPT")?;
-            let config =
-                Config::load(script.as_deref().map(Path::new)).map_err(|_| Failure::Script)?;
+            let fake = fake::Config::load(script.as_deref().map(Path::new))
+                .map_err(|_| Failure::Script)?;
+            let mut config = Config::from(fake);
+            if let Some(path) = setting("AKAITO_CODEX_BIN").map_err(|_| Failure::Codex)? {
+                config = config.with_codex(path.into()).map_err(|_| Failure::Codex)?;
+            }
             let store = open_store(false).await?;
             mcp::socket_path(store.dir()).map_err(|_| Failure::SocketPath)?;
             driver::run(store, config).await?;

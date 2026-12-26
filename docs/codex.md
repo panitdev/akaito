@@ -8,11 +8,13 @@ repository. The schemas are build references only. The shared
 
 ## Local selection
 
-Keep `akaito run` fake-only unless the operator sets `AKAITO_CODEX_BIN`
-to the absolute path of a trusted local Codex executable. Validate it
-before advertising the additional `codex` choice. Only select it for a
-Codex job. No remote executable, paths, environment, sandbox settings or
-model switches. Leave unsupported runtime IDs unavailable.
+By default [`akaito run`](daemon.md#run-in-the-foreground) offers only
+`fake`. To add `codex`, set `AKAITO_CODEX_BIN` to an absolute path to a
+trusted local executable. Installation symlinks are allowed. The CLI
+checks the file and execute access before opening storage. The daemon
+rechecks them on login and launch. Only a Codex job selects this adapter.
+No remote executable, paths, environment, sandbox settings or model
+switches. Unsupported runtime IDs stay unavailable.
 
 Use `runtime::codex::Codex::new(executable: PathBuf)` once per run.
 Implement `Adapter` with stdio MCP over Akaito's private Unix relay.
@@ -36,8 +38,11 @@ to shell commands, inherit server settings or log raw native messages.
   thread's actual MCP inventory and role tools before submitting.
 - Send the validated initial or continuation prompt. Match the thread,
   turn and request IDs. Confirm acceptance before returning from
-  `turn/start` or `turn/steer`. Use `turn/interrupt` for Stop.
-  Keep native operations bounded and serialize event delivery.
+  `turn/start` or `turn/steer`. Use `turn/interrupt` for Stop. Serialize
+  event delivery.
+  The adapter allows 35 seconds to open, including initial MCP inventory,
+  and four seconds per active command. The [runner](runner.md#bounds)
+  enforces outer limits of 40 and five seconds respectively.
 
 ## Evidence
 

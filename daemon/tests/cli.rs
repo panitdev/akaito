@@ -114,6 +114,7 @@ async fn help_and_bad_arguments_never_need_configuration_or_echo_input() {
     let temp = fixture();
     let cli = || cli(temp.path());
     check(cli().arg("--help"), true, "akaito repo add .").await;
+    check(cli().arg("--help"), true, "AKAITO_CODEX_BIN").await;
     for args in [
         &[][..],
         &["pair"],
@@ -589,6 +590,43 @@ async fn run_rejects_invalid_script_settings_before_opening_storage() {
         .await;
     }
     assert!(!data.exists());
+}
+
+#[tokio::test]
+async fn run_requires_an_absolute_executable_before_enabling_codex_or_opening_storage() {
+    let temp = fixture();
+    let dir = temp.path();
+    let data = dir.join("data");
+    let script = dir.join("SECRET");
+    let missing = dir.join("missing");
+    let dangling = dir.join("dangling");
+    fs::write(&script, "#!/bin/sh\nexit 1\n").unwrap();
+    fs::set_permissions(&script, Permissions::from_mode(0o600)).unwrap();
+    symlink(&missing, &dangling).unwrap();
+    symlink(env!("CARGO_BIN_EXE_akaito"), dir.join("relative")).unwrap();
+    for value in [
+        OsStr::from_bytes(b"SECRET\xff"),
+        OsStr::new(""),
+        OsStr::new(" "),
+        OsStr::new("relative"),
+        OsStr::new("./relative"),
+        OsStr::new("/bin/sh\n"),
+        dir.as_os_str(),
+        script.as_os_str(),
+        missing.as_os_str(),
+        dangling.as_os_str(),
+    ] {
+        check(
+            cli(dir)
+                .arg("run")
+                .env("AKAITO_DAEMON_DIR", &data)
+                .env("AKAITO_CODEX_BIN", value),
+            false,
+            "AKAITO_CODEX_BIN",
+        )
+        .await;
+        assert!(!data.exists());
+    }
 }
 
 #[tokio::test]

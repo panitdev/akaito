@@ -11,7 +11,7 @@ use std::{
 };
 
 use akaito_protocol::{
-    ActorKind, Checkout, MAX_NAME_CHARS, MAX_RECENT, MAX_TEXT_CHARS, RecentMessage, Role,
+    ActorKind, Checkout, MAX_NAME_CHARS, MAX_RECENT, MAX_TEXT_CHARS, RecentMessage, Role, Runtime,
     RuntimeEvent, Secret, Start, terminal_text,
 };
 use async_trait::async_trait;
@@ -20,6 +20,52 @@ use tokio::sync::mpsc;
 
 pub const EVENT_CAPACITY: usize = 16;
 pub const MAX_PROMPT_BYTES: usize = 2 * 1024 * 1024;
+
+/// Local choices only. A fake script by itself never enables an external runtime.
+#[derive(Clone)]
+pub struct Config {
+    fake: fake::Config,
+    codex: Option<PathBuf>,
+}
+
+impl From<fake::Config> for Config {
+    fn from(fake: fake::Config) -> Self {
+        Self { fake, codex: None }
+    }
+}
+
+impl Config {
+    pub fn with_codex(mut self, executable: PathBuf) -> Result<Self, Error> {
+        self.codex = Some(executable);
+        self.codex_executable().ok_or(Error::Unavailable)?;
+        Ok(self)
+    }
+
+    // Follow installation symlinks. Recheck access on reconnect and launch
+    // without running a program just to advertise it.
+    fn codex_executable(&self) -> Option<&Path> {
+        use rustix::fs::{Access, access};
+        self.codex.as_deref().filter(|path| {
+            path.is_absolute() && path.is_file() && access(*path, Access::EXEC_OK).is_ok()
+        })
+    }
+
+    pub(crate) fn advertised(&self) -> Vec<Runtime> {
+        let mut available = vec![Runtime::Fake];
+        if self.codex_executable().is_some() {
+            available.push(Runtime::Codex);
+        }
+        available
+    }
+
+    fn adapter(self, runtime: Runtime) -> Option<Box<dyn Adapter>> {
+        match runtime {
+            Runtime::Fake => Some(Box::new(fake::Fake::new(self.fake))),
+            Runtime::Codex => Some(Box::new(codex::Codex::new(self.codex_executable()?.into()))),
+            Runtime::OpenCode => None,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Capabilities {

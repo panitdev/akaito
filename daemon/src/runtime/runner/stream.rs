@@ -12,7 +12,7 @@ use crate::runtime::EVENT_CAPACITY;
 pub(super) const LOST: NativeError = NativeError::Disconnected {
     proven_stopped: false,
 };
-const OPERATION_TIMEOUT: Duration = Duration::from_secs(5);
+pub(super) const OPERATION_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A single reader, including while the adapter owns a mutable operation.
 /// Until the receipt commits, no event drained here can reach the journal.
@@ -77,6 +77,14 @@ impl Stream {
         &mut self,
         operation: impl Future<Output = Result<T, NativeError>>,
     ) -> Result<T, NativeError> {
+        self.during_for(OPERATION_TIMEOUT, operation).await
+    }
+
+    pub async fn during_for<T>(
+        &mut self,
+        limit: Duration,
+        operation: impl Future<Output = Result<T, NativeError>>,
+    ) -> Result<T, NativeError> {
         tokio::pin!(operation);
         let mut closed = false;
         let drain = async {
@@ -99,7 +107,7 @@ impl Stream {
         };
         // Backpressure both queues at capacity. A stuck operation has no
         // receipt. Never infer rejection, retry, or release its dependent events.
-        timeout(OPERATION_TIMEOUT, drain).await.unwrap_or(Err(LOST))
+        timeout(limit, drain).await.unwrap_or(Err(LOST))
     }
 
     pub async fn shutdown(&mut self) {

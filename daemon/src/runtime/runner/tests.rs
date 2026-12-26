@@ -1,5 +1,5 @@
 //! Exercise adapter behaviors the scriptable fake deliberately lacks.
-use akaito_protocol::{ActorKind, Client, InputMode, RecentMessage};
+use akaito_protocol::{ActorKind, Client, InputMode, RecentMessage, Runtime};
 use async_trait::async_trait;
 use std::{
     sync::{
@@ -27,6 +27,8 @@ enum Behavior {
     StartTwice,
     MissingStart,
     Loss,
+    Overflow,
+    SilentInterrupt,
     Flood,
     Late,
     Burst,
@@ -96,7 +98,7 @@ impl Adapter for Probe {
             steer: true,
             sandbox_controls: true,
             approval_kinds: &["test"],
-            mcp_transports: &["unix"],
+            mcp_transports: &["unix", "stdio"],
             ..Capabilities::default()
         })
     }
@@ -144,6 +146,21 @@ impl Adapter for Probe {
             Behavior::Loss => {
                 self.context = None;
             }
+            Behavior::Overflow => {
+                let ctx = ctx.clone();
+                self.flood = Some(tokio::spawn(async move {
+                    let text = "𐍈".repeat(akaito_protocol::MAX_TEXT_CHARS);
+                    for _ in 0..64 {
+                        if ctx
+                            .emit(RuntimeEvent::TextDelta { text: text.clone() })
+                            .await
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                }));
+            }
             Behavior::Flood => {
                 let ctx = ctx.clone();
                 let accepted = self.steered.clone();
@@ -163,7 +180,8 @@ impl Adapter for Probe {
                 ctx.emit(done()).await?;
                 self.hold_reply().await;
             }
-            Behavior::Late | Behavior::Burst | Behavior::StallSteer => {}
+            Behavior::Late | Behavior::Burst | Behavior::StallSteer | Behavior::SilentInterrupt => {
+            }
             Behavior::StallResponse | Behavior::AcceptedBeforeStop | Behavior::Downgrade => {
                 ctx.emit(RuntimeEvent::RequestPending {
                     approval_id: Uuid::new_v4(),
@@ -239,6 +257,12 @@ impl Adapter for Probe {
     }
 
     async fn interrupt(&mut self) -> Reply<()> {
+        if matches!(
+            self.behavior,
+            Behavior::Overflow | Behavior::SilentInterrupt
+        ) {
+            return Ok(());
+        }
         assert!(self.behavior == Behavior::AcceptedBeforeStop);
         let ctx = self.context.as_ref().unwrap().clone();
         self.checkpoints
@@ -276,7 +300,7 @@ impl Fixture {
         let handle = spawn_with(
             self.store.clone(),
             self.launch().await,
-            Box::new(adapter),
+            Some(Box::new(adapter)),
             sender,
         );
         (handle, rx)
@@ -383,6 +407,51 @@ async fn loss_or_invalid_start_order_cannot_report_success_or_release_ownership(
 }
 
 #[tokio::test]
+async fn closing_a_lost_external_producer_never_releases_its_checkout() {
+    for behavior in [
+        Behavior::Overflow,
+        Behavior::Loss,
+        Behavior::SilentInterrupt,
+    ] {
+        let mut f = Fixture::new(Role::Worker).await;
+        f.start.runtime = Runtime::Codex;
+        let handle = f.probe(behavior).await;
+        if behavior == Behavior::SilentInterrupt {
+            f.wait(|s| s.through == 1).await;
+            handle.revoke();
+        }
+        timeout(Duration::from_secs(10), handle.join())
+            .await
+            .unwrap()
+            .unwrap();
+        let events = f.events().await;
+        let Some(RuntimeEvent::RuntimeDisconnected {
+            proven_stopped: false,
+            reason,
+        }) = events.last()
+        else {
+            panic!("missing evidence of uncertain ownership");
+        };
+        if behavior == Behavior::Overflow {
+            assert_eq!(reason, &Error::JournalFull.to_string());
+        }
+        let id = f.start.run_id;
+        journal::acknowledge(&f.store, id, events.len() as i64, false, false)
+            .await
+            .unwrap();
+        assert_eq!(
+            journal::state(&f.store, id).await.unwrap().unwrap().phase,
+            Phase::Unknown
+        );
+        f.retry();
+        assert_eq!(
+            journal::start(&f.store, &f.start).await,
+            Err(Error::JournalConflict)
+        );
+    }
+}
+
+#[tokio::test]
 async fn steering_is_fair_under_flood_and_fences_a_burst_larger_than_the_adapter_queue() {
     for behavior in [Behavior::Flood, Behavior::Burst, Behavior::Late] {
         let f = Fixture::new(Role::Coordinator).await;
@@ -480,8 +549,9 @@ impl Fixture {
     }
 }
 
-async fn stalled(behavior: Behavior) {
+async fn stalled(behavior: Behavior, runtime: Runtime) {
     let mut f = Fixture::new(Role::Coordinator).await;
+    f.start.runtime = runtime;
     let (handle, mut checkpoints) = f.controlled(behavior).await;
     let run_id = f.start.run_id;
     let job = if behavior == Behavior::StallSteer {
@@ -554,8 +624,10 @@ async fn stalled(behavior: Behavior) {
 #[tokio::test]
 async fn ambiguous_stalls_discard_dependent_success_and_keep_the_claim_and_checkout() {
     tokio::join!(
-        stalled(Behavior::StallSteer),
-        stalled(Behavior::StallResponse)
+        stalled(Behavior::StallSteer, Runtime::Fake),
+        stalled(Behavior::StallResponse, Runtime::Fake),
+        stalled(Behavior::StallSteer, Runtime::Codex),
+        stalled(Behavior::StallResponse, Runtime::Codex)
     );
 }
 

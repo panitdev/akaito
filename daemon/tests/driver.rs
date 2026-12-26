@@ -82,3 +82,6 @@ mod recovery;
 
 #[path = "driver/live.rs"]
 mod live;
+
+#[path = "driver/codex.rs"]
+mod codex;

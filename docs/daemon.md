@@ -88,16 +88,28 @@ akaito run
 ```
 
 The [foreground daemon](driver.md) uses the saved server origin, checks
-the socket path and holds an exclusive lock on this data directory. It
-advertises only the [fake runtime](fake.md). With `AKAITO_FAKE_SCRIPT` unset,
-the demo streams bilingual replies and simulated progress without editing
-files or executing commands.
+the socket path and holds an exclusive lock on this data directory. By
+default it offers only the [fake runtime](fake.md). With
+`AKAITO_FAKE_SCRIPT` unset, the demo streams bilingual replies and
+simulated progress without editing files or executing commands.
 
 To script the fake, set `AKAITO_FAKE_SCRIPT` to the nonblank UTF-8 path of
 a local JSON file. Relative paths start at the directory where you launch
 `akaito run`. The daemon loads the file once at startup. Invalid settings
 stop startup. Use a disposable workspace because scripted tool calls can
 create issues and change real workspace data.
+
+To also offer [Codex](codex.md), use the absolute path to a trusted
+installed executable. Replace the example path with your own.
+
+```sh
+AKAITO_CODEX_BIN=/usr/local/bin/codex akaito run
+```
+
+An installation symlink is fine. Invalid paths stop startup. Choose Codex
+for the department to run real jobs with its existing login. Fake jobs
+still use the demo or script. Restart without `AKAITO_CODEX_BIN` to return
+to fake only. The executable path stays on this machine.
 
 The daemon reconnects after network outages. Local work can continue while
 offline. Revocation or a rejected login ends the process with an error.
@@ -176,8 +188,8 @@ logs. The relay uses stdout exclusively for protocol traffic.
 
 기기를 연결한 후 터미널에서 `akaito run`을 실행하고 터미널을 열어 두세요.
 [포그라운드 데몬](driver.md)은 저장된 서버 주소를 사용하고 소켓 경로를 확인한 뒤
-데이터 디렉터리를 독점 잠금합니다. 현재 서버에 알리는 런타임은
-[모의 런타임](fake.md)뿐입니다. `AKAITO_FAKE_SCRIPT`를 설정하지 않으면 기본
+데이터 디렉터리를 독점 잠금합니다. 기본적으로 [모의 런타임](fake.md)만
+제공합니다. `AKAITO_FAKE_SCRIPT`를 설정하지 않으면 기본
 예시가 한국어와 영어로 답변과 모의 진행 상황을 전송합니다. 파일을 수정하거나
 명령을 실행하지 않습니다.
 
@@ -186,6 +198,19 @@ logs. The relay uses stdout exclusively for protocol traffic.
 `akaito run`을 실행한 디렉터리입니다. 파일은 시작할 때 한 번 읽습니다.
 설정이 잘못되면 실행을 중단합니다. 스크립트의 도구 호출은 실제로 이슈를
 만들거나 작업 공간의 데이터를 변경할 수 있으므로 테스트용 작업 공간을 사용하세요.
+
+[Codex](codex.md)도 사용하려면 다음 예시의 경로를 이 기기에 설치된 신뢰할
+수 있는 실행 파일의 절대 경로로 바꾸세요.
+
+```sh
+AKAITO_CODEX_BIN=/usr/local/bin/codex akaito run
+```
+
+실행 파일을 가리키는 심볼릭 링크도 사용할 수 있습니다. 잘못된 경로를 지정하면
+데몬이 시작되지 않습니다. 부서에서 Codex를 선택하면 기존 로그인으로 실제 작업을
+실행합니다. 모의 런타임은 계속 예시나 스크립트를 사용합니다. 모의 런타임만
+사용하려면 `AKAITO_CODEX_BIN`을 해제하고 데몬을 다시 시작하세요. 실행 파일
+경로는 서버로 전송하지 않습니다.
 
 네트워크가 끊겨도 로컬 작업은 계속될 수 있으며 데몬은 다시 연결을 시도합니다.
 연결 권한이 취소되거나 인증이 거부되면 오류를 표시하고 종료합니다. 실행 중인
