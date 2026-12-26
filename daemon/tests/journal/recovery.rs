@@ -128,6 +128,113 @@ async fn only_fresh_success_can_continue_and_lost_adapters_never_restart() {
 }
 
 #[tokio::test]
+async fn reopened_continuation_keeps_its_input_receipt_and_never_relaunches() {
+    for (runtime, outcome, phase) in [
+        (Runtime::Fake, Outcome::Interrupted, Phase::Terminal),
+        (Runtime::Codex, Outcome::Unknown, Phase::Unknown),
+    ] {
+        let (_tmp, db, home) = fixture().await;
+        let mut s = worker(home.repository_id);
+        s.runtime = runtime; // Journal metadata only. No external process.
+        let run_id = s.run_id;
+        boot(&db, &s).await;
+        append(&db, run_id, ready(&db, &s).await).await.unwrap();
+        append(&db, run_id, end(Outcome::Succeeded)).await.unwrap();
+        assert_eq!(
+            acknowledge(&db, run_id, 2, true, true).await.unwrap(),
+            Ack::Continue
+        );
+
+        // The next prompt was accepted, but neither its receipt nor a
+        // second TurnStarted reached the server before the crash.
+        let message_id = Uuid::new_v4();
+        let prompt = Job::Input {
+            run_id,
+            message_id,
+            mode: InputMode::Prompt,
+            body: "Continue".into(),
+            notices: vec![],
+        };
+        assert_eq!(input(&db, &prompt).await.unwrap(), Input::Deliver);
+        delivered(&db, run_id, message_id).await.unwrap();
+        let receipt = Client::InputAck { run_id, message_id };
+        let before = get(&db, run_id).await;
+        assert!(before.prompt_claimed && !before.waiting_for_prompt());
+        db.pool().close().await;
+
+        let db = Store::open(db.dir()).await.unwrap();
+        let _lock = db.try_lock().unwrap();
+        // Fail after the recovery event has advanced the sequence. Both
+        // changes must roll back together without losing the older receipt.
+        sqlx::query(
+            "CREATE TRIGGER refuse_finish BEFORE UPDATE OF phase ON run
+             WHEN NEW.phase='finishing' BEGIN SELECT RAISE(ABORT, 'rollback'); END",
+        )
+        .execute(db.pool())
+        .await
+        .unwrap();
+        assert_eq!(recover(&db).await, Err(Error::Storage));
+        assert_eq!(get(&db, run_id).await, before);
+        assert!(next(&db, run_id).await == receipt);
+        sqlx::query("DROP TRIGGER refuse_finish")
+            .execute(db.pool())
+            .await
+            .unwrap();
+
+        recover(&db).await.unwrap();
+        recover(&db).await.unwrap();
+        assert_eq!(start(&db, &retry(&s)).await, Err(Error::JournalConflict));
+        assert!(
+            launch(&db, run_id, s.command_id, true)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            acknowledge(&db, run_id, 2, true, false).await.unwrap(),
+            Ack::Stored
+        );
+        assert_eq!(input(&db, &prompt).await.unwrap(), Input::Delivered);
+        assert!(next(&db, run_id).await == receipt);
+        confirmed(&db, &receipt).await.unwrap();
+        assert!(
+            next(&db, run_id).await
+                == Client::Event {
+                    run_id,
+                    seq: 3,
+                    event: end(outcome),
+                }
+        );
+        assert_eq!(
+            acknowledge(&db, run_id, 3, false, false).await.unwrap(),
+            Ack::Closed
+        );
+        recover(&db).await.unwrap();
+        let state = get(&db, run_id).await;
+        assert_eq!((state.phase, state.acked, state.through), (phase, 3, 3));
+        assert!(pending(&db, run_id).await.unwrap().is_none());
+        assert!(
+            launch(&db, run_id, s.command_id, true)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let mut replacement = retry(&s);
+        replacement.session_id = Uuid::new_v4();
+        replacement.actor_id = Uuid::new_v4();
+        if phase == Phase::Unknown {
+            assert_eq!(start(&db, &retry(&s)).await, Err(Error::JournalConflict));
+            assert_eq!(start(&db, &replacement).await, Err(Error::JournalConflict));
+        } else {
+            assert_eq!(
+                start(&db, &replacement).await.unwrap().phase,
+                Phase::Journaled
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn cursor_cannot_skip_rewind_or_change_an_existing_decision() {
     let (_tmp, db, s) = fixture().await;
     let id = s.run_id;

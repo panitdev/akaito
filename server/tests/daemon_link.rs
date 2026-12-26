@@ -6,6 +6,10 @@ mod full;
 mod owner;
 #[path = "daemon_link/owners.rs"]
 mod owners;
+#[path = "daemon_link/reconnect.rs"]
+mod reconnect;
+#[path = "daemon_link/relay.rs"]
+mod relay;
 #[path = "daemon_link/runs.rs"]
 mod runs;
 pub mod support;
