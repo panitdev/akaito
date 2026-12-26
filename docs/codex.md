@@ -50,7 +50,13 @@ Stream agent text, safe tool progress and usage. Preserve the final
 answer and native stop reason. Keep raw tool output, local paths,
 internal reasoning, credentials and native diagnostics private.
 Route command and file approval requests to Akaito with enough detail
-for the owner to decide. Never grant missing, expired or unsupported
+for the owner to decide. Codex 0.180.0 can also ask before an Akaito
+MCP call. Only present a confirmation for a matching in-flight tool on
+the same thread and turn. The approval kind is `mcp`. The summary has
+three lines with a bilingual label, the tool name and a compact JSON
+object of reviewable arguments. Exclude service metadata. Decline other
+forms, URL prompts and requests that cannot be safely displayed.
+Never grant missing, expired or unsupported
 requests. A matching human grant applies once. Only confirm delivery
 after native resolution. No rule, session or persistent grants.
 
@@ -64,5 +70,7 @@ reconnect. Close the local relay and reap owned children on shutdown.
 Run the opt-in check in a new disposable repository with an existing
 Codex login. Exercise coordinator creation and Start, named worker
 attribution, streamed edits, explicit Continue, approval and Stop.
-Keep the original checkout unchanged. No automatic grants. The normal
+Keep the original checkout unchanged. If Codex requests confirmation
+for `create_issue` or `start_issue`, wait for a separate manual decision
+on each specific action. No automatic grants. The normal
 offline gate uses scripted peers and must never launch a signed-in agent.

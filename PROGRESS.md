@@ -3,7 +3,7 @@
 ## Current milestone · M5 real Codex
 
 **Started 2026-12-26 at 07:06 UTC.** M0–M4 passed. The owner removed M6.
-Q2 still covers M5. [Q4](QUESTIONS.md) blocks the live gate.
+Q2 and [Q4](QUESTIONS.md) authorize the live check. No open questions.
 
 - Codex 0.180.0 generated the schema with
   `codex app-server generate-json-schema --out schema`. An isolated
@@ -19,7 +19,11 @@ Q2 still covers M5. [Q4](QUESTIONS.md) blocks the live gate.
   tests and six live integrations with no skips. The separate M5 check
   `bun run playwright test --config playwright.codex.config.ts` paired
   and registered, but the host daemon rejected the writable `/tmp/.git`
-  ancestor. No model request. Resolve Q4 and finish M5 before M7.
+  ancestor. Q4 resolved this by allowing a private `/var/tmp` fixture.
+- The real coordinator streamed and attempted `create_issue`. Codex
+  requested MCP confirmation and the adapter declined the unrecognized
+  form. No issue was created. Route the native request to the owner,
+  collect one manual decision per call, then rerun the failed gate.
 
 ## M4 failure matrix · passed
 

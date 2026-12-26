@@ -82,7 +82,7 @@ disposable directories under `/tmp` for tests, including daemon state,
 sockets, disposable repositories and test worktrees. Clean up only
 the fixtures we create. Q2 still governs real runtime access.
 
-## Q4 · M5 disposable directory on the host (open)
+## Q4 · M5 disposable directory on the host (answered)
 
 The sandboxed test paired and registered its private repository under
 `/tmp`. The authorized host daemon then refused its data path. On the
@@ -96,3 +96,8 @@ and run its local Playwright harness, Chromium with its own sandbox,
 server and CLI there outside the outer sandbox? Q2 protections still
 apply. Alternatively, provide another short, writable, shared test
 root without a Git marker in any ancestor.
+
+**Owner decision, 2026-12-26 13:04 UTC.** For M5 only, use a private
+disposable directory under `/var/tmp` and run the Playwright harness,
+sandboxed Chromium, server, daemon and Codex outside the outer sandbox.
+Keep workspace-write and manual approvals. Clean up only our fixtures.
