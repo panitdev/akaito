@@ -1,0 +1,29 @@
+# One definition for .deb and Arch packages. scripts/package fills in the variables.
+name: akaito
+arch: ${NFPM_ARCH}
+platform: linux
+version: ${VERSION}
+section: devel
+priority: optional
+maintainer: Geon Choi <interiormut@panit.dev>
+description: |
+  Local daemon for Akaito coding agents.
+  Pairs this machine with a workspace and runs its agents in Git worktrees.
+homepage: https://github.com/panitdev/akaito
+license: Apache-2.0
+depends:
+  - git
+archlinux:
+  packager: Geon Choi <interiormut@panit.dev>
+contents:
+  - src: ${STAGE}/akaito
+    dst: /usr/bin/akaito
+    file_info: { mode: 0755 }
+  - src: ${STAGE}/LICENSE
+    dst: /usr/share/licenses/akaito/LICENSE
+    packager: archlinux
+    file_info: { mode: 0644 }
+  - src: ${STAGE}/LICENSE
+    dst: /usr/share/doc/akaito/copyright
+    packager: deb
+    file_info: { mode: 0644 }

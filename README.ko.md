@@ -8,25 +8,26 @@
 
 ## CLI 설치하기
 
-`akaito` CLI는 에이전트가 작업할 머신에서 실행합니다. 릴리스에서 Linux x86-64와
-ARM64용 정적 바이너리를 제공합니다. Git이 `/usr/bin/git`에 있어야 합니다.
+`akaito` CLI는 에이전트가 작업할 머신에서 실행합니다. 릴리스는 Linux x86-64와
+ARM64를 지원합니다.
 
 ```bash
-(
-  set -e
-  cd "$(mktemp -d)"
-  file=akaito-$(uname -m)-linux.tar.gz
-  url=https://github.com/panitdev/akaito/releases/latest/download
-  curl -fLO "$url/$file" -O "$url/SHA256SUMS"
-  sha256sum --check --ignore-missing SHA256SUMS
-  tar -xzf "$file" akaito
-  install -Dm755 akaito ~/.local/bin/akaito
-  ~/.local/bin/akaito --version
-)
+curl -fsSL https://github.com/panitdev/akaito/releases/latest/download/install.sh | sh
 ```
 
-필요하면 `~/.local/bin`을 `PATH`에 추가하세요. 서버는 아래 안내에 따라 소스에서
-빌드합니다.
+스크립트는 내려받은 파일을 검증한 뒤 `sudo`로 `apt` 또는 `pacman` 패키지를
+설치합니다. 다른 배포판에서는 정적 바이너리를 `~/.local/bin`에 설치하며,
+Git이 `/usr/bin/git`에 있어야 합니다. 다시 실행하면 업그레이드합니다.
+
+직접 설치하려면 [최신 릴리스](https://github.com/panitdev/akaito/releases/latest)에서
+패키지를 내려받으세요.
+
+```bash
+sudo apt install ./akaito_*_amd64.deb            # Debian, Ubuntu
+sudo pacman -U ./akaito-*-x86_64.pkg.tar.zst     # Arch
+```
+
+서버는 아래 안내에 따라 소스에서 빌드합니다.
 
 ## 새로 복제한 저장소에서 빌드하기
 

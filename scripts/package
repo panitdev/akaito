@@ -1,0 +1,33 @@
+#!/bin/sh
+# Package a static binary as a tarball, .deb and Arch package.
+set -eu
+[ $# = 3 ] || { echo "Usage: $0 x86_64|aarch64 BINARY OUTPUT_DIRECTORY" >&2; exit 2; }
+arch=$1
+binary=$(realpath "$2")
+mkdir -p "$3"
+out=$(realpath "$3")
+cd "$(dirname "$0")/.."
+case $arch in
+    x86_64) NFPM_ARCH=amd64 ;;
+    aarch64) NFPM_ARCH=arm64 ;;
+    *) echo "Unknown architecture: $arch" >&2; exit 2 ;;
+esac
+VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' daemon/Cargo.toml | head -1)
+
+# Pacman checks times in whole seconds. Use the commit time.
+SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+STAGE=$(mktemp -d)
+trap 'rm -rf "$STAGE"' EXIT
+install -m 755 "$binary" "$STAGE/akaito"
+install -m 644 LICENSE "$STAGE/LICENSE"
+touch -d "@$SOURCE_DATE_EPOCH" "$STAGE/akaito" "$STAGE/LICENSE"
+export NFPM_ARCH VERSION STAGE SOURCE_DATE_EPOCH
+
+config=$STAGE/nfpm.yaml
+# shellcheck disable=SC2016
+envsubst '$NFPM_ARCH $VERSION $STAGE' < packaging/nfpm.yaml.in > "$config"
+for format in deb archlinux; do
+    nfpm package --config "$config" --packager "$format" --target "$out/"
+done
+tar -czf "$out/akaito-$arch-linux.tar.gz" --owner=0 --group=0 \
+    -C "$STAGE" akaito LICENSE

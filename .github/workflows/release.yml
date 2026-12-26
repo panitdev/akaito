@@ -34,25 +34,47 @@ jobs:
           rustup toolchain install stable --profile minimal --target "$TARGET"
           rustup default stable
           sudo apt-get update
-          sudo apt-get install -y musl-tools
+          sudo apt-get install -y musl-tools gettext-base
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2
+          echo "$HOME/go/bin" >> "$GITHUB_PATH"
       - run: cargo test --locked -p akaito-protocol -p akaito-daemon
       - run: cargo build --release --locked -p akaito-daemon --bin akaito --target "$TARGET"
-      - name: Package the static binary
+      - name: Package
         run: |
           binary=target/$TARGET/release/akaito
           file "$binary" | grep -E 'statically linked|static-pie linked'
           "$binary" --version
-          mkdir dist
-          tar -czf "dist/akaito-${{ matrix.arch }}-linux.tar.gz" --owner=0 --group=0 \
-            -C "$(dirname "$binary")" akaito -C "$GITHUB_WORKSPACE" LICENSE
+          scripts/package ${{ matrix.arch }} "$binary" dist
       - uses: actions/upload-artifact@v4
         with:
           name: akaito-${{ matrix.arch }}
           path: dist/
           if-no-files-found: error
 
-  publish:
+  # Run the installer in clean systems against the files about to be released.
+  install:
     needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "debian:12", arch: x86_64, runner: ubuntu-24.04 }
+          - { image: "ubuntu:24.04", arch: x86_64, runner: ubuntu-24.04 }
+          - { image: "archlinux:latest", arch: x86_64, runner: ubuntu-24.04 }
+          - { image: "fedora:latest", arch: x86_64, runner: ubuntu-24.04 }
+          - { image: "debian:12", arch: aarch64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: akaito-${{ matrix.arch }}
+          path: dist
+      - run: scripts/test-install dist ${{ matrix.image }}
+
+  publish:
+    needs: [build, install]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     permissions:
@@ -60,6 +82,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
+      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -67,7 +90,9 @@ jobs:
       - name: Create the release
         working-directory: dist
         run: |
-          sha256sum *.tar.gz > SHA256SUMS
+          cp ../packaging/install.sh .
+          sha256sum -- * > ../SHA256SUMS
+          mv ../SHA256SUMS .
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --generate-notes --title "Akaito CLI $GITHUB_REF_NAME" \
-            *.tar.gz SHA256SUMS
+            ./*

@@ -1,0 +1,27 @@
+#!/bin/sh
+# Run the installer in a clean container with packages from a local directory.
+set -eu
+[ $# = 2 ] || { echo "Usage: $0 PACKAGE_DIRECTORY IMAGE" >&2; exit 2; }
+packages=$(realpath "$1")
+cd "$(dirname "$0")/.."
+docker run --rm -v "$packages:/packages:ro" -v "$PWD/packaging:/packaging:ro" "$2" sh -euc '
+    if command -v pacman >/dev/null; then pacman -Sy --noconfirm >/dev/null
+    elif command -v apt-get >/dev/null; then
+        apt-get update -qq
+        apt-get install -y -qq curl ca-certificates >/dev/null 2>&1
+    fi
+    mkdir /release
+    cp /packages/* /release/
+    (cd /release && sha256sum -- * > /tmp/sums && mv /tmp/sums SHA256SUMS)
+    AKAITO_RELEASE_URL=file:///release sh /packaging/install.sh
+    if command -v pacman >/dev/null; then pacman -Qi akaito && pacman -Qkk akaito
+    elif command -v dpkg >/dev/null; then dpkg -s akaito && dpkg --verify akaito
+    fi
+    if [ -x /usr/bin/akaito ]; then test -x /usr/bin/git; fi
+    # A damaged download must never be installed.
+    for file in /release/akaito*; do echo damaged >> "$file"; done
+    if AKAITO_RELEASE_URL=file:///release sh /packaging/install.sh; then
+        echo "Installed a damaged file" >&2
+        exit 1
+    fi
+'

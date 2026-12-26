@@ -10,7 +10,9 @@ No Claude login was used.
 On 2026-12-27 the owner chose Apache-2.0 and a public repository, and set
 the order to CLI releases, the Compose app for Android, then GPUI.
 A `v*` tag runs `.github/workflows/release.yml`, which tests the daemon and
-publishes static Linux binaries for x86-64 and ARM64.
+publishes static Linux binaries, Debian and Arch packages and an install
+script for x86-64 and ARM64. `scripts/test-install` runs the installer in
+clean Debian, Ubuntu, Arch and Fedora containers before publishing.
 
 ## M7 handoff · passed
 

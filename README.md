@@ -8,25 +8,26 @@ Try it first with a simulation that needs no model account.
 
 ## Install the CLI
 
-The `akaito` CLI runs on the machine where agents work. Releases have static
-binaries for x86-64 and ARM64 Linux. Git is required at `/usr/bin/git`.
+The `akaito` CLI runs on the machine where agents work. Releases support
+x86-64 and ARM64 Linux.
 
 ```bash
-(
-  set -e
-  cd "$(mktemp -d)"
-  file=akaito-$(uname -m)-linux.tar.gz
-  url=https://github.com/panitdev/akaito/releases/latest/download
-  curl -fLO "$url/$file" -O "$url/SHA256SUMS"
-  sha256sum --check --ignore-missing SHA256SUMS
-  tar -xzf "$file" akaito
-  install -Dm755 akaito ~/.local/bin/akaito
-  ~/.local/bin/akaito --version
-)
+curl -fsSL https://github.com/panitdev/akaito/releases/latest/download/install.sh | sh
 ```
 
-Add `~/.local/bin` to `PATH` if needed. The server is built from source, as
-described next.
+The script checks the download and installs a native package with `apt` or
+`pacman`, using `sudo`. On other distributions it puts a static binary in
+`~/.local/bin` and expects Git at `/usr/bin/git`. Run it again to upgrade.
+
+To install by hand, download a package from the
+[latest release](https://github.com/panitdev/akaito/releases/latest).
+
+```bash
+sudo apt install ./akaito_*_amd64.deb            # Debian, Ubuntu
+sudo pacman -U ./akaito-*-x86_64.pkg.tar.zst     # Arch
+```
+
+The server is built from source, as described next.
 
 ## Build from a clean clone
 
