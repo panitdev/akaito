@@ -6,14 +6,19 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 build=$(cargo build --workspace --locked --message-format=json-render-diagnostics)
-server=$(printf '%s\n' "$build" | bun -e '
-  const lines = (await Bun.stdin.text()).trimEnd().split("\n");
-  const artifact = lines.map(line => JSON.parse(line)).find(({ reason, target }) =>
-    reason === "compiler-artifact" && target.name === "akaito-server" && target.kind.includes("bin")
-  );
-  if (!artifact?.executable) throw Error("Missing akaito-server build artifact");
-  console.log(artifact.executable);
-')
+build_executable() {
+  printf '%s\n' "$build" | bun -e '
+    const name = process.argv[1];
+    const artifact = (await Bun.stdin.text()).trimEnd().split("\n")
+      .map(line => JSON.parse(line)).find(({ reason, target }) =>
+        reason === "compiler-artifact" && target.name === name && target.kind.includes("bin")
+      );
+    if (!artifact?.executable) throw Error(`Missing ${name} build artifact`);
+    console.log(artifact.executable);
+  ' "$1"
+}
+server=$(build_executable akaito-server)
+daemon=$(build_executable akaito)
 
 cd web
 bun install --frozen-lockfile
@@ -21,5 +26,4 @@ bun run format:check
 bun run lint
 bun run build
 bun run test
-printf 'Testing %s\n' "$server"
-AKAITO_TEST_SERVER="$server" bun run test:integration
+AKAITO_TEST_SERVER="$server" AKAITO_TEST_DAEMON="$daemon" bun run test:integration
