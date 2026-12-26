@@ -1,6 +1,32 @@
 # Akaito progress
 
-## Current milestone · M3 browser and fake runtime
+## Current milestone · M4 failure matrix
+
+**Started 2026-12-26 at 06:50 UTC.** M0 through M3 passed. No open
+owner questions. M5 and M6 still require the real checks under Q2.
+
+### M4 plan
+
+1. Audit recovery ordering and current tests along three independent
+   paths. `m4_link_plan` checks lost replies and duplicate jobs.
+   `m4_restart_plan` checks actual process death, server restart and
+   cancellation offline. `m4_journal_plan` checks durable ownership
+   and the boundaries between local acceptance and terminal replay.
+2. Use the committed v1 protocol, journal, driver and API contracts.
+   Settle and commit the failure scenarios and any required shared test
+   interfaces before parallel implementation. Use disposable state and
+   the fake only. Do not introduce failure switches into production.
+3. Demonstrate duplicate delivery and lost acknowledgements across
+   actual reconnects, plus separate process restarts and offline Stop.
+   Check both sides for single execution, contiguous events, durable
+   decisions, retained edits, no extra messages or notices and no
+   automatic relaunch. Preserve reservations whenever termination is
+   unproven. Stop and consult the owner on ambiguous ownership.
+4. Review each substantial change independently. Reproduce findings,
+   resolve them with the author and repeat focused checks under load.
+   Run the full gate on main before M5.
+
+## M3 browser and fake runtime
 
 **Started 2026-12-26 at 04:32 UTC.** M0 through M2 passed. No open
 owner questions. M5 and M6 still need the real checks under Q2.
@@ -690,6 +716,66 @@ navigation tests are on main in `a330d8c`.
   Review and integrate both fixes, rerun the layout matrix, repeat the
   live walkthroughs and run `./scripts/check` before closing M3.
 
+### Retry and focus verification
+
+- `78c7eb2` now checks the exact workspace retry key before sending,
+  without a second per-chat cache. `review_m3_receipts` cleared the fix,
+  the independently paged history and the interrupted worker's result.
+  In the worktree I ran the full web checks on port 4189, 119 regular
+  tests, three live tests and two more repetitions of all five thread
+  tests. All passed. My extra Chromium cases reproduced the stale Saved
+  row on the old build and saw none on return to chat after the fix.
+  Loading earlier messages restored exactly one copy. Changing either
+  the body or department still gave a fresh key and a visible receipt.
+- The first mobile dialog fix put focus on Close below the pairing
+  instructions. On a 390 by 480 phone that put the heading and Generate
+  code offscreen. Focus Generate code inside the pairing dialog and
+  Cancel for revocation and Start fresh. Keep the control in view on
+  keyboard wrap. I reproduced the reviewer's mouse failure with a short
+  desktop window. Hide code moved 69 px during a click so it never
+  activated. Limit the scroll to keyboard focus. `review_m3_dialogs`
+  cleared the change. I ran six independent checks twice, including
+  real pointer presses, Tab in both directions and restoring focus
+  after a pause to verify the account. All 12 passed.
+- `7b51a59` passed my web install, formatting, lint and build on
+  port 4182, all 127 regular tests and three live integrations. All 32
+  additional interactive checks passed against a build identical to
+  main, including scroll and reduced motion across ten viewport widths.
+  `m3_matrix` is ready for the integrated proof. Run the live cases
+  against this build, compare the new screenshots and run the full gate.
+
+### M3 integrated comparisons and live checks
+
+`b4d4d5b` adds the 84 side-by-side comparisons and the 820, 821, 1180
+and 1181 px boundary checks. My web proof in the worktree ended with
+`AKAITO_TEST_PORT=4184 bun run test --workers=3`. All 140 passed.
+I checked the captured app and reference images against those reviewed
+earlier. Four phone issue comparisons used an earlier height of 900 px.
+I reviewed their new 844 px captures. The other differences were small
+edge rendering variations, at most 54 changed luminance pixels per image.
+
+On the merged production build I ran separate sandboxed Chromium
+walkthroughs against fresh loopback servers, SQLite, paired CLI processes
+and disposable Git repositories under Q3. The following checks passed.
+
+- Generate code only on request, pair using the displayed origin,
+  reject replay, register a repository, connect, create a department,
+  rename and clear its override, cancel revocation and confirm it.
+  With mocked responses on two origins I also checked that selecting
+  the command gives the same single line as the underlying text.
+- Chat during approval, queue a comment, allow once, see streamed text,
+  stop, wait for confirmation, continue with the same worker, see the
+  history warning and follow the linked completion. Two chat attempts
+  and two notices. Check in English at 1440 px and Korean at 390 px.
+- Check three notices across two workers including Start fresh, follow
+  renamed mentions, deny the coordinator and allow the worker while
+  both are waiting, then mark done. Both languages passed.
+- Drop the first Mark done and Start replies. Recover the same keys and
+  run ID across intervening work without applying obsolete state.
+  Check current mention names in a review after a rename. Change the
+  account in a second tab and verify both drafts disappear. In every
+  case the staged, unstaged and untracked source edits stayed intact.
+
 ## M2 daemon
 
 **M2 resumed on 2026-12-26 at 04:16 UTC.**
@@ -1229,6 +1315,17 @@ supports locked linked worktrees. Axum 0.8.9 uses tokio-tungstenite
   the verified owner.
 
 ## Gate history
+
+**M3 passed on main at `b4d4d5b` on 2026-12-26 06:50 UTC.**
+I ran `./scripts/check` in the same private test environment. Formatting,
+Clippy, frozen install, lint, TypeScript, both builds, all 346 Rust
+tests, 140 browser and client tests and three live Chromium integrations
+passed without skips. The live story used the actual server, daemon and
+scripted runtime. The account restart and M2 workflow passed again.
+The build no longer reports a large chunk. All 84 reference images
+matched the reviewed matrix. The only visible application difference was
+the origin's test port in the pairing command. See `test-results/web-layout/`
+after running the gate for the individual and side-by-side screenshots.
 
 **M2 passed on main at `e360b06` on 2026-12-26 04:32 UTC.**
 I ran `./scripts/check` with a private `TMPDIR` outside Git. Formatting,
