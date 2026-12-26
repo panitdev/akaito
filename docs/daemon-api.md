@@ -41,6 +41,9 @@ then `id`, both descending. Each machine has these fields.
 | `runtimes`                                 | Last advertised array of `fake`, `codex` or `opencode`                                               |
 | `repositories`, `repositories_next_before` | First repository page's items and cursor                                                             |
 
+The bundled daemon advertises `fake` and, when enabled locally, `codex`.
+The protocol reserves `opencode`. No OpenCode adapter is included.
+
 ### GET /machines/{id}/repositories
 
 Each item has `{id, name, default_branch}`, ordered by `id` descending.

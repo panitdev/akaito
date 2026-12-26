@@ -41,8 +41,11 @@ bytes as an array of integers from 0 through 255. Never log credentials,
 codes or message bodies.
 
 Begin each subsequent connection with login. Verify that both returned IDs
-match the local pairing. Advertise distinct available runtimes from `fake`,
-`codex` and `opencode`. Bind every request, lookup, replay and effect to
+match the local pairing. Advertise distinct available runtimes. The
+bundled daemon offers `fake` and optionally `codex`. The wire format also
+recognizes the reserved ID `opencode`, with no OpenCode adapter in v1.
+
+Bind every request, lookup, replay and effect to
 the authenticated workspace and daemon. Recheck revocation on the live
 connection. Repository registration advertises a local ID and display
 metadata only.

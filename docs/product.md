@@ -31,7 +31,7 @@ be JSON objects. Unknown and duplicate keys are invalid. IDs are UUID strings.
     "name": "개발",
     "coordinator_name": null,
     "repository_id": "5061ea76-d981-4b9d-a02a-c999493de506",
-    "runtime": "opencode",
+    "runtime": "fake",
     "run_limit": 2
   }
 }
@@ -41,7 +41,9 @@ Updates replace all five settings. Send an existing override to keep it
 through a rename. A blank or null coordinator name follows the department
 name. Only creation allows omitting `coordinator_name` and `run_limit`,
 defaulting to null and 2. The limit is an integer from 1 through 255.
-Runtime is `fake`, `codex` or `opencode`.
+Choose an advertised runtime for the selected machine. The bundled daemon
+offers `fake` and optionally `codex`. The API also accepts the reserved
+`opencode` ID, but there is no OpenCode adapter.
 
 Names are trimmed to 1–120 Unicode scalar values with no control characters.
 Titles are single lines of 1–240 scalars after trimming. Bodies are at most
