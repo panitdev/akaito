@@ -158,7 +158,6 @@ function Chat({
   const [outgoing, setOutgoing] = useState<Outgoing | null>(null);
   const [freshRun, setFreshRun] = useState<string | null>(null);
   const [stopTarget, setStopTarget] = useState<string | null>(null);
-  const uncertain = useRef(new Set<string>());
   const latest = useRef(thread);
   useLayoutEffect(() => {
     latest.current = thread;
@@ -200,19 +199,15 @@ function Chat({
     // until the owner API confirms this action, including across navigation.
     setDraft(body);
     if (blocked || send.busy || tooLong) return false;
+    // Retry keys survive navigation. A receipt may refer to an older page,
+    // so check for a retry before a successful submit clears the key.
+    const retry = send.isChatRetry(department.id, body);
     const saved = await send.submit({
       action: "chat",
       department_id: department.id,
       body,
     });
-    if (!saved?.message_id) {
-      // Match the workspace client's bound on unconfirmed writes.
-      if (uncertain.current.size < 32) uncertain.current.add(body);
-      return false;
-    }
-    // Retrying can recover an old receipt even after its message has
-    // left the window. Let the thread place it in its original position.
-    const retry = uncertain.current.delete(body);
+    if (!saved?.message_id) return false;
     const before = latest.current;
     const echo =
       !retry && !before.messages.items.some((m) => m.id === saved.message_id);

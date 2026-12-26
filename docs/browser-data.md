@@ -45,8 +45,12 @@ discards the entire tree, including pending retries.
   cannot affect a different screen. Keep pairing codes in the requesting
   screen only and discard on dismissal, expiry or pairing. A second click
   with the same payload after an uncertain product write reuses the
-  original UUID. An uncertain decision can only be retried with the same
-  choice. Focus, refresh and navigation never retry writes.
+  original UUID. Call `isChatRetry(departmentId, body)` immediately before
+  submitting a chat message. It checks the current workspace’s pending
+  writes even after returning to chat. For a retry, let the thread show
+  the message in its original position, which can be on an older page.
+  An uncertain decision can only be retried with the same choice. Focus,
+  refresh and navigation never retry writes.
 
 Index reads take up to 20 pages each for departments, issues and pending
 approvals, four machine pages and 20 additional repository pages shared

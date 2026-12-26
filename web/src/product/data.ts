@@ -470,6 +470,7 @@ export function useAction() {
     busy: busy || paused,
     error,
     clearError: useCallback(() => setError(null), []),
+    isChatRetry: source.client.isChatRetry,
     submit: (action: HumanAction) =>
       write((signal) => source.client.submit(action, signal)),
     decide: (approval: Approval, decision: Decision) =>

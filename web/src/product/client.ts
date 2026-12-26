@@ -661,6 +661,13 @@ export function createClient({
         signal,
       );
     },
+    isChatRetry(departmentId: string, body: string) {
+      // Let submit report invalid input through the usual error path.
+      if (!retries.size || !id(departmentId) || !text(body)) return false;
+      return retries.has(
+        actionBody({ action: "chat", department_id: departmentId, body }),
+      );
+    },
     async submit(action: HumanAction, signal?: AbortSignal) {
       lifetime.throwIfAborted();
       signal?.throwIfAborted();
