@@ -1,6 +1,31 @@
 # Akaito progress
 
-## Current milestone · M2 daemon
+## Current milestone · M3 browser and fake runtime
+
+**Started 2026-12-26 at 04:32 UTC.** M0 through M2 passed. No open
+owner questions. M5 and M6 still need the real checks under Q2.
+
+### Plan
+
+1. Review the published Charlotte components, authenticated API and
+   screenshot strategy independently. `m3_labs_plan`, `m3_data_plan`
+   and `m3_test_plan` are read-only investigations.
+2. Settle and commit the web API types, navigation, shared UI contracts,
+   Charlotte dependencies and test fixtures before building on them.
+   Keep workspace and identity checks at every boundary. Preserve
+   drafts and scroll within a department, clear both on owner change.
+3. Implement the seven screens using the supplied layout. Verify each
+   independent change in a separate worktree on a `codex/` branch.
+   Review the real screens against the reference. Cover keyboard,
+   reduced motion, long names, translated copy and all required states.
+4. Run a browser against the actual server and scripted daemon. Keep
+   chat usable while an issue runs, inspect progress, answer an approval,
+   stop and continue, then follow the linked completion notice.
+5. Compare all seven screens at 1440, 1000 and 390 px in English and
+   Korean, light and dark. Correct discrepancies, rerun the live slice
+   and run the full gate on main before starting M4.
+
+## M2 daemon
 
 **M2 resumed on 2026-12-26 at 04:16 UTC.**
 M0 and M1 passed. On main at `21e5ed6`, `./scripts/check` passed all 336
@@ -31,19 +56,54 @@ registration, streaming, worker result, home notice, revocation and
 rejection of reconnect passed. The staged, unstaged and untracked
 contents of the original checkout were unchanged.
 
-Next, `m2_flow` will add a repeatable check of both binaries with
-scripted MCP tools and owner decisions. Rerun `./scripts/check` on
-main before passing M2. Keep real runtime checks for M5 and M6
-under the Q2 restrictions.
+Integration at `46d61d4` passed `./scripts/check` with 346 Rust tests,
+32 simulated browser tests and one live Chromium test. I also ran a
+separate scripted CLI check five times using fresh test accounts
+and two live processes. The coordinator opened and started five
+issues via MCP. Two workers waited for permission while three queued.
+The coordinator still answered a new message. A second owner could
+not grant permission. Three grants, a denial and a stop resulted in
+five contiguous event histories and five linked notices with no new
+coordinator turn. Each run retained all three kinds of local changes.
+I repeated this with run limits of 1, 3, 4 and 5. The active and
+queued counts matched each configured limit. In a separate race, one
+of 12 pairing processes redeemed a shared code. One of eight foreground
+processes acquired the saved binding and the others reported it locked.
+
+`m2_flow` added a repeatable check of the built server and daemon
+with real browser sessions, a disposable checkout, scripted MCP
+tools and owner decisions. I ran `./scripts/check` with a custom Cargo
+target path containing a space. All 346 Rust tests and 34 browser
+tests passed. `review_m2_flow` found a cleanup race when the test
+callback times out. It cleared the Playwright fixture fix. The author
+forced a timeout during a pending approval. I independently sent SIGINT
+to Playwright while both binaries were active. Neither check left a
+private test directory or running child.
+
+In a separate disposable CLI check I let a simulated request expire.
+The recorded answer was `expired` with `allowed: false`. The worker
+did not execute the following tool. Both late human decisions returned
+409 and an explicit retry succeeded with the same worker.
+
+In another CLI check a Korean department mention started an idle
+issue. A queued human comment arrived on the next turn of that same
+attempt, confirmed by the echoed text and `delivered` state. The API
+resolved an agent mention without starting new work. An ordinary idle
+comment started nothing. A direct worker mention continued the issue.
+
+After the cleanup fix I ran `bun run test:integration --repeat-each=3 --workers=3`
+with both paths from the custom build, plus format, lint and type
+checks. All six cases passed. `e360b06` is on main. The M2 worktrees
+are removed. Keep real runtime checks for M5 and M6 under Q2.
 
 ### Partial CLI check before Q3
 
-In `.worktrees/m2-cli` on the latest library commit I ran the commands
+In `.worktrees/m2-cli` at `21e5ed6` I ran the commands
 below. Formatting, linting and build passed. The test run passed 342
 Rust cases including six CLI cases. The four explicit exclusions all
-require a real data directory outside Git. They compiled but remain
-unverified on the corrected CLI. These exclusions are only a record
-of the partial check. Do not use them for acceptance.
+required a real data directory outside Git. All four subsequently
+passed after Q3. These exclusions are only a record of the partial
+check. Do not use them for acceptance.
 
 ```sh
 cargo fmt --all -- --check
@@ -504,6 +564,16 @@ supports locked linked worktrees. Axum 0.8.9 uses tokio-tungstenite
   the verified owner.
 
 ## Gate history
+
+**M2 passed on main at `e360b06` on 2026-12-26 04:32 UTC.**
+I ran `./scripts/check` with a private `TMPDIR` outside Git. Formatting,
+Clippy, frozen Bun install, lint, TypeScript, builds, 346 Rust tests,
+32 simulated browser tests and two live Chromium tests passed. No
+skips. The daemon test covers pairing, rejecting replay, registration,
+workspace isolation, scripted MCP actions, progress, approval, results,
+notices, continuation on a retained worktree, revocation and rejected
+reconnection. It writes the retained edit itself between attempts.
+The fake cannot edit files. Vite still reports a large chunk.
 
 **M1 passed on main at `d7c1fc6` on 2026-12-25 20:22 UTC.**
 I ran `./scripts/check` and verified 86 Rust tests, 32 simulated browser
