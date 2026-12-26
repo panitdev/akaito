@@ -15,7 +15,7 @@ import {
 } from "react";
 import { language } from "../text";
 import { useIssue, useRun, useWorkspace } from "./data";
-import { roleLabel, runState, statusLabel } from "./labels";
+import { issueCardState, roleLabel, runState, statusLabel } from "./labels";
 import type {
   Department,
   Issue,
@@ -208,7 +208,7 @@ function Turn({
   fresh: boolean;
   delivered?: ReactNode;
 }) {
-  const { workspace } = useWorkspace();
+  const index = useWorkspace();
   const live = !!run && isLive(run);
   const [loaded, setLoaded] = useState(live);
   const [expanded, setExpanded] = useState(live);
@@ -263,8 +263,9 @@ function Turn({
         <IssueCard
           key={issue.id}
           issue={issue}
-          workspaceId={workspace.id}
+          workspaceId={index.workspace.id}
           current={issue.id === issueId}
+          {...issueCardState(issue, index)}
         />
       ))}
     </AgentChatTurn>

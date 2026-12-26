@@ -580,6 +580,43 @@ against an isolated Vite build with just the focus guard omitted. All three
 negative cases failed on the title focus assertion after menu unmount as
 intended. The reviewer cleared the revision.
 
+### Integrated M3 tests
+
+The verified picker and product entry are on main in `b281e5c`.
+`m3_story` is writing `web/tests/story.integration.ts` using the existing
+server, paired CLI, scripted runtime and disposable Git fixture. Its
+first direct run reached the review notice through the UI. Review and
+independent proof are pending.
+
+I staged `a959888` with the corrected pending and acknowledged states.
+The web build, formatting, lint and 88 regular tests passed. The first
+integration suite on 4187 failed in setup. Creating the second account
+exceeded the Playwright five-second heading timeout. The page had moved
+to Loading workspaces when Playwright captured it. With
+`bun run test:integration --repeat-each=2 --workers=2` both tests failed
+on the first run and passed on the second. `m3_live_timing` is measuring
+registration time independently. Do not count the gate until the
+default command passes reliably.
+
+My combined browser diagnostic passed 24 out of 25 checks, including
+the three approval cases and account changes. At 320 px the first
+chat log moved during a reduced-motion inspection. Check how the log
+follows content as the page loads before taking the full comparisons.
+
+On 4187 I reran the full web suite and `bun run test:integration --workers=1`.
+All 88 and both live tests passed. A separate timed probe from
+`m3_live_timing` recorded a successful HTTP 201 after 5.047 s under
+four concurrent registrations, then session reads in under 20 ms.
+The author is matching the registration and sign-in checks to their
+actual HTTP responses. Keep the existing assertions.
+
+I followed the 320 px home view from the first message through full
+issue loading six times. Three linked cards brought the log from 652
+to 919 px high. The viewport followed the end from 220 to 487 px while
+the notice stayed at y = 420 px. There were no running animations and
+all six motion checks passed. Wait for the three cards and the named
+worker in the notice before comparison.
+
 ## M2 daemon
 
 **M2 resumed on 2026-12-26 at 04:16 UTC.**

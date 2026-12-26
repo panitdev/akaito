@@ -1,10 +1,13 @@
 import { language } from "../text";
-import type { useWorkspace } from "./data";
+import type { useRun, useWorkspace } from "./data";
 import type {
   ActorKind,
+  Approval,
+  Department,
   Issue,
   IssueStatus,
   Mention,
+  Run,
   RunStatus,
   Runtime,
 } from "./model";
@@ -63,30 +66,85 @@ export function runState(status: RunStatus) {
   return status === "canceled" ? "stopped" : status;
 }
 
+type PendingIndex = Pick<
+  ReturnType<typeof useWorkspace>,
+  "approvals" | "loading" | "error" | "partial"
+>;
+
+// A decision leaves the pending list before the machine acknowledges
+// it. Only a complete, successful list can establish that absence.
+function pendingState(
+  runId: string | undefined,
+  index?: PendingIndex,
+  closed?: Set<string>,
+) {
+  return runId &&
+    index &&
+    !index.loading &&
+    !index.error &&
+    !index.partial.approvals &&
+    !index.approvals.some((a) => a.run_id === runId && !closed?.has(a.id))
+    ? "waiting_machine"
+    : "waiting_approval";
+}
+
+export function matchesRun(
+  run: Run,
+  issueId: string | null,
+  request: Approval,
+) {
+  return (
+    request.run_id === run.id &&
+    request.actor_id === run.actor.id &&
+    request.department_id === run.actor.department_id &&
+    request.issue_id === issueId
+  );
+}
+
+// A receipt settles exactly one request. A newer request on the same
+// run can reach the index before its history refresh succeeds.
+export function approvalState(
+  run: Run,
+  issueId: string | null,
+  progress: Pick<ReturnType<typeof useRun>, "approvals" | "error">,
+  index: PendingIndex,
+  now = Date.now(),
+) {
+  if (run.status !== "waiting_approval") return;
+  const closed = new Set<string>();
+  let waiting = false;
+  for (const request of progress.approvals) {
+    if (!matchesRun(run, issueId, request)) continue;
+    if (request.decision === null && request.expires_at > now)
+      return progress.error ? pendingState(run.id, index) : "waiting_approval";
+    closed.add(request.id);
+    waiting ||= request.responded_at === null;
+  }
+  if (
+    !index.error &&
+    !index.loading &&
+    index.approvals.some(
+      (a) =>
+        matchesRun(run, issueId, a) && a.expires_at > now && !closed.has(a.id),
+    )
+  )
+    return "waiting_approval";
+  if (waiting) return "waiting_machine";
+  return pendingState(run.id, index, closed);
+}
+
 export function issueState(
   issue: {
     status: IssueStatus;
     latest_run: { status: RunStatus; id?: string } | null;
   },
-  index?: Pick<
-    ReturnType<typeof useWorkspace>,
-    "approvals" | "loading" | "error" | "partial"
-  >,
+  index?: PendingIndex,
 ): Status {
   const run = issue.latest_run;
   if (!run) return issue.status;
   switch (run.status) {
     case "waiting_approval":
-      // A decision leaves the pending list before the machine acknowledges
-      // it. Only a complete, successful list can establish that absence.
-      return run.id &&
-        index &&
-        !index.loading &&
-        !index.error &&
-        !index.partial.approvals &&
-        !index.approvals.some((a) => a.run_id === run.id)
-        ? "waiting_machine"
-        : run.status;
+      return pendingState(run.id, index);
     case "succeeded":
     case "failed":
     case "canceled":
@@ -97,6 +155,55 @@ export function issueState(
     default:
       return run.status;
   }
+}
+
+export function matchesRequest(issue: Issue, approval: Approval) {
+  const run = issue.latest_run;
+  return (
+    issue.department_id === approval.department_id &&
+    issue.worker?.id === approval.actor_id &&
+    run?.status === "waiting_approval" &&
+    matchesRun(run, issue.id, approval) &&
+    run.ended_at === null
+  );
+}
+
+export function issueCardState(
+  issue: Issue,
+  index: PendingIndex & { departments: Department[] },
+  department?: Department,
+  lang = language,
+) {
+  const ko = lang === "ko";
+  const status = issueState(issue, index);
+  let hint: string | undefined;
+  switch (status) {
+    case "waiting_approval":
+      if (
+        !index.error &&
+        !index.loading &&
+        index.approvals.some(
+          (a) => matchesRequest(issue, a) && a.kind === "command",
+        )
+      )
+        hint = ko ? "명령 실행 요청" : "Wants to run a command";
+      break;
+    case "in_review":
+      hint = ko ? "검토 준비 완료" : "Ready to review";
+      break;
+    case "queued": {
+      const current =
+        department?.id === issue.department_id
+          ? department
+          : index.departments.find((d) => d.id === issue.department_id);
+      if (current && current.active_runs >= current.run_limit)
+        hint = ko ? "실행 자리가 나면 시작" : "Starts when a slot is free";
+      break;
+    }
+    case "open":
+      if (!issue.latest_run) hint = ko ? "시작 전" : "Not started";
+  }
+  return { status, hint };
 }
 
 export function statusLabel(status: Status, lang = language) {

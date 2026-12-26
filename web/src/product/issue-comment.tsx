@@ -86,8 +86,8 @@ function hint(
     );
   if (run.status === "waiting_approval")
     return t(
-      "Comments queue while approval is pending.",
-      "승인이 처리될 때까지 댓글은 대기합니다.",
+      "Comments queue until work resumes.",
+      "작업이 재개될 때까지 댓글은 대기합니다.",
     );
   const name = <bdi>{run.actor.name}</bdi>;
   if (run.status === "queued" || run.status === "starting")

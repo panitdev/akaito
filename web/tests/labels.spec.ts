@@ -1,7 +1,9 @@
 import { expect, test } from "@playwright/test";
 import {
+  approvalState,
   departmentHue,
   initial,
+  issueCardState,
   issueNumber,
   issueState,
   mentionParts,
@@ -12,7 +14,8 @@ import {
   statusLabel,
   type Status,
 } from "../src/product/labels";
-import type { Mention, RunStatus } from "../src/product/model";
+import type { Approval, Mention, RunStatus } from "../src/product/model";
+import { now, sample } from "./sample";
 
 test("department color depends on identity and initials use whole graphemes", () => {
   const ids = [0, 1, 2].map((n) => `79938bf2-3280-4cdb-a342-bac30000000${n}`);
@@ -68,6 +71,166 @@ test("stopping work and canceling the issue are distinct", () => {
     );
 });
 
+const complete = {
+  loading: false,
+  error: null,
+  partial: {
+    departments: false,
+    issues: false,
+    machines: false,
+    approvals: false,
+    repositories: false,
+  },
+  approvals: [],
+};
+
+test("only a healthy, complete pending list can establish a missing request", () => {
+  const { issues, approvals } = sample();
+  const [request] = approvals;
+  const issue = issues.find((row) => row.issue.id === request.issue_id)!.issue;
+  expect(issueState(issue, { ...complete, approvals })).toBe(
+    "waiting_approval",
+  );
+  expect(issueState(issue, complete)).toBe("waiting_machine");
+  expect(
+    issueState(issue, {
+      ...complete,
+      approvals: [{ ...request, run_id: crypto.randomUUID() }],
+    }),
+  ).toBe("waiting_machine");
+  for (const index of [
+    undefined,
+    { ...complete, loading: true },
+    { ...complete, error: "stale" },
+    { ...complete, partial: { ...complete.partial, approvals: true } },
+  ])
+    expect(issueState(issue, index)).toBe("waiting_approval");
+});
+
+test("approval history distinguishes a decision from an unanswered request on this run", () => {
+  const { issues, approvals } = sample();
+  const [request] = approvals;
+  const run = issues.find((row) => row.issue.id === request.issue_id)!.issue
+    .latest_run!;
+  function display(
+    history: Approval[],
+    pending: Approval[],
+    error: string | null = null,
+  ) {
+    return approvalState(
+      run,
+      request.issue_id,
+      { approvals: history, error },
+      { ...complete, approvals: pending },
+      now,
+    );
+  }
+  expect(display(approvals, [])).toBe("waiting_approval");
+  expect(display([{ ...request, expires_at: now }], [])).toBe(
+    "waiting_machine",
+  );
+  expect(display(approvals, [], "stale")).toBe("waiting_machine");
+  const next = { ...request, id: crypto.randomUUID() };
+  for (const decision of ["allow_once", "deny", "expired"] as const) {
+    const saved = { ...request, decision, decided_at: now };
+    expect(display([saved], approvals)).toBe("waiting_machine");
+    expect(display([{ ...saved, responded_at: now }], approvals)).toBe(
+      "waiting_machine",
+    );
+    expect(display([saved], approvals, "stale")).toBe("waiting_machine");
+    expect(display([saved], [next], "stale")).toBe("waiting_approval");
+    expect(display([saved], [next, request])).toBe("waiting_approval");
+    expect(display([saved, next], [])).toBe("waiting_approval");
+    for (const field of [
+      "run_id",
+      "actor_id",
+      "department_id",
+      "issue_id",
+    ] as const) {
+      expect(
+        display([{ ...saved, [field]: crypto.randomUUID() }], approvals),
+      ).toBe("waiting_approval");
+      expect(
+        display([saved], [{ ...next, [field]: crypto.randomUUID() }], "stale"),
+      ).toBe("waiting_machine");
+    }
+    expect(
+      approvalState(
+        { ...run, status: "canceling" },
+        request.issue_id,
+        { approvals: [saved], error: null },
+        complete,
+        now,
+      ),
+    ).toBeUndefined();
+  }
+});
+
+test("a receipt from this attempt remains evidence when both approval reads fail", () => {
+  const { issues, approvals } = sample();
+  const [request] = approvals;
+  const run = issues.find((row) => row.issue.id === request.issue_id)!.issue
+    .latest_run!;
+  const stale = { ...complete, approvals, error: "stale" };
+  expect(approvalState(run, request.issue_id, stale, stale, now)).toBe(
+    "waiting_approval",
+  );
+  const saved = { ...request, decision: "deny" as const, decided_at: now };
+  expect(
+    approvalState(
+      run,
+      request.issue_id,
+      { ...stale, approvals: [saved] },
+      stale,
+      now,
+    ),
+  ).toBe("waiting_machine");
+});
+
+test("chat and board hints require the matching command and a full department queue", () => {
+  const { issues, approvals, departments } = sample();
+  const [request] = approvals;
+  const issue = issues.find((row) => row.issue.id === request.issue_id)!.issue;
+  const queued = issues.find(
+    (row) => row.issue.latest_run?.status === "queued",
+  )!.issue;
+  const index = {
+    ...complete,
+    approvals,
+    departments: departments.map((d) => d.department),
+  };
+  expect(issueCardState(issue, index, undefined, "en")).toEqual({
+    status: "waiting_approval",
+    hint: "Wants to run a command",
+  });
+  expect(issueCardState(issue, index, undefined, "ko").hint).toBe(
+    "명령 실행 요청",
+  );
+  for (const other of [
+    { ...request, kind: "file" },
+    { ...request, actor_id: crypto.randomUUID() },
+    { ...request, issue_id: crypto.randomUUID() },
+  ])
+    expect(
+      issueCardState(issue, { ...index, approvals: [other] }).hint,
+    ).toBeUndefined();
+  expect(issueCardState(issue, { ...index, approvals: [] })).toEqual({
+    status: "waiting_machine",
+    hint: undefined,
+  });
+  expect(
+    issueCardState(issue, { ...index, error: "stale" }).hint,
+  ).toBeUndefined();
+  expect(issueCardState(queued, index, undefined, "en").hint).toBe(
+    "Starts when a slot is free",
+  );
+  expect(issueCardState(queued, index, undefined, "ko").hint).toBe(
+    "실행 자리가 나면 시작",
+  );
+  index.departments[0].active_runs = 1;
+  expect(issueCardState(queued, index).hint).toBeUndefined();
+});
+
 test("all issue and attempt states have distinct text in each language", () => {
   const states: Status[] = [
     "open",
@@ -79,6 +242,7 @@ test("all issue and attempt states have distinct text in each language", () => {
     "starting",
     "running",
     "waiting_approval",
+    "waiting_machine",
     "canceling",
     "succeeded",
     "failed",
