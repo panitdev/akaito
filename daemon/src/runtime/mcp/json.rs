@@ -10,7 +10,10 @@ pub(super) fn decode(input: &[u8]) -> serde_json::Result<Value> {
     decode_with_limit(input, 1_024)
 }
 
-pub(super) fn decode_with_limit(input: &[u8], mut remaining: usize) -> serde_json::Result<Value> {
+pub(in crate::runtime) fn decode_with_limit(
+    input: &[u8],
+    mut remaining: usize,
+) -> serde_json::Result<Value> {
     let mut deserializer = serde_json::Deserializer::from_slice(input);
     let value = Json(&mut remaining, 32).deserialize(&mut deserializer)?;
     deserializer.end()?;
@@ -83,7 +86,7 @@ impl<'de> Visitor<'de> for Json<'_> {
 }
 
 // Stop at the wire limit even when JSON escaping expands a tool result.
-pub(super) fn encode(value: &Value, limit: usize) -> io::Result<Vec<u8>> {
+pub(in crate::runtime) fn encode(value: &Value, limit: usize) -> io::Result<Vec<u8>> {
     struct Packet(Vec<u8>, usize);
 
     impl io::Write for Packet {

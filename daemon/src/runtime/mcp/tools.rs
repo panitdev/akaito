@@ -77,6 +77,10 @@ fn definitions(role: Role) -> &'static [Tool] {
     }
 }
 
+pub(in crate::runtime) fn tool_names(role: Role) -> impl ExactSizeIterator<Item = &'static str> {
+    definitions(role).iter().map(|tool| tool.name)
+}
+
 pub(super) fn list(session: &Session) -> Value {
     let tools = definitions(session.role).iter().map(|tool| {
         let mut properties = Map::new();

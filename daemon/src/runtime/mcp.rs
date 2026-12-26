@@ -1,7 +1,7 @@
 //! A run-scoped local MCP server. The link owner alone knows the run credential.
 
 mod client;
-mod json;
+pub(super) mod json;
 mod rpc;
 mod tools;
 
@@ -29,6 +29,7 @@ use super::Context;
 use crate::{Error, Result};
 
 pub use client::{SECRET_ENV, SOCKET_ENV, call, relay_stdio, secret_hex};
+pub(super) use tools::tool_names;
 
 const MAX_CONNECTIONS: usize = 4;
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
