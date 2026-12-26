@@ -13,8 +13,6 @@ scheme.addEventListener("change", syncTheme);
 
 createRoot(document.getElementById("root")!).render(
   <MotionConfig reducedMotion="user">
-    <main className="auth">
-      <Auth />
-    </main>
+    <Auth />
   </MotionConfig>,
 );

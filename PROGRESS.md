@@ -480,6 +480,105 @@ checks using the real entry point before accepting the milestone.
 - Run the full screenshot matrix on the authenticated build. Add
   committed tests for the paired live slice and UI behavior alongside
   those comparisons. Use the same real entry point in each test.
+- `m3_navigation` is writing the keyboard, drawer, board dialog and
+  chat position regressions in `web/tests/navigation.spec.ts`. This
+  uses the tested screen contracts in an isolated entry while the
+  account work is pending. Check the file against the signed-in entry
+  before merging. All three writers started from `d44616f`.
+
+### Integration checks in progress
+
+My combined preview passed 15 checks with
+`cd web && bun run playwright test --config test-results/preview-m3.config.ts --workers=2`
+and the preview directory in `PROOF_APP`. These are local diagnostics.
+The grid, motion and touch checks passed at ten widths from 320 to
+1440 px. My first welcome comparison waited on a hidden Charlotte
+button label. Targeting the button by role fixed the diagnostic. All
+21 English light comparisons passed inspection for this preview.
+
+I also checked vertical scroll. At 320 by 568, scrolling the last notice's
+screen-reader label into view moved the entire frame and displaced the
+header by 362 px. At 390, 820 and 1000 px it moved by 23, 298 and 94 px.
+The `m3-label-scroll` integration change positions these labels relative
+to the closest scrolling pane. I verified zero displacement at all five
+widths including 1440. The web and isolated checks on 4186 passed 69
+and four tests. The latter includes 21 comparisons and tall composers.
+Independent review and a tracked regression are pending.
+
+I used a snapshot of the entry build for independent checks before
+review. Ten browser checks passed. During revalidation the pairing code
+and open menu stayed hidden and Enter, Escape and clicks could not submit.
+With the same owner the selection returned. With a different owner the
+workspace unmounted and there were no new workspace requests. I repeated
+pairing, registration, setup, changes and revocation through the signed-in
+entry with the paired CLI and exercised the complete fake browser flow
+at 390 px in Korean. Both passed. A separate check blocking the picker
+or product script produced a blank screen. The entry author is adding
+an explicit recovery action. The hints author is checking a failed
+history read after a recorded decision.
+
+The new build shows only a translated alert and Try again after either
+import fails. I blocked all requests for each lazy script separately
+and confirmed that explicit retry restores the original link, with
+zero page errors and zero writes. I repeated the five revalidation
+widths and the changed-owner check with the new build. All passed.
+I tested a second real login in another tab of the same browser.
+My first harness opened a single-page context. With a shared context,
+the second account replaced the cookie while the first had a draft and
+an open creation dialog. The old workspace and both drafts disappeared.
+After reload I saw only the new account. There were no product writes.
+
+- `review_m3_label_scroll` checked the CSS and all 21 comparisons.
+  `7d4ad0f` is on main. The navigation writer is adding a tracked
+  check with offscreen keyboard navigation and label scrolling.
+- I ran the two web commands on port 4182 in `m3-hints`. All 72 regular
+  and 25 isolated checks passed, including partial pending lists, expiry,
+  grant, denial and a second request during the same attempt.
+  Keep the running label on chat cards. The board reads live tool
+  summaries for at most two visible cards. Avoid a second set of
+  progress polls in the chat log. `review_m3_hints` is checking this.
+- `review_m3_entry` is checking the account integration. The production
+  build now splits the initial 422.6 kB sign-in script from the 104.7 kB
+  chooser and 238.8 kB product. The entry script now fits the configured
+  size threshold.
+
+### Review of entry and approval refreshes
+
+- The picker trusted a malformed identity if the two responses agreed.
+  I confirmed it before the fix. `review_m3_entry` cleared the updated
+  UUID validation, failed script recovery and resuming after a tab
+  becomes visible. Check the signed-in entry again after merging.
+- I reproduced three findings from `review_m3_hints`. A saved denial
+  could still say Needs approval after two reads failed. With a failed
+  history read, a new request on the same attempt could look settled.
+  An approval with an unrelated issue ID could show buttons. The author
+  checks the run, actor, department and issue, retains individual receipts
+  while history is stale and shares the verified label with the issue
+  header. Review cleared the changes. Independent checks in progress.
+- I ran the navigation suite in the separate entry on port 4183, then
+  repeated it three times with two workers. All 11 and 33 checks passed.
+  `review_m3_navigation` pointed out that the closing filter can disappear
+  before the rapid test opens the dialog. The installed exit animation
+  lasts 150 ms. The author is making that overlap explicit.
+- Next integrate the entry, navigation and approval updates. Use a
+  fresh worktree for the server and daemon browser test and another
+  for the 84 layout comparisons with the signed-in app.
+
+The entry at `e2e5c7a` passed my web checks on 4181. All 84 regular
+tests and both server integrations passed. I repeated both on the merge
+with `7d4ad0f` using port 4187 and got the same result. Two additional
+diagnostics initially raced the modal's focus restoration and an earlier
+event request. Waiting for focus to return to Pair a machine and recording
+fetch calls from the visibility event in the browser gave six passes in
+three repetitions. Only the session check started while ownership was
+pending. My final five account probes also passed.
+
+The independent approval recheck passed all 73 regular tests, 29 isolated
+tests and the three additional cases above. The rapid navigation test now
+pauses the closing filter until the title has focus. I verified the test
+against an isolated Vite build with just the focus guard omitted. All three
+negative cases failed on the title focus assertion after menu unmount as
+intended. The reviewer cleared the revision.
 
 ## M2 daemon
 

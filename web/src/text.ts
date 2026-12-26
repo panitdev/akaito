@@ -6,6 +6,7 @@ export const text = {
     registerTitle: "Create an Akaito account",
     checking: "Checking your session…",
     loading: "Preparing sign-in…",
+    loadError: "Couldn’t load Akaito. Reload the page to try again.",
     sessionError: "Couldn’t check your session. Try again.",
     missingSession:
       "Couldn’t confirm sign-in. Allow cookies for this site and try again.",
@@ -29,6 +30,7 @@ export const text = {
     loadingWorkspaces: "Loading your workspaces…",
     workspaceError: "Couldn’t load your workspaces. Try again.",
     currentWorkspace: "Current workspace",
+    openWorkspace: "Open workspace",
     workspaceName: "Workspace name",
     newWorkspaceName: "New workspace name",
     createWorkspace: "Create workspace",
@@ -53,6 +55,7 @@ export const text = {
     registerTitle: "Akaito 계정 만들기",
     checking: "로그인 상태를 확인하는 중…",
     loading: "로그인을 준비하는 중…",
+    loadError: "Akaito를 불러올 수 없습니다. 페이지를 새로고침해 주세요.",
     sessionError: "로그인 상태를 확인할 수 없습니다. 다시 시도해 주세요.",
     missingSession:
       "로그인을 확인할 수 없습니다. 이 사이트의 쿠키를 허용한 후 다시 시도해 주세요.",
@@ -76,6 +79,7 @@ export const text = {
     loadingWorkspaces: "워크스페이스를 불러오는 중…",
     workspaceError: "워크스페이스를 불러올 수 없습니다. 다시 시도해 주세요.",
     currentWorkspace: "현재 워크스페이스",
+    openWorkspace: "워크스페이스 열기",
     workspaceName: "워크스페이스 이름",
     newWorkspaceName: "새 워크스페이스 이름",
     createWorkspace: "워크스페이스 만들기",

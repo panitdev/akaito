@@ -7,10 +7,35 @@ import {
   useAuthController,
 } from "@pyratite/auth-react";
 import { PyratiteClient, PyratiteError, type Session } from "@pyratite/client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { Loading, Problem } from "./feedback";
 import { text } from "./text";
-import { WorkspaceEntry } from "./workspace";
+
+// A failed module may be cached for the document's lifetime. Reload the same
+// link only on request, without exposing the account or retrying a write.
+export function unavailableScreen() {
+  return {
+    default: function Reload() {
+      return (
+        <main className="auth">
+          <Problem>{text.loadError}</Problem>
+          <Button onClick={() => location.reload()}>{text.retry}</Button>
+        </main>
+      );
+    },
+  };
+}
+
+const WorkspaceEntry = lazy(() =>
+  import("./workspace").catch(unavailableScreen),
+);
 
 const client = new PyratiteClient({
   baseUrl: `${location.origin}/auth`,
@@ -217,10 +242,15 @@ function Credential({ stage }: { stage: "password" | "register" | "totp" }) {
   );
 }
 
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+export function validId(value: unknown): value is string {
+  return typeof value === "string" && uuid.test(value);
+}
+
 // The browser client casts JSON to Session without validating the response.
 function identityId(session: Session | null | undefined) {
   const id = session?.identity?.id;
-  return typeof id === "string" && id.trim() ? id : null;
+  return validId(id) ? id : null;
 }
 
 type SignInProps = { onComplete: (identityId: string) => void };
@@ -343,10 +373,15 @@ export function Auth() {
     endSession(null);
   }
 
-  if (session === "checking") return <Loading>{text.checking}</Loading>;
+  if (session === "checking")
+    return (
+      <main className="auth">
+        <Loading>{text.checking}</Loading>
+      </main>
+    );
   if (session === "missing" || session === "failed") {
     return (
-      <>
+      <main className="auth">
         <Problem>
           {session === "missing" ? text.missingSession : text.sessionError}
         </Problem>
@@ -358,22 +393,35 @@ export function Auth() {
         >
           {text.retry}
         </Button>
-      </>
+      </main>
     );
   }
-  if (!session) return <SignIn onComplete={check} />;
+  if (!session)
+    return (
+      <main className="auth">
+        <SignIn onComplete={check} />
+      </main>
+    );
   if (typeof session === "object" && logout === "idle") {
     return (
-      <WorkspaceEntry
-        key={session.identity.id}
-        identityId={session.identity.id}
-        onSessionEnd={endSession}
-        onSignOut={signOut}
-      />
+      <Suspense
+        fallback={
+          <main className="auth">
+            <Loading>{text.loadingWorkspaces}</Loading>
+          </main>
+        }
+      >
+        <WorkspaceEntry
+          key={session.identity.id}
+          identityId={session.identity.id}
+          onSessionEnd={endSession}
+          onSignOut={signOut}
+        />
+      </Suspense>
     );
   }
   return (
-    <>
+    <main className="auth">
       {typeof session === "object" && logout === "failed" && (
         <h1>{session.identity.display_name || session.username}</h1>
       )}
@@ -385,6 +433,6 @@ export function Auth() {
       <Button loading={logout === "busy"} onClick={signOut}>
         {text.signOut}
       </Button>
-    </>
+    </main>
   );
 }
