@@ -16,13 +16,21 @@ import {
   DropdownMenuTrigger,
 } from "@charlotte-ui/dropdown-menu";
 import { Ban, MonitorOff, Square, X } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Loading, Problem } from "../feedback";
 import { language, text } from "../text";
 import { useAction, useIssue, useRun, useWorkspace } from "./data";
 import { deliveryLabel, IssueComment } from "./issue-comment";
 import {
+  type approvalState,
   issueNumber,
+  issueState,
   relativeTime,
   roleLabel,
   runState,
@@ -54,7 +62,11 @@ const statuses: IssueStatus[] = [
   "done",
   "canceled",
 ];
-type Steering = { runId: string; canSteer: boolean | null };
+type Steering = {
+  runId: string;
+  canSteer: boolean | null;
+  approval: ReturnType<typeof approvalState>;
+};
 
 function Fresh({
   worker,
@@ -166,11 +178,13 @@ function Entry({
 
 function Attempt({
   run,
+  issueId,
   onSteering,
   result,
   department,
 }: {
   run: Run;
+  issueId: string;
   onSteering?: (state: Steering) => void;
   result?: Message;
   department: string;
@@ -180,9 +194,12 @@ function Attempt({
   const [loaded, setLoaded] = useState(!!onSteering);
   const progress = useRun(loaded ? run : null);
   const canSteer = progress.error ? null : progress.canSteer;
-  useLayoutEffect(() => {
-    onSteering?.({ runId: run.id, canSteer });
-  }, [onSteering, run.id, canSteer]);
+  const report = useCallback(
+    (approval: Steering["approval"]) => {
+      onSteering?.({ runId: run.id, canSteer, approval });
+    },
+    [onSteering, run.id, canSteer],
+  );
   return (
     <Entry
       actor={run.actor}
@@ -192,8 +209,10 @@ function Attempt({
     >
       <RunProgress
         run={run}
+        issueId={issueId}
         progress={progress}
         primary={!!onSteering}
+        onApprovalChange={report}
         onOpenChange={(open) => {
           if (open) {
             setLoaded(true);
@@ -436,6 +455,7 @@ function Timeline({
     return (
       <Attempt
         key={run.id}
+        issueId={issue.id}
         department={department_name}
         run={run}
         result={results.get(run.id)}
@@ -516,7 +536,8 @@ export function IssuePane({
   department,
   onMenu,
 }: Props) {
-  const { workspace, machines } = useWorkspace();
+  const index = useWorkspace();
+  const { workspace, machines } = index;
   const detail = useIssue(departmentId, issueId);
   const { data, error, loading, refresh, older, loadingOlder } = detail;
   const machine = machines.find(
@@ -539,9 +560,13 @@ export function IssuePane({
       ? { ...latest, status: "canceling" as const }
       : latest;
   const [steering, setSteering] = useState<Steering | null>(null);
-  const canSteer =
-    steering && steering.runId === run?.id ? steering.canSteer : null;
+  const current = steering?.runId === run?.id ? steering : null;
+  const canSteer = current?.canSteer ?? null;
   const issue = data && { ...data.issue, latest_run: run };
+  const workerState =
+    issue && run?.status === "waiting_approval"
+      ? (current?.approval ?? issueState(issue, index))
+      : run && runState(run.status);
   const locked = run && run.ended_at === null;
   const awaiting = starting === data?.issue;
   const disabled = action.busy || awaiting || revoked;
@@ -700,10 +725,10 @@ export function IssuePane({
                       <b>
                         <bdi>{issue.worker.name}</bdi>
                       </b>
-                      {run?.status === "running"
+                      {workerState === "running"
                         ? t("is working", "작업 중")
-                        : run
-                          ? statusLabel(runState(run.status))
+                        : workerState
+                          ? statusLabel(workerState)
                           : roleLabel("worker")}
                     </>
                   ) : (

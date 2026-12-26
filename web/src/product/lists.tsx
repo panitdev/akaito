@@ -18,8 +18,10 @@ import {
   useWorkspace,
 } from "./data";
 import {
+  issueCardState,
   issueNumber,
   issueState,
+  matchesRequest,
   relativeTime,
   roleLabel,
   statusLabel,
@@ -82,19 +84,6 @@ function issueLink(workspaceId: string, issue: Issue) {
   });
 }
 
-function matchesRequest(issue: Issue, approval: Approval) {
-  const run = issue.latest_run;
-  return (
-    issue.id === approval.issue_id &&
-    issue.department_id === approval.department_id &&
-    issue.worker?.id === approval.actor_id &&
-    run?.actor.id === approval.actor_id &&
-    run.id === approval.run_id &&
-    run.status === "waiting_approval" &&
-    run.ended_at === null
-  );
-}
-
 function RunningCard({ issue, run }: { issue: Issue; run: Run }) {
   const { workspace } = useWorkspace();
   const { events, error } = useRun(run);
@@ -140,7 +129,7 @@ export function Board({
   department: Department | undefined;
 }) {
   const index = useWorkspace();
-  const { workspace, approvals, loading, departments } = index;
+  const { workspace, loading, departments } = index;
   const current =
     department?.id === departmentId
       ? department
@@ -154,34 +143,12 @@ export function Board({
     const run = issue.latest_run;
     if (run && live?.includes(issue) && run.actor.id === issue.worker?.id)
       return <RunningCard key={issue.id} issue={issue} run={run} />;
-    let hint: string | undefined;
-    const status = issueState(issue, index);
-    switch (status) {
-      case "waiting_approval":
-        if (
-          approvals.some(
-            (a) => matchesRequest(issue, a) && a.kind === "command",
-          )
-        )
-          hint = ko ? "명령 실행 요청" : "Wants to run a command";
-        break;
-      case "in_review":
-        hint = ko ? "검토 준비 완료" : "Ready to review";
-        break;
-      case "queued":
-        if (current && current.active_runs >= current.run_limit)
-          hint = ko ? "실행 자리가 나면 시작" : "Starts when a slot is free";
-        break;
-      case "open":
-        if (!run) hint = ko ? "시작 전" : "Not started";
-    }
     return (
       <IssueCard
         key={issue.id}
         workspaceId={workspace.id}
         issue={issue}
-        status={status}
-        hint={hint}
+        {...issueCardState(issue, index, current)}
       />
     );
   }

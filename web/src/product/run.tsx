@@ -5,10 +5,16 @@ import {
   AgentStep,
 } from "@charlotte-ui/labs/agent-run";
 import { ChevronRight, CircleAlert, Info } from "lucide-react";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useState,
+  type ReactNode,
+} from "react";
 import { language, text } from "../text";
 import { useAction, useWorkspace, type useRun } from "./data";
-import { runState, statusLabel } from "./labels";
+import { approvalState, matchesRun, runState, statusLabel } from "./labels";
 import type { Actor, Approval, Decision, Run, RunEvent } from "./model";
 import { StatusGlyph } from "./shared";
 import "./run.css";
@@ -97,7 +103,14 @@ export function ApprovalCard(props: ApprovalProps) {
   return <Request key={props.approval.id} {...props} />;
 }
 
-function Request({ approval, actor, primary, run, disabled }: ApprovalProps) {
+function Request({
+  approval,
+  actor,
+  primary,
+  run,
+  disabled,
+  onReceipt,
+}: ApprovalProps & { onReceipt?: (receipt: Approval) => void }) {
   const index = useWorkspace();
   const action = useAction();
   const heading = useId();
@@ -149,7 +162,7 @@ function Request({ approval, actor, primary, run, disabled }: ApprovalProps) {
     // Only the workspace client knows which choice can be retried after
     // an uncertain response, including across inbox and run views.
     const saved = await action.decide(request, next);
-    if (saved) setReceipt(saved);
+    if (saved) (onReceipt ?? setReceipt)(saved);
   }
 
   return (
@@ -339,16 +352,26 @@ function useTimeline(events: RunEvent[], running: boolean) {
 
 type RunProps = {
   run: Run;
+  issueId?: string | null;
   progress: ReturnType<typeof useRun>;
   primary?: boolean;
   onOpenChange?: (open: boolean) => void;
+  onApprovalChange?: (state: ReturnType<typeof approvalState>) => void;
 };
 
 export function RunProgress(props: RunProps) {
   return <Attempt key={props.run.id} {...props} />;
 }
 
-function Attempt({ run, progress, primary, onOpenChange }: RunProps) {
+function Attempt({
+  run,
+  issueId = null,
+  progress,
+  primary,
+  onOpenChange,
+  onApprovalChange,
+}: RunProps) {
+  const index = useWorkspace();
   const status = runState(run.status);
   const running = status === "running";
   const live = [
@@ -368,17 +391,35 @@ function Attempt({ run, progress, primary, onOpenChange }: RunProps) {
     run.started_at === null ? 0 : Math.floor((now - run.started_at) / 60_000);
 
   const rows = useTimeline(expanded ? progress.events : [], running);
+  // Retain a POST receipt only while this attempt's bounded history
+  // still has an undecided copy. A refresh supplies the machine response.
+  const [receipts, setReceipts] = useState(() => new Map<string, Approval>());
+  const retained = new Map<string, Approval>();
+  const approvals: Approval[] = [];
+  for (const request of progress.approvals) {
+    if (!matchesRun(run, issueId, request)) continue;
+    const receipt = request.decision === null && receipts.get(request.id);
+    if (receipt) retained.set(request.id, receipt);
+    approvals.push(receipt || request);
+  }
+  if (retained.size !== receipts.size) setReceipts(retained);
   const outstanding = (a: Approval) => live && a.responded_at === null;
-  const pending = progress.approvals.filter(outstanding);
+  const pending = approvals.filter(outstanding);
   const first = pending.find((a) => a.decision === null && a.expires_at > now);
-  const waiting =
-    status === "waiting_approval" &&
-    pending.length > 0 &&
-    pending.every((a) => a.decision !== null);
-  let label = statusLabel(status);
+  const approval = approvalState(
+    run,
+    issueId,
+    { approvals, error: progress.error },
+    index,
+    now,
+  );
+  useLayoutEffect(() => {
+    onApprovalChange?.(approval);
+  }, [onApprovalChange, approval]);
+  const display = approval ?? status;
+  let label = statusLabel(display);
   if (running && minutes > 0)
     label = ko ? `${minutes}분째 작업 중` : `Working for ${minutes} min`;
-  if (waiting) label = ko ? "머신 응답 대기 중" : "Waiting for the machine";
   return (
     <div className="run-progress" data-live={running || undefined}>
       <details open={expanded}>
@@ -389,7 +430,7 @@ function Attempt({ run, progress, primary, onOpenChange }: RunProps) {
             onOpenChange?.(!expanded);
           }}
         >
-          <StatusGlyph status={waiting ? "queued" : status} decorative />
+          <StatusGlyph status={display} decorative />
           {label}
           {count !== undefined && (
             <span className="mut sm">
@@ -419,7 +460,7 @@ function Attempt({ run, progress, primary, onOpenChange }: RunProps) {
             </p>
           )}
         {expanded &&
-          progress.approvals
+          approvals
             .filter((a) => !outstanding(a))
             .map((approval) => (
               <ApprovalCard
@@ -431,7 +472,7 @@ function Attempt({ run, progress, primary, onOpenChange }: RunProps) {
             ))}
         {expanded &&
           !live &&
-          progress.approvals.some((a) => a.responded_at === null) && (
+          approvals.some((a) => a.responded_at === null) && (
             <Button
               type="button"
               variant="outline"
@@ -460,6 +501,13 @@ function Attempt({ run, progress, primary, onOpenChange }: RunProps) {
         <p role="status" className="mut sm">
           {ko ? "진행 상황 불러오는 중…" : "Loading progress…"}
         </p>
+      )}
+      {approvals.length !== progress.approvals.length && (
+        <Problem>
+          {ko
+            ? "이 실행의 승인 요청을 확인할 수 없습니다."
+            : "Couldn’t verify an approval request for this run."}
+        </Problem>
       )}
       {progress.error && (
         <div className="row">
@@ -491,13 +539,16 @@ function Attempt({ run, progress, primary, onOpenChange }: RunProps) {
         </p>
       )}
       {pending.map((approval) => (
-        <ApprovalCard
+        <Request
           key={approval.id}
           approval={approval}
           actor={run.actor}
           run={run}
           primary={primary && approval === first}
           disabled={!!progress.error}
+          onReceipt={(saved) =>
+            setReceipts((previous) => new Map(previous).set(saved.id, saved))
+          }
         />
       ))}
     </div>
