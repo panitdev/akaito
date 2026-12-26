@@ -1,15 +1,22 @@
 # Akaito progress
 
-## Current milestone · M7 handoff
+## Current milestone · Claude Code prerequisite
 
-**Started 2026-12-26 at 13:41 UTC.** M0–M5 passed. M6 was removed.
-No open questions. Keep the existing CLI, API and v1 wire contracts.
+M0–M5 and M7 passed. The owner removed M6. Check whether the installed
+Claude Code interface clearly permits Akaito to use the existing login
+before changing any contracts or starting the desktop and mobile apps.
 
-1. `m7-handoff` writes the bilingual README with setup, verification
-   and limitations. Distinguish reserved wire IDs from runnable adapters.
-2. Make a clean local Git clone from the merged commit with no remotes.
-   Follow the README, check startup and run `./scripts/check` there.
-3. After M7, check the first stretch goal's login permission.
+## M7 handoff · passed
+
+- Built `c70cc20` in a clean local clone with empty dependency caches via
+  `(cd web && bun install --frozen-lockfile && bun run build) && cargo build --workspace --locked`.
+  The [README](README.md) setup worked through registration, pairing,
+  simulated chat and issue runs, Continue, Stop, revocation and restart.
+  Both [English](README.md) and [Korean](README.ko.md) cover limitations.
+- The first gate caught a test pressing Enter before the picker restored
+  focus. `afb7318` checks keyboard focus before opening the workspace.
+  In that clone, `./scripts/check` passed 385 Rust, 140 browser and six
+  live integration tests with no skips. The real Codex proof is in M5.
 
 ## M5 real Codex · passed
 
