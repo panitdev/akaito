@@ -9,7 +9,7 @@ owner questions. M5 and M6 still need the real checks under Q2.
 
 1. Review the published Charlotte components, authenticated API and
    screenshot strategy independently. `m3_labs_plan`, `m3_data_plan`
-   and `m3_test_plan` are read-only investigations.
+   and `m3_test_plan` completed the read-only investigations.
 2. Settle and commit the web API types, navigation, shared UI contracts,
    Charlotte dependencies and test fixtures before building on them.
    Keep workspace and identity checks at every boundary. Preserve
@@ -24,6 +24,57 @@ owner questions. M5 and M6 still need the real checks under Q2.
 5. Compare all seven screens at 1440, 1000 and 390 px in English and
    Korean, light and dark. Correct discrepancies, rerun the live slice
    and run the full gate on main before starting M4.
+
+### Browser decisions
+
+- Keep the account and workspace chooser at the root. Add an explicit
+  Open workspace action. A deep link carries the workspace ID and, on
+  issue pages, both department and issue IDs. Recheck membership on
+  focus, keeping same-owner drafts and scroll. Clear the workspace on
+  sign-out or a different account.
+- Show a pairing code only following an explicit request. Creating one
+  invalidates earlier codes. Keep it in memory. Add the server origin if
+  it differs from the CLI default and show `akaito run` after registration.
+  The static layout omits the foreground command, which is needed for
+  the connection and repository advertisement.
+- The sample labels, agents and commands in the layout are examples.
+  Use actual department names and issue numbers, advertised runtimes,
+  recorded actor IDs and approval summaries as plain text. Role and
+  opener labels take precedence over shorter examples in the layout.
+  Human decisions always require explicit action.
+- `m3_web_deps` delivered the published dependencies and independent
+  test ports in `acc5589`. `review_m3_deps` cleared the diff. I checked 13
+  required component and hook exports with Vite, including all three
+  published Labs subpaths. I verified default, boundary and invalid
+  ports, rejection of an occupied port and loopback-only sandboxed
+  browser configuration. I ran the web checks with
+  `AKAITO_TEST_PORT=4182 bun run test`. All 32 browser tests passed.
+- `m3_contract` supplied browser types and hash navigation.
+  `review_m3_contract` cleared the diff. We always submit all five
+  settings, even on creation where two are optional. My first browser
+  check overlapped another Vite build in the same worktree. It passed
+  34 tests and failed one at navigation to the local preview. Keep
+  each worktree's build and preview runs sequential. On the final
+  revision `9fdf57a` I ran `cd web && bun install --frozen-lockfile && bun run format:check && bun run lint && bun run build && bun run test`
+  and `bun run test --repeat-each=10 --workers=2 -g 'hides both identities'`.
+  All 35 tests and all 30 repeated identity cases passed.
+- I examined the server's live thread and event responses during a
+  two-turn scripted attempt. System notices have an empty body. Use
+  the linked issue and original run for historical names and outcomes.
+  Use only confirmed delivery as evidence that a worker received text.
+
+### Independent work after the contract
+
+- `m3_client` owns the workspace-scoped API, data loading and mutation
+  hooks. Bound reads and event retention. Key actions by intent, check
+  identity on response and clear old state on changes of ownership.
+- `m3_marks` owns the actor and status marks, issue card, common
+  typography, time and role labels, and the shared page controls.
+- `m3_scene` owns the deterministic authenticated layout fixture and
+  Playwright comparison helpers. The reference has English samples only.
+  Keep that reference unchanged when checking Korean.
+- Commit and review these interfaces before authors use them in
+  parallel screens. No two writers share files.
 
 ## M2 daemon
 
