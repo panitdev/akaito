@@ -1,35 +1,35 @@
 # Akaito progress
 
-## Current milestone · M5 real Codex
+## Current milestone · M7 handoff
 
-**Started 2026-12-26 at 07:06 UTC.** M0–M4 passed. The owner removed M6.
-Q2 and Q4 authorize the live check. The owner approved one issue
-creation and one Start in [Q5](QUESTIONS.md). No open questions.
+**Started 2026-12-26 at 13:41 UTC.** M0–M5 passed. M6 was removed.
+No open questions. Keep the existing CLI, API and v1 wire contracts.
 
-- Codex 0.180.0 generated the schema with
-  `codex app-server generate-json-schema --out schema`. An isolated
-  thread accepted manual review, scoped writes and a local stdio MCP.
-- Installed settings contributed five unrelated MCP servers. A disposable
-  test proved that per-thread overrides disable inherited servers. Check
-  the resulting inventory before sending any prompt.
-- The opt-in test (`5becd78`) rejected a fake-only machine before chat.
-  The [adapter](docs/codex.md) (`4ee668f`) passed 173 daemon tests with
-  scripted peers. `904f57d` connected it to `akaito run` and passed 59
-  focused tests. External loss without terminal evidence stays unknown.
-- `./scripts/check` on `904f57d` passed 375 Rust tests, 140 browser
-  tests and six live integrations with no skips. The separate M5 check
-  `bun run playwright test --config playwright.codex.config.ts` paired
-  and registered, but the host daemon rejected the writable `/tmp/.git`
-  ancestor. Q4 resolved this by allowing a private `/var/tmp` fixture.
-- The real coordinator streamed and attempted `create_issue`. Codex
-  requested MCP confirmation and the adapter declined the unrecognized
-  form. No issue was created. `7adb59f` added one-time confirmations.
-  `./scripts/check` on `7adb59f` passed all 530 tests. Both coordinator
-  calls succeeded. The first worker disconnected before turn start and
-  stayed reserved. A new fixture got the first edit, then disconnected
-  on a usage notification from the saved thread before Continue.
-- Ignore prior usage only during initial resume. Two focused `resumed`
-  tests passed. Rerun the [real check](docs/codex.md#m5-proof) and gate.
+1. `m7-handoff` writes the bilingual README with setup, verification
+   and limitations. Distinguish reserved wire IDs from runnable adapters.
+2. Make a clean local Git clone from the merged commit with no remotes.
+   Follow the README, check startup and run `./scripts/check` there.
+3. After M7, check the first stretch goal's login permission.
+
+## M5 real Codex · passed
+
+[Q2, Q4 and Q5](QUESTIONS.md) cover the real check.
+
+- Generated the 0.180.0 reference with
+  `codex app-server generate-json-schema --out schema`. Require scoped
+  writes, manual review and only the role's Akaito tools. The adapter
+  disables inherited MCP servers per thread and checks the inventory.
+- Codex requested individual MCP confirmations. Route them to the owner.
+  A worker disconnect before turn start kept its reservation. Continue
+  exposed a saved usage snapshot before the next turn. Ignore it only
+  during initial resume and keep active turn checks strict.
+- On `4a48989`, the [real M5 check](docs/codex.md#m5-proof) passed with
+  `AKAITO_LIVE_CODEX=1 bun run playwright test --config playwright.codex.config.ts`.
+  Verified coordinator creation and Start, streaming, both edits on the
+  same worker and branch, native resume, command denial, confirmed
+  cancellation, linked notices, retained owner edits and revocation.
+  All disposable fixtures were cleaned. `./scripts/check` passed
+  385 Rust, 140 browser and six live integration tests with no skips.
 
 ## M4 failure matrix · passed
 
