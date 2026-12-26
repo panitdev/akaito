@@ -1,0 +1,160 @@
+.product .run-progress,
+.product .run-approval {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.product .run-progress summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 4px;
+  cursor: pointer;
+  list-style: none;
+  font-weight: 500;
+}
+
+.product .run-progress summary::-webkit-details-marker {
+  display: none;
+}
+
+.product .run-progress summary .sm {
+  font-weight: 400;
+}
+
+.product .run-progress summary svg:last-child {
+  flex: none;
+  transition: rotate 0.15s;
+}
+
+.product .run-progress details[open] > summary svg:last-child {
+  rotate: 90deg;
+}
+
+.product .run-steps {
+  margin: 6px 0 0 -5px;
+}
+
+.product .run-steps > div {
+  gap: 6px;
+}
+
+.product .run-steps > div > div:last-child {
+  font: inherit;
+  white-space: pre-wrap;
+}
+
+.product .run-steps > div:not(:last-child) > div:last-child {
+  padding-bottom: 10px;
+}
+
+.product .run-steps .run-note > div:last-child {
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+
+.product .run-tool .truncate {
+  overflow: visible;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+
+.product .run-tool [aria-expanded] {
+  cursor: pointer;
+}
+
+.product
+  .run-progress[data-live]
+  .run-steps
+  > div:last-child
+  > div:first-child {
+  --primary: var(--thread);
+  --agent-line: var(--thread);
+}
+
+.product .run-progress > .row,
+.product .run-approval .row {
+  flex-wrap: wrap;
+}
+
+.product .run-info,
+.product .run-problem {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-block: 6px;
+  color: var(--muted-foreground);
+}
+
+.product .run-problem {
+  color: var(--destructive);
+}
+
+.product :is(.run-info, .run-problem) > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.product .run-approval {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--muted);
+}
+
+.product .run-approval[data-pending] {
+  background: var(--attention-bg);
+}
+
+.product .run-approval .row > .mut {
+  flex: 1 1 10ch;
+}
+
+.product .run-approval pre {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--card);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Keep the Labs rail at 26px, with the layout's smaller, neutral markers.
+   A tool finishing does not tell us if it succeeded. */
+.product .run-tool > div:first-child > svg path:first-child {
+  transform: scaleY(13);
+}
+
+.product .run-tool > div:first-child > svg path:last-child {
+  transform-origin: center;
+  transform: scale(0.46);
+  stroke-width: 4;
+  stroke-dasharray: none;
+  fill: var(--background);
+}
+
+.product
+  .run-progress[data-live]
+  .run-tool:last-child
+  > div:first-child
+  > svg
+  path:last-child {
+  fill: var(--thread);
+}
+
+@media (max-width: 820px) {
+  .product .run-progress summary,
+  .product .run-tool button[aria-expanded] {
+    min-height: 44px !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .product .run-steps > div > div:first-child > div[aria-hidden] {
+    height: auto !important;
+    bottom: 0;
+  }
+}

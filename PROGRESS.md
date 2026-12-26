@@ -261,6 +261,51 @@ the isolated setup page in place of the final navigation.
   fixing both. Preserve focus only for the same visible target and owner.
 - `m3_textarea` is verifying the published Charlotte multiline control
   needed for new issue bodies. It owns only the web dependency manifests.
+- The merged setup and textarea changes passed all 69 web checks.
+  `review_m3_textarea` cleared `f47bac0`. I ran the frozen install,
+  format check, lint, build and `AKAITO_TEST_PORT=4184 bun run test`,
+  then checked the controlled Charlotte textarea in Chromium with
+  Korean, English, newlines and literal untrusted markup.
+- `review_m3_run` cleared `7b061a5` after the streaming and focus fixes.
+  I repeated the rolling-window check in normal motion. The same row
+  stayed visible at full opacity through all four updates. A focused
+  tool stayed open on completion. An older run started collapsed. The
+  live decision, stop and continuation proof passed again. I ran
+  `cd web && bun install --frozen-lockfile && bun run format:check && bun run lint && bun run build && AKAITO_TEST_PORT=4183 bun run test && AKAITO_TEST_PORT=4183 bun run playwright test --config test-results/proof.config.ts`.
+  All 69 regular and 25 isolated tests passed, including 24 comparisons.
+  I reran the merged web checks on port 4187. All 69 passed.
+- The revised shell passed my direct link and three focus checks,
+  including a portaled input. I then reproduced a separate draft loss
+  when visiting the mobile board during a machine lookup failure.
+  `m3_shell` now keeps all three department routes mounted independently
+  of the index. The board must handle an unavailable index explicitly.
+  Review and retest of this last change are in progress.
+
+### Department and list screens
+
+Use [run progress](docs/browser-run.md) and the same verified workspace
+provider in all three worktrees. Resolve a department from its own
+detail even when the index is unavailable. Keep the following interfaces
+stable until the screens and the entry point have been verified together.
+
+- `m3_home` owns `product/home.tsx` and its styles. `DepartmentView`
+  takes a home, board or issue `route`, `ownerName`, `onMenu` and
+  `children(department)`. The argument can be undefined during loading.
+  Key this parent by department. It renders the main grid, persistent
+  chat pane and its sibling. Visible coordinator approvals can be
+  primary on home. Defer to the issue pane when an issue is open.
+- `m3_issue` owns `product/issue.tsx`, its styles and comment controls.
+  `IssuePane` takes `departmentId`, `issueId`, the optional department
+  value and `onMenu`. Key it by issue. Load the detail independently.
+  Verify real activity, historical workers and initiating humans. Distinguish
+  stopping, confirmed delivery and an attempt with uncertain ownership.
+- `m3_lists` owns `product/lists.tsx`, its styles and new issue controls.
+  `Board` takes `departmentId` and the same optional department value.
+  `Lists` takes an issues or inbox `route` and `onMenu`. Resolve requests
+  against the matching actor and run before showing the decision.
+- Connect the reviewed screens to the existing account flow in a
+  separate change. Then commit integrated browser tests, compare all
+  84 screen combinations and run the full gate including the live slice.
 
 ## M2 daemon
 
