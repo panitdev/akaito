@@ -3,7 +3,8 @@
 ## Current milestone · M5 real Codex
 
 **Started 2026-12-26 at 07:06 UTC.** M0–M4 passed. The owner removed M6.
-Q2 and [Q4](QUESTIONS.md) authorize the live check. No open questions.
+Q2 and Q4 authorize the live check. The owner approved one issue
+creation and one Start in [Q5](QUESTIONS.md). No open questions.
 
 - Codex 0.180.0 generated the schema with
   `codex app-server generate-json-schema --out schema`. An isolated
@@ -22,8 +23,13 @@ Q2 and [Q4](QUESTIONS.md) authorize the live check. No open questions.
   ancestor. Q4 resolved this by allowing a private `/var/tmp` fixture.
 - The real coordinator streamed and attempted `create_issue`. Codex
   requested MCP confirmation and the adapter declined the unrecognized
-  form. No issue was created. Route the native request to the owner,
-  collect one manual decision per call, then rerun the failed gate.
+  form. No issue was created. `7adb59f` added one-time confirmations.
+  `./scripts/check` on `7adb59f` passed all 530 tests. Both coordinator
+  calls succeeded. The first worker disconnected before turn start and
+  stayed reserved. A new fixture got the first edit, then disconnected
+  on a usage notification from the saved thread before Continue.
+- Ignore prior usage only during initial resume. Two focused `resumed`
+  tests passed. Rerun the [real check](docs/codex.md#m5-proof) and gate.
 
 ## M4 failure matrix · passed
 

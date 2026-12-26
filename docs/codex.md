@@ -74,3 +74,36 @@ Keep the original checkout unchanged. If Codex requests confirmation
 for `create_issue` or `start_issue`, wait for a separate manual decision
 on each specific action. No automatic grants. The normal
 offline gate uses scripted peers and must never launch a signed-in agent.
+
+Use two terminals at the repository root after building the debug
+binaries and web app. The real check uses the installed login and may
+consume model usage. In the first terminal, choose a short temporary
+path with no Git ancestor and start the harness.
+
+```sh
+export TMPDIR="$(mktemp -d /var/tmp/ak.XXXXXXXX)"
+export AKAITO_TEST_SERVER="$PWD/target/debug/akaito-server"
+export AKAITO_TEST_DAEMON="$PWD/target/debug/akaito"
+cd web
+AKAITO_LIVE_CODEX=1 bun run playwright test --config playwright.codex.config.ts
+```
+
+Within two minutes, set `fixture` in the other terminal to the printed
+absolute path ending in `m5-…`. Start the daemon in its new repository.
+
+```sh
+daemon="$PWD/target/debug/akaito"
+codex_bin="$(command -v codex)"
+(cd "$fixture/repo" && AKAITO_DAEMON_DIR="$fixture/d" AKAITO_CODEX_BIN="$codex_bin" "$daemon" run)
+```
+
+In the first terminal, check each requested operation on the disposable
+issue. Enter its displayed code only to allow that one request. Any other
+answer denies it. The worker's separate command test requires a denial
+and the harness sends it. The final attempt must confirm cancellation.
+
+After the daemon reports revocation and exits, confirm its exit from
+the second terminal with `touch "$fixture/exited"` within two minutes.
+The harness removes a successful fixture. On failure, keep the fixture
+private until any remaining processes have stopped and it is safe to
+remove. Never use an existing checkout or a live workspace for this test.

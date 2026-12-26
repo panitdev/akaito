@@ -321,6 +321,14 @@ impl Peer {
             status
                 == json!({"id":4,"method":"mcpServerStatus/list","params":{"threadId":THREAD,"limit":66}})
         );
+        if resume.is_some() {
+            self.send(json!({"method":"thread/tokenUsage/updated","params":{
+                "threadId":THREAD,"turnId":"previous","tokenUsage":{
+                    "total":{"inputTokens":301,"outputTokens":51}
+                }
+            }}))
+            .await;
+        }
         self.send(setup.inventory).await;
     }
 

@@ -218,6 +218,37 @@ async fn only_definite_missing_resume_can_start_fresh_and_reports_lost_history()
 }
 
 #[tokio::test]
+async fn resumed_usage_snapshot_is_not_charged_to_the_new_turn() {
+    let mut run = Fixture::new(Role::Worker, true);
+    let mut peer = run.open(Some(THREAD)).await;
+    assert!(run.events.is_empty());
+    run.start(&mut peer, true).await;
+    let mut usage = scoped(
+        "thread/tokenUsage/updated",
+        json!({"tokenUsage":{"total":{"inputTokens":20,"outputTokens":3}}}),
+    );
+    peer.send(usage.clone()).await;
+    assert!(matches!(
+        run.event().await,
+        RuntimeEvent::Usage {
+            input_tokens: 20,
+            output_tokens: 3
+        }
+    ));
+    usage["params"]["turnId"] = "previous".into();
+    peer.send(usage).await;
+    assert!(matches!(
+        run.event().await,
+        RuntimeEvent::RuntimeDisconnected {
+            proven_stopped: false,
+            ..
+        }
+    ));
+    run.adapter.close().await.unwrap();
+    peer.eof().await;
+}
+
+#[tokio::test]
 async fn resumed_coordinator_supports_confirmed_steer_then_one_frozen_continuation() {
     let mut run = Fixture::new(Role::Coordinator, true);
     let mut peer = run.open(Some(THREAD)).await;

@@ -118,6 +118,13 @@ impl Session {
                     self.context.emit(event).await?;
                 }
             }
+            // A resume can replay the previous turn's totals while we
+            // verify MCP. They are not usage from the new attempt.
+            "thread/tokenUsage/updated"
+                if self.ready == Some(true)
+                    && self.turns.is_empty()
+                    && self.thread.is_some()
+                    && params["threadId"].as_str() == self.thread.as_deref() => {}
             "thread/tokenUsage/updated"
             | "item/started"
             | "item/completed"

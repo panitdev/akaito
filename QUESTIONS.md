@@ -101,3 +101,23 @@ root without a Git marker in any ancestor.
 disposable directory under `/var/tmp` and run the Playwright harness,
 sandboxed Chromium, server, daemon and Codex outside the outer sandbox.
 Keep workspace-write and manual approvals. Clean up only our fixtures.
+
+## Q5 · Confirm the live coordinator's tool requests (answered)
+
+This Codex installation asks a human to confirm each Akaito MCP call.
+The live test waits for a separate one-time decision for `create_issue`
+and `start_issue` in its disposable workspace. The issue asks a worker
+to write `FIRST` to `proof.txt`. Grant or decline each specific request
+while it is pending. No blanket grants or automatic approvals.
+
+**Owner decision, 2026-12-26 13:27 UTC.** Allow this one `create_issue`
+call for “Edit proof 9dd39d6e-d95a-4158-96e8-1c7304d1f416”. Native
+resolution was confirmed. The `start_issue` request is separate.
+
+**Owner decision, 2026-12-26 13:31 UTC.** Allow this one `start_issue`
+call for the same disposable issue. Both decisions were entered by hand.
+
+**Owner clarification, 2026-12-26 13:31 UTC.** Handle the same low-risk
+fixture actions on subsequent checks without asking again. Keep each
+decision manual, limited to the verified disposable issue. The owner
+requests confirmation only for very high risks.
