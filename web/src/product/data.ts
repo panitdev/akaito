@@ -1,0 +1,481 @@
+import {
+  createContext,
+  createElement,
+  useCallback,
+  useContext,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { language } from "../text";
+import { createClient, RequestError, type Client, type Scope } from "./client";
+import type {
+  Approval,
+  Decision,
+  Department,
+  DepartmentDetail,
+  HumanAction,
+  Issue,
+  IssueDetail,
+  Machine,
+  Run,
+  Thread,
+  Workspace,
+} from "./model";
+import { readIndex, readProgress, readThread, type Progress } from "./queries";
+
+const errors = {
+  forbidden: ["This action isn’t available.", "이 작업을 할 수 없습니다."],
+  not_found: [
+    "This item is no longer available.",
+    "이 항목을 더 이상 사용할 수 없습니다.",
+  ],
+  department_name_taken: [
+    "A department already uses that name.",
+    "이미 사용 중인 부서 이름입니다.",
+  ],
+  actor_name_taken: [
+    "An agent in this department already uses that name.",
+    "이 부서에서 이미 사용 중인 에이전트 이름입니다.",
+  ],
+  idempotency_conflict: [
+    "This request has changed. Check its current status.",
+    "요청이 변경되었습니다. 현재 상태를 확인해 주세요.",
+  ],
+  invalid_input: [
+    "Check the details and try again.",
+    "입력 내용을 확인한 후 다시 시도해 주세요.",
+  ],
+  run_active: [
+    "Stop the current run first.",
+    "먼저 현재 실행을 중지해 주세요.",
+  ],
+  run_unknown: [
+    "The previous run may still be active. Check the machine.",
+    "이전 실행이 진행 중일 수 있습니다. 머신을 확인해 주세요.",
+  ],
+  issue_limit_reached: [
+    "This run can’t open more issues.",
+    "이 실행에서는 이슈를 더 만들 수 없습니다.",
+  ],
+  internal: [
+    "Couldn’t load the latest data. Try again.",
+    "최신 데이터를 불러올 수 없습니다. 다시 시도해 주세요.",
+  ],
+  unconfirmed: [
+    "Couldn’t confirm the change. Check the current status before retrying.",
+    "변경 결과를 확인할 수 없습니다. 현재 상태를 확인한 후 다시 시도해 주세요.",
+  ],
+  choice: [
+    "Check the earlier decision before choosing again.",
+    "다시 선택하기 전에 이전 결정을 확인해 주세요.",
+  ],
+  limit: [
+    "Too many items to load at once.",
+    "한 번에 불러올 수 있는 항목 수를 초과했습니다.",
+  ],
+};
+
+function errorText(reason: unknown, writing = false) {
+  const code =
+    reason instanceof RequestError && reason.code !== "unauthorized"
+      ? reason.code
+      : writing
+        ? "unconfirmed"
+        : "internal";
+  return errors[code][language === "ko" ? 1 : 0];
+}
+
+type Source = { client: Client; changes: EventTarget };
+type Stream = keyof Thread;
+type QueryState<T> = {
+  key: string | null;
+  data: T | null;
+  error: string | null;
+  loadingOlder: Stream | null;
+};
+
+// One in-flight read per mounted query. Fold repeated refreshes into one
+// follow-up and never run a timer while that read or its page chain is busy.
+function useQuery<T>(
+  source: Source,
+  paused: boolean,
+  key: string | null,
+  mode: "index" | "live" | "once",
+  read: (previous: T | null, signal: AbortSignal, older?: Stream) => Promise<T>,
+  delay: (data: T) => number | null,
+) {
+  const initial: QueryState<T> = {
+    key,
+    data: null,
+    error: null,
+    loadingOlder: null,
+  };
+  const [state, setState] = useState(initial);
+  const current = state.key === key ? state : initial;
+  if (state.key !== key || (paused && state.loadingOlder))
+    setState({ ...current, loadingOlder: null });
+  const request = useRef<((stream?: Stream) => void) | null>(null);
+  const snapshot = useEffectEvent(() => current);
+  const load = useEffectEvent(read);
+  const interval = useEffectEvent(delay);
+
+  useLayoutEffect(() => {
+    let previous = snapshot().data;
+    if (!key || paused) return;
+    const live = mode !== "once";
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer: number | undefined;
+    let busy = false;
+    let refresh = false;
+    let scheduled = false;
+    let older: Stream | undefined;
+
+    function schedule(ms: number | null) {
+      window.clearTimeout(timer);
+      scheduled = ms !== null;
+      if (ms !== null && !document.hidden && !signal.aborted)
+        timer = window.setTimeout(() => void poll(), ms);
+    }
+
+    async function poll() {
+      if (document.hidden || signal.aborted) return;
+      if (busy) {
+        refresh = true;
+        return;
+      }
+      scheduled = false;
+      busy = true;
+      const stream = older;
+      if (!stream) refresh = false;
+      older = undefined;
+      let next: number | null = null;
+      try {
+        const data = await load(previous, signal, stream);
+        // A write may have invalidated this snapshot while it was loading.
+        if (signal.aborted || (refresh && !stream)) return;
+        previous = data;
+        setState({ key, data, error: null, loadingOlder: older ?? null });
+        next = interval(data);
+      } catch (error) {
+        if (signal.aborted || (refresh && !stream)) return;
+        setState({
+          key,
+          data: previous,
+          error: errorText(error),
+          loadingOlder: older ?? null,
+        });
+        // A failed nested lookup must never stop the workspace ownership
+        // check at the start of the next index poll.
+        const missing =
+          error instanceof RequestError &&
+          ["not_found", "forbidden"].includes(error.code);
+        if (mode === "index" || (live && (stream || !missing))) next = 4000;
+      } finally {
+        busy = false;
+        schedule(refresh || older ? 0 : next);
+      }
+    }
+
+    function invalidate() {
+      if (busy) refresh = true;
+      else schedule(0);
+    }
+
+    function resume() {
+      if (!document.hidden && (live || scheduled)) invalidate();
+    }
+
+    request.current = (stream) => {
+      if (stream) {
+        if (older || !previous) return;
+        older = stream;
+        setState((state) => ({ ...state, loadingOlder: stream }));
+      }
+      invalidate();
+    };
+    schedule(0);
+    document.addEventListener("visibilitychange", resume);
+    if (live) {
+      source.changes.addEventListener("change", invalidate);
+      window.addEventListener("focus", invalidate);
+    }
+    return () => {
+      request.current = null;
+      controller.abort();
+      window.clearTimeout(timer);
+      source.changes.removeEventListener("change", invalidate);
+      window.removeEventListener("focus", invalidate);
+      document.removeEventListener("visibilitychange", resume);
+    };
+  }, [source, paused, key, mode]);
+
+  const refresh = useCallback(() => request.current?.(), []);
+  const older = useCallback((stream: Stream) => request.current?.(stream), []);
+  return {
+    data: current.data,
+    loading: key !== null && !current.data && !current.error,
+    error: current.error,
+    loadingOlder: current.loadingOlder,
+    refresh,
+    older,
+  };
+}
+
+type Index = Awaited<ReturnType<typeof readIndex>>;
+type WorkspaceIndex = {
+  partial: Index["partial"];
+  warning: string | null;
+  workspace: Workspace;
+  departments: Department[];
+  issues: Issue[];
+  machines: Machine[];
+  approvals: Approval[];
+  loading: boolean;
+  paused: boolean;
+  error: string | null;
+  refresh: () => void;
+};
+const Context = createContext<{ source: Source; index: WorkspaceIndex } | null>(
+  null,
+);
+type Props = Pick<Scope, "identityId" | "onSessionEnd"> & {
+  workspace: Workspace;
+  paused?: boolean;
+  children: ReactNode;
+};
+
+export function WorkspaceProvider(props: Props) {
+  const { identityId, workspace } = props;
+  return createElement(BoundWorkspace, {
+    ...props,
+    key: [identityId, workspace.id, workspace.actor_id].join("/"),
+  });
+}
+
+function BoundWorkspace({
+  identityId,
+  workspace,
+  onSessionEnd,
+  paused = false,
+  children,
+}: Props) {
+  const [source, setSource] = useState<Source | null>(null);
+  const end = useEffectEvent(onSessionEnd);
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    const client = createClient({
+      identityId,
+      workspaceId: workspace.id,
+      actorId: workspace.actor_id,
+      signal: controller.signal,
+      onSessionEnd(reason) {
+        setSource(null);
+        end(reason);
+      },
+    });
+    // Strict Mode may immediately dispose of this scope on mount.
+    queueMicrotask(() => {
+      if (!controller.signal.aborted)
+        setSource({ client, changes: new EventTarget() });
+    });
+    return () => controller.abort();
+  }, [identityId, workspace.id, workspace.actor_id]);
+  return (
+    source &&
+    createElement(WorkspaceData, { source, workspace, paused }, children)
+  );
+}
+
+function WorkspaceData({
+  source,
+  workspace,
+  paused,
+  children,
+}: {
+  source: Source;
+  workspace: Workspace;
+  paused: boolean;
+  children?: ReactNode;
+}) {
+  const { data, loading, error, refresh } = useQuery<Index>(
+    source,
+    paused,
+    workspace.id,
+    "index",
+    (_, signal) => readIndex(source.client, signal),
+    (data) => 1200 + (data.pages - 4) * 250,
+  );
+  const partial = data?.partial ?? {
+    departments: false,
+    issues: false,
+    machines: false,
+    approvals: false,
+    repositories: false,
+  };
+  const warning = Object.values(partial).some(Boolean)
+    ? language === "ko"
+      ? "일부 목록은 최신 항목만 표시합니다. 실제 항목 수는 더 많을 수 있습니다."
+      : "Some lists show only recent items. Their counts may be higher."
+    : null;
+  const index = {
+    workspace,
+    paused,
+    loading,
+    error,
+    refresh,
+    partial,
+    warning,
+    departments: data?.departments ?? [],
+    issues: data?.issues ?? [],
+    machines: data?.machines ?? [],
+    approvals: data?.approvals ?? [],
+  };
+  return createElement(Context, { value: { source, index } }, children);
+}
+
+function useScope() {
+  const context = useContext(Context);
+  if (!context) throw new Error("Missing WorkspaceProvider");
+  return context;
+}
+
+export function useWorkspace() {
+  return useScope().index;
+}
+
+export function useDepartment(departmentId: string | null) {
+  const { source, index } = useScope();
+  return useQuery<DepartmentDetail>(
+    source,
+    index.paused,
+    departmentId,
+    "live",
+    (previous, signal, older) =>
+      readThread(
+        (query) => source.client.department(departmentId!, query, signal),
+        previous,
+        older,
+      ),
+    () => 1200,
+  );
+}
+
+export function useIssue(
+  departmentId: string,
+  issueId: string | null,
+  poll = true,
+) {
+  const { source, index } = useScope();
+  return useQuery<IssueDetail>(
+    source,
+    index.paused,
+    issueId && departmentId + "/" + issueId,
+    poll ? "live" : "once",
+    (previous, signal, older) =>
+      readThread(
+        (query) => source.client.issue(departmentId, issueId!, query, signal),
+        previous,
+        older,
+      ),
+    () => (poll ? 1200 : null),
+  );
+}
+
+export function useRun(run: Run | null) {
+  const { source, index } = useScope();
+  const live =
+    !!run &&
+    ["queued", "starting", "running", "waiting_approval", "canceling"].includes(
+      run.status,
+    );
+  const { data, loading, error, refresh } = useQuery<Progress>(
+    source,
+    index.paused,
+    run?.id ?? null,
+    live ? "live" : "once",
+    (previous, signal) =>
+      readProgress(
+        source.client,
+        signal,
+        run!.id,
+        run!.actor.id,
+        run!.actor.department_id,
+        previous,
+      ),
+    (data) => (data.more ? 150 : live ? 450 : null),
+  );
+  return {
+    events: data?.events ?? [],
+    approvals: data?.approvals ?? [],
+    historyLost: data?.historyLost ?? false,
+    canSteer: live && !data?.more ? (data?.canSteer ?? null) : null,
+    truncated: data?.truncated ?? false,
+    loading,
+    error,
+    refresh,
+  };
+}
+
+// Call these functions only from an explicit owner action. An obsolete caller
+// gets null, never a receipt that could clear another draft or navigate away.
+export function useAction() {
+  const {
+    source,
+    index: { paused },
+  } = useScope();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const active = useRef<AbortController | null>(null);
+  const submitting = useRef(false);
+  if (paused && busy) {
+    setBusy(false);
+    setError(errorText(null, true));
+  }
+  useLayoutEffect(() => {
+    if (paused) return;
+    submitting.current = false;
+    const controller = new AbortController();
+    active.current = controller;
+    return () => {
+      controller.abort();
+      active.current = null;
+    };
+  }, [source, paused]);
+
+  async function write<T>(send: (signal: AbortSignal) => Promise<T>) {
+    if (!active.current || submitting.current || paused) return null;
+    const { signal } = active.current;
+    submitting.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await send(signal);
+      return signal.aborted ? null : result;
+    } catch (reason) {
+      if (!signal.aborted) setError(errorText(reason, true));
+      return null;
+    } finally {
+      if (!signal.aborted) {
+        submitting.current = false;
+        setBusy(false);
+        source.changes.dispatchEvent(new Event("change"));
+      }
+    }
+  }
+  return {
+    busy: busy || paused,
+    error,
+    clearError: useCallback(() => setError(null), []),
+    submit: (action: HumanAction) =>
+      write((signal) => source.client.submit(action, signal)),
+    decide: (approval: Approval, decision: Decision) =>
+      write((signal) => source.client.decide(approval, decision, signal)),
+    pair: () => write((signal) => source.client.pair(signal)),
+    revoke: (machineId: string) =>
+      write((signal) => source.client.revoke(machineId, signal)),
+  };
+}
