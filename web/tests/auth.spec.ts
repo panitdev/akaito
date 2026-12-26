@@ -1,8 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 
+const firstIdentity = "01943c4b-fdeb-74e6-b315-703e5601a857";
+const secondIdentity = "24d6fb76-349b-45eb-993c-6c413bb08c4f";
 const user = {
   username: "local-user",
-  identity: { id: "person-a", display_name: "민아" },
+  identity: { id: firstIdentity, display_name: "민아" },
 };
 const password = "test-only-phrase";
 const cookie = "pyratite_session=browser-fixture";
@@ -169,7 +171,7 @@ test("sign-out during creation clears the draft and list before another login", 
 
   const nextUser = {
     username: "daniel",
-    identity: { id: "person-b", display_name: "Daniel" },
+    identity: { id: secondIdentity, display_name: "Daniel" },
   };
   const nextCookie = "pyratite_session=second-fixture";
   await page.route("**/flow2/password", (route) =>
@@ -369,8 +371,11 @@ test("an account change during sign-out hides both names and allows recovery", a
   page,
 }) => {
   const sessions = [
-    { username: "alice", identity: { id: "person-a", display_name: "Alice" } },
-    { username: "bob", identity: { id: "person-b", display_name: "Bob" } },
+    {
+      username: "alice",
+      identity: { id: firstIdentity, display_name: "Alice" },
+    },
+    { username: "bob", identity: { id: secondIdentity, display_name: "Bob" } },
   ];
   await page.route(
     "**/whoami",
@@ -379,7 +384,7 @@ test("an account change during sign-out hides both names and allows recovery", a
   );
   await page.route("**/api/session", (route) =>
     route.fulfill({
-      json: { identity_id: "person-a", name: "Alice", workspaces: [] },
+      json: { identity_id: firstIdentity, name: "Alice", workspaces: [] },
     }),
   );
   await page.goto("/");
@@ -403,7 +408,7 @@ for (const lookup of ["first check", "retry"]) {
         route.fulfill({
           json: {
             username: "other",
-            identity: { id: "person-b", display_name: "Other person" },
+            identity: { id: secondIdentity, display_name: "Other person" },
           },
         }),
       { times: 1 },

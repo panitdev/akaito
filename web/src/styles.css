@@ -116,7 +116,7 @@ pre {
   flex-wrap: wrap;
 }
 
-.auth button {
+.auth :is(button, a) {
   cursor: pointer;
   height: 34px;
   padding: 0 14px;
@@ -135,7 +135,7 @@ pre {
   overflow-wrap: anywhere;
 }
 
-.auth button:focus-visible,
+.auth :is(button, a):focus-visible,
 .auth .group:focus-within {
   outline: 2px solid var(--foreground);
   outline-offset: 2px;
@@ -154,7 +154,7 @@ pre {
     height: 44px;
     font-size: 16px;
   }
-  .auth button {
+  .auth :is(button, a) {
     height: 44px;
     min-width: 44px;
   }
@@ -168,8 +168,8 @@ pre {
     transition: none !important;
   }
 
-  .auth button,
-  .auth button span {
+  .auth :is(button, a),
+  .auth :is(button, a) span {
     transform: none !important;
   }
 }

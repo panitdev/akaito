@@ -7,19 +7,36 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@charlotte-ui/select";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { flushSync } from "react-dom";
+import { unavailableScreen, validId } from "./auth";
 import { Loading, Problem } from "./feedback";
+import type { Account, Workspace } from "./product/model";
+import { href, parseHash } from "./product/routes";
 import { text } from "./text";
 
-type Workspace = { id: string; name: string; actor_id: string };
-type Account = { identity_id: string; name: string; workspaces: Workspace[] };
+const Product = lazy(() => import("./product/entry").catch(unavailableScreen));
+
+function subscribeHash(notify: () => void) {
+  window.addEventListener("hashchange", notify);
+  return () => window.removeEventListener("hashchange", notify);
+}
 
 function present(value: unknown) {
   return typeof value === "string" && /\P{White_Space}/u.test(value);
 }
 
 function validWorkspace(data: Workspace) {
-  return present(data?.id) && present(data.name) && present(data.actor_id);
+  return validId(data?.id) && present(data.name) && validId(data.actor_id);
 }
 
 type Props = {
@@ -28,10 +45,19 @@ type Props = {
   onSignOut: () => void;
 };
 
-export function WorkspaceEntry({ identityId, onSessionEnd, onSignOut }: Props) {
+export default function WorkspaceEntry({
+  identityId,
+  onSessionEnd,
+  onSignOut,
+}: Props) {
+  const hash = useSyncExternalStore(subscribeHash, () => location.hash);
+  const target = parseHash(hash);
+  const workspaceId = target?.workspaceId;
+  const [boundId, setBoundId] = useState(workspaceId);
   const [account, setAccount] = useState<
     Account | "loading" | "failed" | "unconfirmed"
   >("loading");
+  const [checking, setChecking] = useState(false);
   const [selected, setSelected] = useState("");
   const [draft, setDraft] = useState("");
   const [creating, setCreating] = useState(false);
@@ -93,12 +119,14 @@ export function WorkspaceEntry({ identityId, onSessionEnd, onSignOut }: Props) {
         if (response.status !== 200) throw new Error();
         const data: Account = await response.json();
         options.signal.throwIfAborted();
-        if (!present(data?.identity_id)) throw new Error();
+        if (!validId(data?.identity_id)) throw new Error();
         if (data.identity_id !== identityId) return onSessionEnd("changed");
         if (
           !present(data.name) ||
           !Array.isArray(data.workspaces) ||
-          !data.workspaces.every(validWorkspace)
+          !data.workspaces.every(validWorkspace) ||
+          new Set(data.workspaces.map(({ id }) => id)).size !==
+            data.workspaces.length
         )
           throw new Error();
         const created = creation.current;
@@ -122,6 +150,14 @@ export function WorkspaceEntry({ identityId, onSessionEnd, onSignOut }: Props) {
           setSelected(created.id);
           setDraft("");
         }
+        if (
+          workspaceId &&
+          data.workspaces.some(({ id }) => id === workspaceId)
+        ) {
+          setSelected(workspaceId);
+          setDraft("");
+          setInvalid(false);
+        }
         setAccount(data);
       }
       void fetchWorkspaces()
@@ -133,37 +169,55 @@ export function WorkspaceEntry({ identityId, onSessionEnd, onSignOut }: Props) {
           if (request.signal.aborted) return;
           pending.current = null;
           setCreating(false);
+          setChecking(false);
         });
     },
-    [identityId, onSessionEnd],
+    [identityId, onSessionEnd, workspaceId],
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     refresh();
     const check = () => {
-      setAccount("loading");
+      // Hide private portals and cancel active requests before polling resumes.
+      flushSync(() => setChecking(true));
       refresh();
     };
+    const visible = () => {
+      if (!document.hidden) check();
+    };
     window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", visible);
     return () => {
       window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", visible);
       pending.current?.abort();
     };
   }, [refresh]);
 
   useEffect(() => {
-    if (creating) return;
+    if (creating || checking || typeof account === "string") return;
     if (invalid) form.current?.querySelector("input")?.focus();
     if (focusCreated.current) {
       focusCreated.current = false;
       selector.current?.focus();
     }
-  }, [account, invalid, creating]);
+  }, [account, invalid, creating, checking]);
 
-  if (account === "loading") return <Loading>{text.loadingWorkspaces}</Loading>;
+  const loading = (
+    <main className="auth">
+      <Loading>{text.loadingWorkspaces}</Loading>
+    </main>
+  );
+  // A changed workspace must not use the previous selection's membership.
+  if (boundId !== workspaceId) {
+    setBoundId(workspaceId);
+    setAccount("loading");
+    return loading;
+  }
+  if (account === "loading") return loading;
   if (typeof account === "string") {
     return (
-      <>
+      <main className="auth">
         <Problem>
           {account === "unconfirmed"
             ? text.createUnconfirmed
@@ -183,17 +237,33 @@ export function WorkspaceEntry({ identityId, onSessionEnd, onSignOut }: Props) {
             {text.signOut}
           </Button>
         </div>
-      </>
+      </main>
     );
   }
 
   const { workspaces } = account;
+  const workspace = workspaces.find(({ id }) => id === workspaceId);
+  if (target && workspace) {
+    return (
+      <Suspense fallback={loading}>
+        <Product
+          account={account}
+          workspace={workspace}
+          route={target.route}
+          paused={checking}
+          onSessionEnd={onSessionEnd}
+          onSignOut={onSignOut}
+        />
+      </Suspense>
+    );
+  }
+  if (checking) return loading;
   const active = workspaces.find(({ id }) => id === selected) ?? workspaces[0];
   const counts = new Map<string, number>();
   for (const { name } of workspaces)
     counts.set(name, (counts.get(name) ?? 0) + 1);
   return (
-    <>
+    <main className="auth">
       <header className="flex w-full items-center gap-2">
         <span
           aria-hidden
@@ -232,6 +302,16 @@ export function WorkspaceEntry({ identityId, onSessionEnd, onSignOut }: Props) {
               ))}
             </SelectContent>
           </Select>
+          <div className="actions mt-3">
+            <Button asChild>
+              <a
+                href={creating ? undefined : href(active.id, { kind: "open" })}
+                aria-disabled={creating || undefined}
+              >
+                {text.openWorkspace}
+              </a>
+            </Button>
+          </div>
         </div>
       )}
       <form
@@ -265,6 +345,7 @@ export function WorkspaceEntry({ identityId, onSessionEnd, onSignOut }: Props) {
         <div className="actions">
           <Button
             type="submit"
+            variant={active ? "outline" : "default"}
             disabled={!name}
             loading={creating}
             loadingText={text.creatingWorkspace}
@@ -273,6 +354,6 @@ export function WorkspaceEntry({ identityId, onSessionEnd, onSignOut }: Props) {
           </Button>
         </div>
       </form>
-    </>
+    </main>
   );
 }
