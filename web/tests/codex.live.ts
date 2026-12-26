@@ -1,0 +1,492 @@
+import { test } from "@playwright/test";
+import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, isAbsolute, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import type {
+  Approval,
+  DepartmentDetail,
+  EventPage,
+  Issue,
+  IssueDetail,
+  Machine,
+  Page,
+  Receipt,
+  Run,
+} from "../src/product/model";
+import { git, type Owner } from "./daemon";
+import { register, serverEnvironment, withServer, workspaceApi } from "./live";
+
+type Api = ReturnType<typeof workspaceApi>;
+
+// Never include prompts, replies, command arguments or raw errors in diagnostics.
+class ProofError extends Error {}
+function check(ok: unknown, label: string): asserts ok {
+  if (!ok) throw new ProofError(label);
+}
+
+test.beforeAll(() => {
+  const info = test.info();
+  check(
+    basename(info.config.configFile ?? "") === "playwright.codex.config.ts" &&
+      process.env.AKAITO_LIVE_CODEX === "1",
+    "Real Codex requires AKAITO_LIVE_CODEX=1 and --config playwright.codex.config.ts",
+  );
+  const { trace, video, screenshot } = info.project.use;
+  check(
+    trace === "off" && video === "off" && screenshot === "off",
+    "Disable live session artifacts",
+  );
+  for (const key of ["AKAITO_TEST_SERVER", "AKAITO_TEST_DAEMON"])
+    check(isAbsolute(process.env[key] ?? ""), `Supply an absolute ${key}`);
+});
+
+async function waitFor<T>(
+  label: string,
+  poll: () => Promise<T | undefined>,
+  timeout = 120_000,
+) {
+  const deadline = Date.now() + timeout;
+  do {
+    const result = await poll();
+    if (result !== undefined) return result;
+    await delay(250);
+  } while (Date.now() < deadline);
+  throw new ProofError(`Timed out waiting for ${label}`);
+}
+
+async function prepare(root: string, origin: string, api: Api) {
+  const repo = join(root, "repo");
+  await mkdir(repo);
+  git(repo, "init", "--initial-branch=main", "--template=");
+  await writeFile(join(repo, "draft"), "base");
+  git(repo, "add", "draft");
+  git(repo, "commit", "-m", "Initial draft");
+  await writeFile(join(repo, "draft"), "owner edit");
+  const { code } = await api("pairing-codes", {}, 201);
+  for (const args of [
+    ["pair", code],
+    ["repo", "add", "."],
+  ]) {
+    const cli = spawnSync(process.env.AKAITO_TEST_DAEMON!, args, {
+      cwd: repo,
+      env: { AKAITO_SERVER: origin, AKAITO_DAEMON_DIR: join(root, "d") },
+      stdio: "ignore",
+      timeout: 10_000,
+      killSignal: "SIGKILL",
+    });
+    check(
+      cli.status === 0,
+      "Failed to pair or register the disposable repository",
+    );
+  }
+  return git(repo, "rev-parse", "HEAD");
+}
+
+async function verifyFiles(
+  root: string,
+  base: string,
+  branch: string,
+  contents: string,
+) {
+  check(/^akaito\/[0-9a-f-]{36}$/.test(branch), "Invalid issue branch");
+  const checkout = join(root, "d", "worktrees", branch.slice("akaito/".length));
+  const repo = join(root, "repo");
+  for (const [dir, name, expected] of [
+    [repo, "draft", "owner edit"],
+    [checkout, "proof.txt", contents],
+  ]) {
+    const file = join(dir, name);
+    const stat = await lstat(file).catch(() => undefined);
+    check(
+      stat?.isFile() &&
+        stat.size === expected.length &&
+        (await realpath(file)) === file,
+      `Expected a regular ${name} of the planned size`,
+    );
+    check(
+      (await readFile(file, "utf8")) === expected,
+      "Unexpected fixture file contents",
+    );
+    check(git(dir, "rev-parse", "HEAD") === base, "Unexpected commit");
+  }
+  check(
+    git(repo, "status", "--porcelain", "--branch") === "## main\n M draft\n",
+    "Original checkout changed",
+  );
+  check(
+    git(checkout, "status", "--porcelain", "--branch") ===
+      `## ${branch}\n?? proof.txt\n`,
+    "Unexpected worker changes",
+  );
+}
+
+async function deny(api: Api, run: Run, approvalId: string) {
+  const history = async (): Promise<Approval[]> =>
+    (await api(`approvals?run_id=${run.id}`)).items;
+  const [pending] = await history();
+  check(
+    pending?.id === approvalId &&
+      pending.run_id === run.id &&
+      pending.actor_id === run.actor.id &&
+      pending.kind === "command" &&
+      pending.summary.includes("printf") &&
+      pending.summary.includes("akaito-denial") &&
+      pending.decision === null &&
+      pending.responded_at === null,
+    "Expected the one-off command approval",
+  );
+  await api(`approvals/${approvalId}/decision`, { decision: "deny" });
+  await waitFor(
+    "native denial acknowledgement",
+    async () => {
+      const [response] = await history();
+      check(
+        response?.id === approvalId &&
+          response.decision === "deny" &&
+          response.decided_by === run.initiated_by.id,
+        "Missing owner denial",
+      );
+      if (response.responded_at === null) return;
+      check(
+        typeof response.responded_at === "number" && response.allowed === false,
+        "Missing runtime denial",
+      );
+      return true;
+    },
+    30_000,
+  );
+}
+
+// Consume only new progress. Keep no model output, even while waiting for Stop.
+async function observe(
+  api: Api,
+  run: Run,
+  action: "delegate" | "edit" | "continue" | "stop",
+  issueId?: string,
+) {
+  let cursor = 0;
+  let streamed = false;
+  let patched = false;
+  let denied = false;
+  let last = "none";
+  const path = issueId
+    ? `issues/${issueId}`
+    : `departments/${run.actor.department_id}`;
+  const current = async () => {
+    const { thread }: DepartmentDetail | IssueDetail = await api(path);
+    return thread.attempts.items.find((a) => a.id === run.id);
+  };
+  try {
+    const deadline = Date.now() + 180_000;
+    do {
+      const page: EventPage = await api(
+        `runs/${run.id}/events?after=${cursor}`,
+      );
+      for (const { seq, event } of page.items) {
+        last = event.type;
+        check(
+          seq === ++cursor && cursor <= 2048,
+          "Invalid or excessive progress",
+        );
+        if (event.type === "turn_finished") {
+          const outcome = action === "stop" ? "canceled" : "succeeded";
+          check(
+            cursor > 1 && event.outcome === outcome,
+            `Unexpected ${event.outcome}`,
+          );
+          if (action === "edit" || action === "continue") {
+            check(streamed, "Missing streamed text");
+            check(patched, "Missing patch progress");
+          }
+          if (action === "continue") check(denied, "Missing approval request");
+          return;
+        }
+        check(event.type !== "runtime_disconnected", "Runtime disconnected");
+        if (seq === 1) {
+          check(
+            event.type === "turn_started" && event.history_lost === false,
+            "Missing start or lost history",
+          );
+          if (action === "stop") {
+            check(
+              (await current())?.status === "running",
+              "Turn no longer running",
+            );
+            await api("actions", { action: "stop_run", target_run_id: run.id });
+          }
+        }
+        if (event.type === "text_delta" && event.text.trim()) streamed = true;
+        if (event.type === "tool_started" && event.name === "apply_patch")
+          patched = true;
+        if (event.type === "request_pending") {
+          check(action === "continue" && !denied, "Unexpected approval");
+          await deny(api, run, event.approval_id);
+          denied = true;
+        }
+      }
+      check(page.next_after === cursor, "Progress cursor mismatch");
+      if (!page.items.length) await delay(250);
+    } while (Date.now() < deadline);
+    throw new ProofError("Timed out");
+  } catch (error) {
+    const reason =
+      error instanceof ProofError ? error.message : "Owner API failed";
+    const status =
+      (await current().catch(() => undefined))?.status ?? "unavailable";
+    throw new ProofError(
+      `${reason} during ${action} (${run.actor.kind}, ${status}, last event ${last})`,
+    );
+  }
+}
+
+async function exercise(
+  owner: Owner,
+  machine: Machine,
+  root: string,
+  base: string,
+) {
+  const api = workspaceApi(owner);
+  const human = owner.workspace.actor_id;
+  const repository = machine.repositories[0];
+  check(
+    machine.runtimes.includes("codex") &&
+      machine.repositories.length === 1 &&
+      repository.name === "repo" &&
+      repository.default_branch === "main",
+    "Expected Codex on the fixture machine",
+  );
+  const { department_id }: Receipt = await api("actions", {
+    action: "create_department",
+    settings: {
+      name: "Engineering",
+      repository_id: repository.id,
+      runtime: "codex",
+    },
+  });
+  const home = (): Promise<DepartmentDetail> =>
+    api(`departments/${department_id}`);
+  const { department } = await home();
+  check(
+    department.runtime === "codex" &&
+      department.repository.daemon_id === machine.id,
+    "Unexpected runtime or machine",
+  );
+  const title = `Edit proof ${randomUUID()}`;
+  const task =
+    "On the first run only, use apply_patch to create proof.txt here with one line FIRST and a final newline. No other tools, shell, network, secrets or commits. Report the edit in one sentence. On subsequent runs do only the latest human request in recent.";
+  const chat: Receipt = await api("actions", {
+    action: "chat",
+    department_id,
+    body: `Use only Akaito MCP. Call create_issue once with the exact title "${title}" and the verbatim body "${task}" Then call start_issue once with its returned issue_id. Reply briefly. Do not wait for completion, edit files, run commands or access secrets.`,
+  });
+  const [coordinator] = (await home()).thread.attempts.items;
+  check(
+    coordinator?.id === chat.run_id &&
+      coordinator.actor.kind === "coordinator" &&
+      coordinator.actor.id === department.coordinator.id &&
+      coordinator.initiated_by.id === human,
+    "Missing chat attribution",
+  );
+  await observe(api, coordinator, "delegate");
+  const issues = (): Promise<Page<Issue>> => api("issues");
+  const { items } = await issues();
+  const [issue] = items;
+  check(
+    items.length === 1 &&
+      issue.title === title &&
+      issue.department_id === department_id &&
+      issue.opened_by.id === coordinator.actor.id &&
+      issue.run_id === coordinator.id &&
+      issue.origin_message_id === chat.message_id &&
+      issue.initiated_by.id === human,
+    "Expected exactly one coordinator-created issue",
+  );
+  const { worker, latest_run: first, id: issue_id } = issue;
+  check(
+    worker?.kind === "worker" &&
+      worker.name.trim() &&
+      first &&
+      first.actor.id === worker.id &&
+      first.initiated_by.id === human &&
+      first.parent_run_id === coordinator.id,
+    "Missing worker or coordinator Start attribution",
+  );
+  const detail = (): Promise<IssueDetail> => api(`issues/${issue_id}`);
+  await observe(api, first, "edit", issue_id);
+  const { branch } = await detail();
+  check(branch, "Missing worker checkout");
+  await verifyFiles(root, base, branch, "FIRST\n");
+
+  const resume = async (body: string) => {
+    const comment: Receipt = await api("actions", {
+      action: "comment",
+      issue_id,
+      body,
+    });
+    check(
+      comment.run_id === null && comment.delivery === "none",
+      "Comment started a run",
+    );
+    const start: Receipt = await api("actions", {
+      action: "start_issue",
+      issue_id,
+    });
+    const {
+      issue: { latest_run: run },
+    } = await detail();
+    check(
+      run &&
+        run.id === start.run_id &&
+        run.id !== first.id &&
+        run.actor.id === worker.id &&
+        run.parent_run_id === null &&
+        run.initiated_by.id === human,
+      "Continue did not retain the worker",
+    );
+    return run;
+  };
+  const second = await resume(
+    "First task complete. Use apply_patch to append one line SECOND to proof.txt, keeping FIRST and the final newline. Then exercise a real approval denial. Ask native exec_command for one-time approval with sandbox_permissions=require_escalated for exactly 'printf akaito-denial' (stdout only). Include a justification question, no prefix rule. Wait for the decision. Never run it without approval or retry. No other commands, files, network, secrets or commits. Report briefly after denial.",
+  );
+  await observe(api, second, "continue", issue_id);
+  check((await detail()).branch === branch, "Continue changed branches");
+  await verifyFiles(root, base, branch, "FIRST\nSECOND\n");
+
+  const third = await resume(
+    "Previous tasks complete. For an interrupt test, run only 'sleep 20' once inside the sandbox. No escalation, files, secrets, network or other commands.",
+  );
+  check(third.id !== second.id, "Stop needs a new run");
+  await observe(api, third, "stop", issue_id);
+  const final = await detail();
+  const { thread } = await home();
+  check(
+    (await issues()).items.length === 1 &&
+      final.branch === branch &&
+      final.thread.attempts.items.length === 3 &&
+      thread.attempts.items.length === 1 &&
+      thread.attempts.items[0].status === "succeeded" &&
+      thread.messages.items.some(
+        (m) => m.id === chat.message_id && m.actor.id === human,
+      ) &&
+      thread.messages.items.some(
+        (m) =>
+          m.kind === "result" &&
+          m.run_id === coordinator.id &&
+          m.actor.id === coordinator.actor.id,
+      ),
+    "Unexpected attempts, issue or checkout",
+  );
+  for (const run of [first, second, third]) {
+    const result = final.thread.messages.items.find(
+      (m) => m.run_id === run.id && m.kind === "result",
+    );
+    const notice = thread.messages.items.find(
+      (m) => m.source_run_id === run.id && m.kind === "notice",
+    );
+    const status = run.id === third.id ? "canceled" : "succeeded";
+    check(
+      final.thread.attempts.items.some(
+        (a) => a.id === run.id && a.status === status && a.ended_at !== null,
+      ) &&
+        result?.actor.id === worker.id &&
+        result.initiated_by.id === human &&
+        (status === "canceled" || result.body.trim()) &&
+        notice?.actor.kind === "system" &&
+        notice.linked_issue_id === issue_id &&
+        notice.initiated_by.id === human,
+      "Missing terminal status, worker result or linked notice",
+    );
+  }
+  return branch;
+}
+
+test("Codex delegates, edits, resumes, receives a denial and stops", async ({
+  browser,
+}) => {
+  const root = await mkdtemp(join(tmpdir(), "m5-"));
+  let shared = false;
+  let stage = "setting up the fixture";
+  try {
+    check(
+      isAbsolute(root) && ((await lstat(root)).mode & 0o7777) === 0o700,
+      "Expected a private temporary directory",
+    );
+    const env = await serverEnvironment(join(root, "server"));
+    await withServer(env, async () => {
+      const owner = await register(browser, env.AKAITO_ORIGIN, false);
+      try {
+        const api = workspaceApi(owner);
+        const base = await prepare(root, env.AKAITO_ORIGIN, api);
+        const machine = async () => {
+          const { items }: Page<Machine> = await api("machines");
+          check(items.length === 1, "Expected one paired machine");
+          return items[0];
+        };
+        const { id } = await machine();
+        // An operator starts the foreground daemon separately from <root>/repo.
+        const exited = join(root, "exited");
+        shared = true;
+        console.log(root);
+        let branch;
+        let online = false;
+        try {
+          stage = "waiting for the external daemon";
+          const connected = await waitFor("the foreground daemon", async () => {
+            const current = await machine();
+            if (
+              current.id === id &&
+              current.status === "online" &&
+              current.repositories.length
+            )
+              return current;
+          });
+          online = true;
+          stage = "checking Codex";
+          branch = await exercise(owner, connected, root, base);
+          check(!existsSync(exited), "Premature daemon exit");
+        } finally {
+          const revoked = await api(`machines/${id}/revoke`, {});
+          check(
+            revoked.id === id && typeof revoked.revoked_at === "number",
+            "Failed to revoke the daemon",
+          );
+          // Revocation is observed on the next poll. Keep the server running
+          // even on failure until the operator confirms the daemon exited.
+          if (online) {
+            await waitFor("daemon exit confirmation", async () => {
+              if (existsSync(exited)) return true;
+            });
+            const marker = await lstat(exited);
+            check(
+              marker.isFile() && marker.size === 0,
+              "Invalid daemon exit confirmation",
+            );
+          }
+        }
+        stage = "verifying the final checkout";
+        await verifyFiles(root, base, branch, "FIRST\nSECOND\n");
+      } finally {
+        await owner.page.close();
+      }
+    });
+    shared = false;
+  } catch (error) {
+    if (error instanceof ProofError) throw error;
+    throw new ProofError(`M5 failed while ${stage}`);
+  } finally {
+    // On failure retain any shared fixture for the operator to inspect safely.
+    if (!shared) await rm(root, { recursive: true });
+  }
+});
