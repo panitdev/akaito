@@ -107,7 +107,7 @@ impl Adapter for Codex {
             resume: true,
             history_replay: false,
             steer: true,
-            approval_kinds: &["command", "file"],
+            approval_kinds: &["command", "file", "mcp"],
             mcp_transports: &["stdio", "unix"],
             usage_reporting: true,
             sandbox_controls: true,
@@ -140,6 +140,7 @@ impl Adapter for Codex {
             turns: HashSet::new(),
             requests: HashMap::new(),
             seen: HashSet::new(),
+            mcp_offered: HashSet::new(),
         };
         // No prompt can be submitted here. Only a definite resume refusal
         // permits opening another process, once, at the runner's discretion.
@@ -239,6 +240,9 @@ struct Session {
     turns: HashSet<String>,
     requests: HashMap<String, Request>,
     seen: HashSet<String>,
+    // At most one per seen request. A new request ID cannot authorize
+    // the same native tool item twice, even after native resolution.
+    mcp_offered: HashSet<String>,
 }
 
 impl Session {

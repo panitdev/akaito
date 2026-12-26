@@ -29,7 +29,7 @@ use super::Context;
 use crate::{Error, Result};
 
 pub use client::{SECRET_ENV, SOCKET_ENV, call, relay_stdio, secret_hex};
-pub(super) use tools::tool_names;
+pub(super) use tools::{tool_names, validate_arguments};
 
 const MAX_CONNECTIONS: usize = 4;
 const IO_TIMEOUT: Duration = Duration::from_secs(5);

@@ -10,18 +10,153 @@ use serde_json::{Value, json};
 use tokio::time::timeout;
 use uuid::Uuid;
 
-use super::{Error, LOST, MAX_IDS, Session, text};
+use super::{Context, Error, LOST, MAX_IDS, Session, Turn, mcp, text};
 use crate::now_ms;
 
 const LIFETIME_MS: i64 = 30 * 60 * 1000;
 const COMMAND: &str = "item/commandExecution/requestApproval";
 const FILE: &str = "item/fileChange/requestApproval";
+const MCP: &str = "mcpServer/elicitation/request";
 
 pub(super) struct Request {
     id: Value,
     pub item: String,
     pub changed: bool,
+    mcp: bool,
     expires_at: i64,
+}
+
+pub(super) struct McpCall {
+    tool: &'static str,
+    arguments: Value,
+    ambiguous: bool,
+}
+
+fn reviewable_argument(value: &str) -> bool {
+    if value.is_empty() {
+        return true; // create_issue allows an empty body.
+    }
+    // Check words before JSON escaping, including credential assignments
+    // inside quoted text. Compact JSON shows line breaks as literal escapes.
+    if value.len() > MAX_TEXT_CHARS {
+        return false;
+    }
+    let words = value.replace(['\n', '\r', '\t'], " ");
+    let lower = words.to_ascii_lowercase().replace(['"', '\''], "");
+    if !text::reviewable(&words) || !text::reviewable(&lower) {
+        return false;
+    }
+    ![
+        "api-key:",
+        "api_key:",
+        "bearer:",
+        "access_token",
+        "refresh_token",
+        "client_secret",
+        "private key",
+        "www.",
+        "mailto:",
+        "javascript:",
+        "data:text/",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
+}
+
+impl Turn {
+    // Only live tool items occupy space here (at most PAGE_SIZE). Never
+    // retain raw output, service metadata or unreviewable arguments.
+    pub(super) fn track_call(
+        &mut self,
+        context: &Context,
+        id: &str,
+        tool: &'static str,
+        arguments: &Value,
+    ) {
+        if self.calls.len() >= PAGE_SIZE {
+            return; // The same bound on active tool items rejects this start.
+        }
+        let start = context.start();
+        let issue = start.issue.as_ref().map(|issue| issue.id);
+        let Ok(fields) = mcp::validate_arguments(start.role, issue, tool, arguments) else {
+            return;
+        };
+        if fields
+            .values()
+            .filter_map(Value::as_str)
+            .any(|s| !reviewable_argument(s))
+        {
+            return;
+        }
+        // The elicitation has no item ID. Overlapping identical calls
+        // invalidate even an earlier, still pending human review.
+        let mut ambiguous = false;
+        for call in self.calls.values_mut() {
+            if call.tool == tool && call.arguments == *arguments {
+                call.ambiguous = true;
+                ambiguous = true;
+            }
+        }
+        self.calls.insert(
+            id.into(),
+            McpCall {
+                tool,
+                arguments: arguments.clone(),
+                ambiguous,
+            },
+        );
+    }
+
+    fn confirmation(&self, params: &Value) -> Option<(String, String)> {
+        let meta = &params["_meta"];
+        // Codex 0.180.0 supplies an opaque approval marker. It is not
+        // authority. Accept only a fieldless form for our private relay.
+        if params["serverName"] != "akaito"
+            || !params["environmentId"].is_null()
+            || params["mode"] != "form"
+            || !params["message"].is_string()
+            || params["requestedSchema"] != json!({"type":"object","properties":{}})
+            || params.as_object()?.keys().any(|key| {
+                !matches!(
+                    key.as_str(),
+                    "threadId"
+                        | "turnId"
+                        | "environmentId"
+                        | "serverName"
+                        | "mode"
+                        | "message"
+                        | "requestedSchema"
+                        | "_meta"
+                        | "startedAtMs"
+                )
+            })
+            || meta["codex_approval_kind"].as_str()?.trim().is_empty()
+            || meta.as_object()?.keys().any(|key| {
+                !matches!(
+                    key.as_str(),
+                    "codex_approval_kind"
+                        | "tool_name"
+                        | "tool_params"
+                        | "tool_params_display"
+                        | "tool_description"
+                        | "persist"
+                )
+            })
+            || meta.get("persist").is_some_and(|v| !v.is_array())
+        {
+            return None;
+        }
+        let name = meta["tool_name"].as_str()?;
+        let name = name.strip_prefix("mcp__akaito__").unwrap_or(name);
+        let (item, call) = self.calls.iter().find(|(_, call)| {
+            !call.ambiguous && call.tool == name && call.arguments == meta["tool_params"]
+        })?;
+        let summary = format!(
+            "Allow Akaito tool once · Akaito 도구 한 번 허용\n{}\n{}",
+            call.tool, call.arguments
+        );
+        Some((item.clone(), summary))
+    }
 }
 
 fn request_id(id: &Value) -> Result<String, Error> {
@@ -107,7 +242,7 @@ impl Session {
         let result = match method {
             COMMAND | FILE => json!({"decision":"decline"}),
             "item/permissions/requestApproval" => json!({"permissions":{}, "scope":"turn"}),
-            "mcpServer/elicitation/request" => json!({"action":"decline"}),
+            MCP => json!({"action":"decline"}),
             "item/tool/requestUserInput" => json!({"answers":{}}),
             "applyPatchApproval" | "execCommandApproval" => json!({"decision":"abort"}),
             _ => {
@@ -132,40 +267,56 @@ impl Session {
         if self.seen.len() >= MAX_IDS || !self.seen.insert(native_id.clone()) {
             return Err(LOST);
         }
-        if !matches!(method, COMMAND | FILE) {
+        if !matches!(method, COMMAND | FILE | MCP) {
             return self.decline(method, id).await;
         }
-        let turn = self.active(params)?;
-        let item = text::id(&params["itemId"])?;
+        let turn = match self.active(params) {
+            Err(_) if method == MCP => return self.decline(method, id).await,
+            result => result?,
+        };
         let now = now_ms();
-        let expires_at = params["startedAtMs"]
-            .as_i64()
-            .unwrap_or_default()
-            .min(now)
-            .saturating_add(LIFETIME_MS);
+        // Elicitations have no native timestamp. Start their deadline at
+        // receipt, honoring any earlier timestamp if supplied.
+        let started = match params.get("startedAtMs") {
+            None if method == MCP => now,
+            value => value.and_then(Value::as_i64).unwrap_or_default(),
+        };
+        let expires_at = started.min(now).saturating_add(LIFETIME_MS);
         if turn.stopping || now >= expires_at || self.requests.len() >= PAGE_SIZE {
             return self.decline(method, id).await;
         }
-        let (kind, summary) = if method == COMMAND {
-            ("command", command(self.context.cwd(), params))
+        let (kind, item, summary) = if method == MCP {
+            let Some((item, summary)) = turn.confirmation(params) else {
+                return self.decline(method, id).await;
+            };
+            if !self.mcp_offered.insert(item.clone()) {
+                return self.decline(method, id).await;
+            }
+            ("mcp", item, summary)
         } else {
-            // A grantRoot requests persistent authority. Require the complete
-            // one-shot file list from this very same native item instead.
-            let files = turn
-                .files
-                .get(item)
-                .filter(|_| params["grantRoot"].is_null());
-            (
-                "file",
-                files.map(|paths| format!("Apply file changes · 파일 변경 적용{paths}")),
-            )
+            let item = text::id(&params["itemId"])?;
+            let (kind, summary) = if method == COMMAND {
+                ("command", command(self.context.cwd(), params))
+            } else {
+                // A grantRoot requests persistent authority. Require the complete
+                // one-shot file list from this very same native item instead.
+                let files = turn
+                    .files
+                    .get(item)
+                    .filter(|_| params["grantRoot"].is_null());
+                (
+                    "file",
+                    files.map(|paths| format!("Apply file changes · 파일 변경 적용{paths}")),
+                )
+            };
+            let Some(mut summary) = summary else {
+                return self.decline(method, id).await;
+            };
+            if let Some(reason) = params["reason"].as_str().filter(|s| text::reviewable(s)) {
+                summary.push_str(&format!("\nReason · 이유  {reason}"));
+            }
+            (kind, item.into(), summary)
         };
-        let Some(mut summary) = summary else {
-            return self.decline(method, id).await;
-        };
-        if let Some(reason) = params["reason"].as_str().filter(|s| text::reviewable(s)) {
-            summary.push_str(&format!("\nReason · 이유  {reason}"));
-        }
         if summary.chars().count() > MAX_TEXT_CHARS {
             return self.decline(method, id).await;
         }
@@ -173,8 +324,9 @@ impl Session {
             native_id.clone(),
             Request {
                 id: id.clone(),
-                item: item.into(),
+                item,
                 changed: false,
+                mcp: method == MCP,
                 expires_at,
             },
         );
@@ -204,11 +356,26 @@ impl Session {
         let turn = self.turn.as_ref().ok_or(Error::TooLate)?;
         let request = self.requests.get(native_id).ok_or(Error::TooLate)?;
         let remaining = request.expires_at - now_ms();
-        let allowed = allow && !turn.stopping && !request.changed && remaining > 0;
-        let decision = if allowed { "accept" } else { "decline" };
-        let write = self
-            .pipe
-            .write(json!({"id":request.id,"result":{"decision":decision}}));
+        let allowed = allow
+            && !turn.stopping
+            && !request.changed
+            && remaining > 0
+            && (!request.mcp
+                || turn
+                    .calls
+                    .get(&request.item)
+                    .is_some_and(|call| !call.ambiguous));
+        let result = if request.mcp {
+            if allowed {
+                // Empty form, one invocation. Never echo persistence metadata.
+                json!({"action":"accept","content":{}})
+            } else {
+                json!({"action":"decline"})
+            }
+        } else {
+            json!({"decision":if allowed { "accept" } else { "decline" }})
+        };
+        let write = self.pipe.write(json!({"id":request.id,"result":result}));
         if allowed {
             // A blocked pipe must not extend the grant window. On timeout a
             // partial write is ambiguous, so never retry or issue a receipt.

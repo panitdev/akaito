@@ -19,7 +19,7 @@ fn command(run: &Fixture, id: Value) -> Value {
     }})
 }
 
-fn resolved(id: Value) -> Value {
+pub(super) fn resolved(id: Value) -> Value {
     json!({"method":"serverRequest/resolved","params":{"threadId":THREAD,"requestId":id}})
 }
 
@@ -29,7 +29,7 @@ fn file(id: i64) -> Value {
     }})
 }
 
-async fn pending(run: &mut Fixture, kind: &str) -> (String, String) {
+pub(super) async fn pending(run: &mut Fixture, kind: &str) -> (String, String) {
     let RuntimeEvent::RequestPending {
         native_id,
         approval_id,
