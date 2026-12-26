@@ -16,12 +16,25 @@ passed, four failed. The CLI mistook an empty, read-only filesystem at
 read-only mount. `git -C /tmp rev-parse --is-inside-work-tree` rejected
 the directory as a repository.
 
-`m2_storage` took over the previous CLI worktree to correct the
-overbroad detection without changing any mounts or relaxing sandboxing.
-Review it and run all CLI cases and the full locked checks. Integrate
-and exercise both binaries in a disposable Git repository, rerun
-`./scripts/check` on main and record the gate. Keep real runtime checks
-for M5 and M6 under the Q2 restrictions.
+`m2_storage` corrected the overbroad detection in `dca9eb1`.
+`review_m2_storage` cleared the change. A marker is disregarded only
+when it is an empty, non-writable directory on a different read-only
+filesystem. No mount or sandbox changes. In a private test root,
+`cargo test --locked -p akaito-daemon --test cli` passed all ten tests.
+I repeated the final CLI binary 44 times at concurrency four. The
+locked Rust workspace checks passed 346 tests, none filtered.
+
+I ran the built server and CLI together with a new local Pyratite
+account, a disposable Git repository with a Korean name and the default
+fake. Code reuse failed. Pairing, storage permissions, locking, live
+registration, streaming, worker result, home notice, revocation and
+rejection of reconnect passed. The staged, unstaged and untracked
+contents of the original checkout were unchanged.
+
+Next, `m2_flow` will add a repeatable check of both binaries with
+scripted MCP tools and owner decisions. Rerun `./scripts/check` on
+main before passing M2. Keep real runtime checks for M5 and M6
+under the Q2 restrictions.
 
 ### Partial CLI check before Q3
 
