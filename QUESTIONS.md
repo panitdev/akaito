@@ -57,7 +57,7 @@ sandboxing and approvals enabled. Never use danger-full-access or bypass
 flags. Never read or copy credential files. This authorizes the checks.
 Their results are still pending.
 
-## Q3 · Private test directories outside Git checkouts (M2, open)
+## Q3 · Private test directories outside Git checkouts (M2, answered)
 
 The local CLI review found that pairing from a subdirectory or an
 unrelated directory could put the bearer credential in a Git checkout.
@@ -76,3 +76,8 @@ Can the tests use newly created, private, disposable directories under
 checks, with cleanup limited to their own fixtures? Alternatively, specify
 another short writable test area outside Git. No extra access to existing
 files, external services, credentials or sandbox changes is requested.
+
+**Owner decision, 2026-12-26 04:16 UTC.** The owner authorized private,
+disposable directories under `/tmp` for tests, including daemon state,
+sockets, disposable repositories and test worktrees. Clean up only
+the fixtures we create. Q2 still governs real runtime access.

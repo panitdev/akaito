@@ -2,27 +2,28 @@
 
 ## Current milestone · M2 daemon
 
-**M2 blocked on [Q3 in QUESTIONS.md](QUESTIONS.md).**
+**M2 resumed on 2026-12-26 at 04:16 UTC.**
 M0 and M1 passed. On main at `21e5ed6`, `./scripts/check` passed all 336
 Rust tests, 32 simulated Playwright tests and one live Chromium test.
 No skips. The server and foreground daemon library now work together
 with the fake. This does not verify the standalone CLI.
 
-The only outstanding worktree is `.worktrees/m2-cli` on `akaito/m2-cli`
-at `21e5ed6`. It contains three reviewed, uncommitted files from
-`m2_cli` in `daemon/src/bin/akaito.rs`, `daemon/tests/cli.rs` and
-`docs/daemon.md`. Preserve it. All other M2 worktrees were merged and
-removed. No open review findings. M3 and subsequent milestones have
-not started.
+The owner approved [Q3](QUESTIONS.md) for private disposable test
+directories under `/tmp`. I ran `cargo test --locked -p akaito-daemon --test cli`
+in `.worktrees/m2-cli` with a newly created private `TMPDIR`. Six cases
+passed, four failed. The CLI mistook an empty, read-only filesystem at
+`/tmp/.git` for a checkout. `findmnt -T /tmp/.git` confirms the separate
+read-only mount. `git -C /tmp rev-parse --is-inside-work-tree` rejected
+the directory as a repository.
 
-If the owner grants Q3, set a short private `TMPDIR` in the
-approved test area. Repeat **all** CLI cases there, including
-unsafe-path rejection, and the full locked checks. Then accept and
-merge the CLI, exercise the actual binaries together in a disposable
-Git repository, rerun `./scripts/check` on main and record the gate.
-Keep real runtime checks for M5 and M6 under the Q2 restrictions.
+`m2_storage` took over the previous CLI worktree to correct the
+overbroad detection without changing any mounts or relaxing sandboxing.
+Review it and run all CLI cases and the full locked checks. Integrate
+and exercise both binaries in a disposable Git repository, rerun
+`./scripts/check` on main and record the gate. Keep real runtime checks
+for M5 and M6 under the Q2 restrictions.
 
-### CLI verification still pending
+### Partial CLI check before Q3
 
 In `.worktrees/m2-cli` on the latest library commit I ran the commands
 below. Formatting, linting and build passed. The test run passed 342
