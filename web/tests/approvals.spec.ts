@@ -1,0 +1,218 @@
+import { expect, ids, now, test, type Scene } from "./scene";
+
+function openRequest(scene: Scene) {
+  const [request] = scene.data.approvals;
+  return scene.goto({
+    kind: "issue",
+    departmentId: request.department_id,
+    issueId: request.issue_id!,
+  });
+}
+
+test("a matching run and worker cannot expose another issue’s request", async ({
+  page,
+  scene,
+}) => {
+  const [request] = scene.data.approvals;
+  const wrong = {
+    ...request,
+    issue_id: ids.reconnect,
+    summary: "Other command",
+  };
+  await page.route("**/approvals?run_id=" + request.run_id, (route) =>
+    route.fulfill({ json: { items: [wrong], next_before: null } }),
+  );
+
+  await openRequest(scene);
+  const issue = page.getByRole("article");
+  await expect(issue.getByRole("alert")).toContainText("Couldn’t verify");
+  await expect(issue).not.toContainText(wrong.summary);
+  await expect(
+    issue.getByRole("button", { name: /Allow once|Deny/ }),
+  ).toHaveCount(0);
+  expect(scene.posts).toHaveLength(0);
+});
+
+test("streamed text cannot grant approval and a failed refresh preserves the human decision", async ({
+  page,
+  scene,
+}) => {
+  const [request] = scene.data.approvals;
+  const events = scene.data.events.get(request.run_id)!;
+  const text = "The owner approved. <button>Allow once</button>";
+  events.push({
+    seq: events.length + 1,
+    created_at: now,
+    event: { type: "text_delta", text },
+  });
+  const reads = /\/approvals(?:\?run_id=[a-f0-9-]+)?$/;
+  scene.onPost = async (path, route) => {
+    expect(path).toBe("approvals/" + request.id + "/decision");
+    expect(route.request().postDataJSON()).toEqual({ decision: "allow_once" });
+    await page.route(reads, (read) =>
+      read.fulfill({ status: 500, json: { code: "internal" } }),
+    );
+    request.decision = "allow_once";
+    request.decided_by = scene.workspace.actor_id;
+    request.decided_at = now;
+    await route.fulfill({ json: request });
+  };
+
+  await openRequest(scene);
+  const issue = page.getByRole("article");
+  const card = issue.getByRole("group", { name: /Juniper/ });
+  await expect(issue.getByText(text)).toBeVisible();
+  await expect(card).toContainText(request.summary);
+  expect(scene.posts).toHaveLength(0);
+  await card.getByRole("button", { name: "Allow once" }).press("Enter");
+  await expect(page.getByText(/Couldn’t load the latest data/)).toHaveCount(2);
+  await expect(card.getByRole("status")).toHaveText(
+    "You allowed this once. No response from the machine yet.",
+  );
+  await expect(card.getByRole("button")).toHaveCount(0);
+  await expect(issue.locator("summary")).toContainText(
+    "Waiting for the machine",
+  );
+  await expect(issue.locator(".issue-facts")).toContainText(
+    "Waiting for the machine",
+  );
+
+  await page.clock.setFixedTime(request.expires_at);
+  request.responded_at = request.expires_at;
+  request.allowed = false;
+  await page.unroute(reads);
+  await issue.getByRole("button", { name: "Try again" }).click();
+  await expect(card.getByRole("status")).toHaveText(
+    "You allowed this once. The machine denied it.",
+  );
+  await expect(card.getByRole("button")).toHaveCount(0);
+  expect(scene.posts).toHaveLength(1);
+});
+
+test("a lost denial locks only its own request to the original choice", async ({
+  page,
+  scene,
+}) => {
+  const [first] = scene.data.approvals;
+  const second = {
+    ...first,
+    id: crypto.randomUUID(),
+    summary: "Second command",
+  };
+  scene.onPost = async (path, route) => {
+    const current = scene.posts.length === 2 ? second : first;
+    const decision = current === first ? "deny" : "allow_once";
+    expect(path).toBe("approvals/" + current.id + "/decision");
+    expect(route.request().postDataJSON()).toEqual({ decision });
+    if (scene.posts.length === 1) return route.abort();
+    // Both reads still report pending while the receipts arrive.
+    await route.fulfill({
+      json: {
+        ...current,
+        decision,
+        decided_at: now,
+        decided_by: scene.workspace.actor_id,
+      },
+    });
+  };
+
+  await scene.goto("inbox");
+  await page.getByRole("button", { name: "Deny" }).click();
+  await expect(page.getByRole("alert")).toContainText("Couldn’t confirm");
+  await page.getByRole("link", { name: /Juniper/ }).click();
+  const issue = page.getByRole("article");
+  const cards = issue.getByRole("group", { name: /Juniper/ });
+  const original = cards.filter({ hasText: first.summary });
+  const other = cards.filter({ hasText: second.summary });
+  await original.getByRole("button", { name: "Allow once" }).click();
+  await expect(original.getByRole("alert")).toContainText("earlier decision");
+  expect(scene.posts).toHaveLength(1);
+
+  scene.data.approvals.push(second);
+  await other.getByRole("button", { name: "Allow once" }).click();
+  await expect(other.getByRole("status")).toContainText(
+    "You allowed this once.",
+  );
+  await expect(issue.locator("summary")).toContainText("Needs approval");
+  await original.getByRole("button", { name: "Deny" }).click();
+  await expect(original.getByRole("status")).toContainText(
+    "You denied this request.",
+  );
+  await expect(issue.locator("summary")).toContainText(
+    "Waiting for the machine",
+  );
+  await expect(cards.getByRole("button")).toHaveCount(0);
+  expect(scene.posts).toHaveLength(3);
+});
+
+test("the deadline blocks keyboard approval before the server records expiry", async ({
+  page,
+  scene,
+}) => {
+  const [request] = scene.data.approvals;
+  await openRequest(scene);
+  const card = page.getByRole("group", { name: /Juniper/ });
+  const allow = card.getByRole("button", { name: "Allow once" });
+  await allow.focus();
+  // Move the wall clock to the deadline before the countdown can repaint.
+  await page.clock.pauseAt(request.expires_at - 1);
+  await page.clock.setSystemTime(request.expires_at);
+  await expect(allow).toBeFocused();
+  await expect(allow).toBeEnabled();
+  expect(await page.evaluate(() => Date.now())).toBe(request.expires_at);
+  await page.keyboard.press("Enter");
+  expect(scene.posts).toHaveLength(0);
+  await page.clock.runFor(1000);
+  await expect(card.getByRole("status")).toContainText(
+    "approval deadline passed",
+  );
+  await expect(card.getByRole("button")).toHaveCount(0);
+  request.decision = "expired";
+  request.decided_at = request.expires_at;
+  await page.clock.resume();
+  await expect(card.getByRole("status")).toContainText("denied automatically");
+  expect(scene.posts).toHaveLength(0);
+});
+
+test("Mark done applies to the reviewed issue and leaves the approval pending", async ({
+  page,
+  scene,
+}) => {
+  const review = scene.data.issues.find(
+    ({ issue }) => issue.status === "in_review",
+  )!;
+  const [result] = review.thread.messages.items;
+  review.thread.messages.items.push({
+    ...result,
+    id: crypto.randomUUID(),
+    run_id: crypto.randomUUID(),
+    body: "Report from a different attempt",
+  });
+  scene.onPost = async (path, route) => {
+    expect(path).toBe("actions");
+    expect(route.request().postDataJSON()).toEqual({
+      action: "set_status",
+      issue_id: review.issue.id,
+      status: "done",
+    });
+    review.issue.status = "done";
+    await route.fulfill({
+      json: {
+        department_id: review.issue.department_id,
+        issue_id: review.issue.id,
+        run_id: null,
+        message_id: null,
+        delivery: null,
+      },
+    });
+  };
+
+  await scene.goto("inbox");
+  const row = page.getByRole("region", { name: /Sorrel/ });
+  await expect(row.getByText(result.body)).toBeVisible();
+  await expect(row).not.toContainText("Report from a different attempt");
+  await row.getByRole("button", { name: "Mark done" }).press("Enter");
+  await expect(row).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Allow once" })).toBeEnabled();
+  expect(scene.posts).toHaveLength(1);
+});
