@@ -327,7 +327,13 @@ test("the workspace menu checks membership again and discards drafts on every wo
   await expect(page.getByRole("option", { name: "Studio" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(picker).toHaveText("Studio");
-  await page.getByRole("link", { name: "Open workspace" }).press("Enter");
+  // The select restores focus after updating its displayed value.
+  await expect(picker).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("link", { name: "Open workspace" }),
+  ).toBeFocused();
+  await page.keyboard.press("Enter");
   await expect(chat).toHaveValue("");
   expect(scene.posts).toEqual([]);
 });
