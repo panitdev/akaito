@@ -65,6 +65,10 @@ owner questions. M5 and M6 still need the real checks under Q2.
 
 ### Independent work after the contract
 
+The integrated browser contract at `4e17996` passed the web checks,
+including all 35 browser tests. The next three independent worktrees
+start here.
+
 - `m3_client` owns the workspace-scoped API, data loading and mutation
   hooks. Bound reads and event retention. Key actions by intent, check
   identity on response and clear old state on changes of ownership.
@@ -75,6 +79,70 @@ owner questions. M5 and M6 still need the real checks under Q2.
   Keep that reference unchanged when checking Korean.
 - Commit and review these interfaces before authors use them in
   parallel screens. No two writers share files.
+
+I measured the original layout in Chromium at widths of 1440, 1181,
+1180, 1000, 821, 820 and 390 px. At 1440 the home columns measure
+248, 852 and 340 px. Opening an issue gives 248, 477 and 715 px.
+At 1000 the home measures 248, 462 and 290 px. The issue replaces
+chat at 1180 and below. Use the drawer through 820. The mockup's
+mobile composer, run summary, notice links, inbox rows and settings
+inputs can measure less than 44 px. Follow the minimum touch target
+rule from DESIGN.md. Count admitted runs awaiting approval per the
+server even where the example counter is smaller.
+
+### Browser integration checks
+
+I used sandboxed Chromium, a disposable local account, the built server
+and a paired CLI running the scripted fake. I bundled the worktree's
+client in memory using Vite. These checks exercised the client and hooks
+directly. The full screen flow is still pending.
+
+- Verified 54 issues and 56 messages across independent cursors. The
+  older activity page did not repeat records. A Korean name following a
+  supplementary Unicode character resolved to the new coordinator name
+  on rename. Seven owner actions produced the expected typed receipts.
+- Tested a grant, daemon acknowledgement, review, linked result, fresh
+  worker assignment and denial. A separate React harness checked live
+  lists, both thread details and queued delivery. Pausing for ownership
+  verification blocked new writes. The following attempt showed history
+  loss and retained its worker. Stopping it produced a second notice.
+- I found that a large issue list could block the entire workspace and
+  that some completed run histories could stop loading after a tab was
+  hidden. The author is correcting both. Keep a bound and show partial
+  counts as lower bounds. Resume pending reads on return to a visible tab.
+- The scene fixture passed my web checks on port 4187, 42 tests. It
+  uses the English reference as a self-check for the comparison tool,
+  separate from the pending comparison of real product screens.
+  `review_m3_scene` confirmed corrections to a live worker comment
+  receipt, issue status timestamps and the activity history. All 42
+  passed again. The fixture is on main at `10aa8f7`.
+- I repeated the three client checks against the revised hooks. All
+  passed. My `AKAITO_TEST_PORT=4187 bun run test` in `m3-client`
+  passed 50 tests including the new hidden-tab coverage. Full review
+  by `review_m3_client` is in progress.
+- The first shared component screenshots match the card geometry at
+  1000 and 390 px. The bundled Pretendard changes some line wraps
+  relative to the standalone layout's fallback font. Issue codes are
+  display labels derived from the department name and issue number.
+  The example Backend is BA, and Web is WEB. Different departments can
+  have the same abbreviation. Use UUIDs for navigation, include the
+  full department in accessible labels and disambiguate visible duplicates.
+- `review_m3_marks` and I verified the corrected calendar dates and
+  numbered worker names. I ran the web checks on port 4188 with
+  `node test-results/marks/check.mjs --full` in the component worktree.
+  All 44 tests passed. The local component harness produced 82 captures.
+  At 209 px the action wraps below the intact worker name. I checked
+  both numbered suffixes and compared the board with the reference.
+  The merged web checks on port 4187 passed 51 tests. The issue detail
+  must always visibly identify the opener and initiating human. Compact
+  links follow the mockup, including opener information for screen readers.
+- I reproduced `review_m3_client`'s account-switch finding against two
+  actual disposable accounts. Without a focus event, a new session gets
+  404 on the old workspace. A head collection 404 now ends access and
+  the same check passed. The reviewer found an additional case when
+  a cookie changes between pages of a machine's repositories. The author
+  is fixing index polling and a timing failure in the older-pages test.
+  The latter observed six reads instead of five under load.
 
 ## M2 daemon
 

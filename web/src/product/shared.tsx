@@ -1,0 +1,222 @@
+import { Button } from "@charlotte-ui/button";
+import { Menu } from "lucide-react";
+import type { CSSProperties, ReactNode } from "react";
+import { language } from "../text";
+import {
+  departmentHue,
+  initial,
+  issueNumber,
+  issueState,
+  mentionParts,
+  roleLabel,
+  statusLabel,
+  type Status,
+} from "./labels";
+import type { Actor, Issue, Mention } from "./model";
+import { href } from "./routes";
+import "./shared.css";
+
+export function ActorMark({
+  actor,
+  small,
+}: {
+  actor: Pick<Actor, "kind" | "name" | "department_id">;
+  small?: boolean;
+}) {
+  const hue = actor.department_id
+    ? departmentHue(actor.department_id)
+    : undefined;
+  return (
+    <span
+      aria-hidden
+      className={`mark ${actor.kind}${small ? " small" : ""}`}
+      style={{ "--h": hue } as CSSProperties}
+    >
+      {initial(actor.name)}
+    </span>
+  );
+}
+
+const ring = <circle cx="8" cy="8" r="5.5" />;
+const glyph: Record<Status, ReactNode> = {
+  open: ring,
+  in_progress: (
+    <>
+      {ring}
+      <path d="M8 5v3l2 1" />
+    </>
+  ),
+  in_review: (
+    <>
+      {ring}
+      <circle cx="8" cy="8" r="1.5" />
+    </>
+  ),
+  done: <path d="m3 8.5 3.2 3.2L13 5" />,
+  canceled: (
+    <>
+      {ring}
+      <path d="M4.1 11.9 11.9 4.1" />
+    </>
+  ),
+  queued: <circle cx="8" cy="8" r="5.5" strokeDasharray="2.5 3" />,
+  starting: <path d="m5 3 7 5-7 5z" />,
+  running: <path d="M1.5 9.5C3 3.5 6 3.5 8 8s5 4.5 6.5-1.5" />,
+  waiting_approval: <path d="M8 2.5v6M8 12.5v.1" />,
+  canceling: (
+    <>
+      {ring}
+      <path d="M6.5 6.5h3v3h-3z" />
+    </>
+  ),
+  succeeded: (
+    <>
+      {ring}
+      <path d="m5.3 8 1.8 1.9 3.6-3.7" />
+    </>
+  ),
+  failed: <path d="m4 4 8 8M4 12l8-8" />,
+  stopped: <rect x="3.5" y="3.5" width="9" height="9" rx="1.5" />,
+  interrupted: <path d="M5.5 3v10m5-10v10" />,
+  unknown: <path d="M5 5a3 3 0 1 1 4.5 2.6Q8 8.4 8 9.5M8 13v.1" />,
+};
+
+export function StatusGlyph({
+  status,
+  decorative,
+}: {
+  status: Status;
+  decorative?: boolean;
+}) {
+  return (
+    <svg
+      className="st"
+      data-status={status}
+      viewBox="0 0 16 16"
+      aria-hidden={decorative}
+      role={decorative ? undefined : "img"}
+      aria-label={decorative ? undefined : statusLabel(status)}
+    >
+      {glyph[status]}
+    </svg>
+  );
+}
+
+export function MentionText({
+  body,
+  mentions,
+}: {
+  body: string;
+  mentions: Mention[];
+}) {
+  return mentionParts(body, mentions).map((part) =>
+    typeof part === "string" ? (
+      part
+    ) : (
+      <bdi className="mention" key={part.start}>
+        @{part.name}
+      </bdi>
+    ),
+  );
+}
+
+export function IssueCard({
+  workspaceId,
+  issue,
+  current,
+  hint,
+}: {
+  workspaceId: string;
+  issue: Issue;
+  current?: boolean;
+  hint?: string;
+}) {
+  const { worker, department_id, department_name, opened_by, initiated_by } =
+    issue;
+  const state = issueState(issue);
+  const ko = language === "ko";
+  return (
+    <a
+      className="issue"
+      href={href(workspaceId, {
+        kind: "issue",
+        departmentId: department_id,
+        issueId: issue.id,
+      })}
+      aria-current={current || undefined}
+    >
+      <StatusGlyph status={state} decorative={!hint} />
+      <bdi className="issue-title">{issue.title}</bdi>
+      <span className="meta">
+        <bdi className="num">{issueNumber(issue)}</bdi>
+        {worker ? (
+          <>
+            <span className="assignee">
+              <ActorMark actor={worker} small />
+              <bdi>{worker.name}</bdi>
+            </span>
+            <span className="sr-only">
+              {roleLabel(worker.kind, department_name)}
+            </span>
+          </>
+        ) : (
+          <span className="sr-only">{ko ? "작업자 없음" : "No worker"}</span>
+        )}
+        <span className="cut">· {hint || statusLabel(state)}</span>
+      </span>
+      <span className="sr-only">
+        {ko ? "작성자 " : "Opened by "}
+        <bdi>{opened_by.name}</bdi> ·{" "}
+        {roleLabel(opened_by.kind, department_name)}
+        {initiated_by.id !== opened_by.id && (
+          <>
+            {ko ? " · 요청자 " : " for "}
+            <bdi>{initiated_by.name}</bdi>
+          </>
+        )}
+      </span>
+    </a>
+  );
+}
+
+export function MenuButton({ onMenu }: { onMenu: () => void }) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="only-small"
+      aria-label={language === "ko" ? "탐색 메뉴 열기" : "Open navigation"}
+      onClick={onMenu}
+    >
+      <Menu aria-hidden />
+    </Button>
+  );
+}
+
+export function Page({
+  title,
+  onMenu,
+  actions,
+  children,
+}: {
+  title: ReactNode;
+  onMenu: () => void;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <main>
+      <div className="scroll">
+        <div className="page">
+          <header className="head">
+            <MenuButton onMenu={onMenu} />
+            <h2 className="grow">{title}</h2>
+            {actions}
+          </header>
+          {children}
+        </div>
+      </div>
+    </main>
+  );
+}
