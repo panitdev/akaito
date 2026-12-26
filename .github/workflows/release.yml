@@ -1,0 +1,73 @@
+name: Release
+
+# A version tag publishes the CLI. A manual run only builds and tests it.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-24.04 }
+          - { arch: aarch64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      TARGET: ${{ matrix.arch }}-unknown-linux-musl
+      CC_x86_64_unknown_linux_musl: musl-gcc
+      CC_aarch64_unknown_linux_musl: musl-gcc
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tag matches the CLI version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' daemon/Cargo.toml | head -1)
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "$GITHUB_REF_NAME is not v$version"; exit 1; }
+      - name: Install Rust and musl
+        run: |
+          rustup toolchain install stable --profile minimal --target "$TARGET"
+          rustup default stable
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+      - run: cargo test --locked -p akaito-protocol -p akaito-daemon
+      - run: cargo build --release --locked -p akaito-daemon --bin akaito --target "$TARGET"
+      - name: Package the static binary
+        run: |
+          binary=target/$TARGET/release/akaito
+          file "$binary" | grep -E 'statically linked|static-pie linked'
+          "$binary" --version
+          mkdir dist
+          tar -czf "dist/akaito-${{ matrix.arch }}-linux.tar.gz" --owner=0 --group=0 \
+            -C "$(dirname "$binary")" akaito -C "$GITHUB_WORKSPACE" LICENSE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: akaito-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create the release
+        working-directory: dist
+        run: |
+          sha256sum *.tar.gz > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --generate-notes --title "Akaito CLI $GITHUB_REF_NAME" \
+            *.tar.gz SHA256SUMS

@@ -6,6 +6,28 @@ Chat with a department’s coordinator while named workers handle coding
 issues in Git worktrees on your machine. Each issue records who did what.
 Try it first with a simulation that needs no model account.
 
+## Install the CLI
+
+The `akaito` CLI runs on the machine where agents work. Releases have static
+binaries for x86-64 and ARM64 Linux. Git is required at `/usr/bin/git`.
+
+```bash
+(
+  set -e
+  cd "$(mktemp -d)"
+  file=akaito-$(uname -m)-linux.tar.gz
+  url=https://github.com/panitdev/akaito/releases/latest/download
+  curl -fLO "$url/$file" -O "$url/SHA256SUMS"
+  sha256sum --check --ignore-missing SHA256SUMS
+  tar -xzf "$file" akaito
+  install -Dm755 akaito ~/.local/bin/akaito
+  ~/.local/bin/akaito --version
+)
+```
+
+Add `~/.local/bin` to `PATH` if needed. The server is built from source, as
+described next.
+
 ## Build from a clean clone
 
 Start both Bash terminals at the project root as a regular Linux user.
@@ -183,3 +205,7 @@ This checks formatting, lint, builds, Rust tests and browser tests including
 local server and daemon integration. It uses simulated runtimes. The
 [real Codex check](docs/codex.md#m5-proof) is separate and requires a
 disposable repository, an existing login and manual approval decisions.
+
+## License
+
+[Apache-2.0](LICENSE)

@@ -1,11 +1,16 @@
 # Akaito progress
 
-## Current milestone · v1 passed, stretch goals on hold
+## Current milestone · v1 passed, CLI releases
 
 M0–M5 and M7 passed. The owner removed M6. Offline `claude --help`
 confirms streaming but leaves login permission unclear. Resolve
-[Q6](QUESTIONS.md#q6--claude-code-login-permission-open) before Claude,
-GPUI or Compose. No Claude login was used.
+[Q6](QUESTIONS.md#q6--claude-code-login-permission-open) before Claude.
+No Claude login was used.
+
+On 2026-12-27 the owner chose Apache-2.0 and a public repository, and set
+the order to CLI releases, the Compose app for Android, then GPUI.
+A `v*` tag runs `.github/workflows/release.yml`, which tests the daemon and
+publishes static Linux binaries for x86-64 and ARM64.
 
 ## M7 handoff · passed
 

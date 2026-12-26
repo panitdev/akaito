@@ -31,4 +31,4 @@ Write what is missing, why, and the options in `QUESTIONS.md`. Continue only wit
 - Before each commit, run formatting, linting and the affected tests. At each gate, run everything.
 - Prefer simple code. Do not add an abstraction with only one use, except the runtime adapter.
 - User-facing text supports English and Korean.
-- No `LICENSE` file until the owner chooses one.
+- The project uses Apache-2.0, chosen by the owner on 2026-12-27.

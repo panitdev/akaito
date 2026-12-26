@@ -24,6 +24,7 @@ const HELP: &str = "Akaito · Local daemon / 로컬 데몬
   akaito mcp         Relay runtime stdio (internal).
                      런타임 표준 입출력을 중계합니다(내부용).
   akaito --help      Show this help. 이 도움말을 표시합니다.
+  akaito --version   Show the version. 버전을 표시합니다.
 
 AKAITO_SERVER        Server origin / 서버 주소 (http://localhost:3210)
 AKAITO_MACHINE_NAME  Display name / 기기 표시 이름 (Akaito)
@@ -103,6 +104,9 @@ async fn execute() -> Result<()> {
     match args.as_slice() {
         [command] if command == "mcp" => mcp::relay_stdio().await?,
         [command] if command == "--help" => print_status(HELP),
+        [command] if command == "--version" => {
+            print_status(concat!("akaito ", env!("CARGO_PKG_VERSION")));
+        }
         [command] if command == "run" => {
             let script = setting("AKAITO_FAKE_SCRIPT")?;
             let fake = fake::Config::load(script.as_deref().map(Path::new))

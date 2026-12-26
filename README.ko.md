@@ -6,6 +6,28 @@
 작업 트리를 사용합니다. 각 이슈에서 작업자의 이름과 작업 내역을 확인할 수
 있습니다. 첫 실습은 모델 계정 없이 시뮬레이션으로 진행합니다.
 
+## CLI 설치하기
+
+`akaito` CLI는 에이전트가 작업할 머신에서 실행합니다. 릴리스에서 Linux x86-64와
+ARM64용 정적 바이너리를 제공합니다. Git이 `/usr/bin/git`에 있어야 합니다.
+
+```bash
+(
+  set -e
+  cd "$(mktemp -d)"
+  file=akaito-$(uname -m)-linux.tar.gz
+  url=https://github.com/panitdev/akaito/releases/latest/download
+  curl -fLO "$url/$file" -O "$url/SHA256SUMS"
+  sha256sum --check --ignore-missing SHA256SUMS
+  tar -xzf "$file" akaito
+  install -Dm755 akaito ~/.local/bin/akaito
+  ~/.local/bin/akaito --version
+)
+```
+
+필요하면 `~/.local/bin`을 `PATH`에 추가하세요. 서버는 아래 안내에 따라 소스에서
+빌드합니다.
+
 ## 새로 복제한 저장소에서 빌드하기
 
 Linux 일반 사용자로 Bash 터미널 두 개를 열고 각각 프로젝트 루트로 이동하세요.
@@ -188,3 +210,7 @@ scratch=$(mktemp -d "${TMPDIR:-/tmp}/ak-test.XXXXXXXX") &&
 테스트를 실행합니다. 런타임은 모의 실행입니다.
 별도의 [실제 Codex 검증](docs/codex.md#m5-proof)에는 실습용 저장소와 기존
 로그인이 필요하며 승인 요청을 직접 검토해야 합니다.
+
+## 라이선스
+
+[Apache-2.0](LICENSE)

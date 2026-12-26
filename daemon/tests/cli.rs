@@ -115,11 +115,18 @@ async fn help_and_bad_arguments_never_need_configuration_or_echo_input() {
     let cli = || cli(temp.path());
     check(cli().arg("--help"), true, "akaito repo add .").await;
     check(cli().arg("--help"), true, "AKAITO_CODEX_BIN").await;
+    let version = cli().arg("--version").output().await.unwrap();
+    assert!(version.status.success() && version.stderr.is_empty());
+    assert_eq!(
+        version.stdout,
+        concat!("akaito ", env!("CARGO_PKG_VERSION"), "\n").as_bytes()
+    );
     for args in [
         &[][..],
         &["pair"],
         &["pair", CODE, "SECRET"],
         &["mcp", CODE],
+        &["--version", "SECRET"],
         &["run", "SECRET"],
         &["repo", "add", "SECRET"],
         &["repo", "add", ".", CODE],
