@@ -143,6 +143,46 @@ directly. The full screen flow is still pending.
   a cookie changes between pages of a machine's repositories. The author
   is fixing index polling and a timing failure in the older-pages test.
   The latter observed six reads instead of five under load.
+- The client reviewer cleared both fixes. I ran the web checks on port
+  4189, then `bun run test tests/data.spec.ts --repeat-each=8 --workers=4`
+  on the same port. All 53 tests and 64 repetitions passed. The four
+  browser checks with real accounts passed again. In an additional
+  check I registered 51 disposable repositories on one daemon. The first
+  attempt switched accounts while the detail was also polling. It got
+  401 during sign-out, ending the session early. With just the index
+  mounted I switched after the first machine page. Both repository reads
+  returned 404. The next departments poll returned 404 and the old
+  workspace closed with the correct account-change signal.
+
+### Screen integration plan
+
+I ran the merged client and shared UI through the web checks with
+`AKAITO_TEST_PORT=4187 bun run test`. All 69 tests passed.
+
+Use the [browser](docs/browser.md), [data](docs/browser-data.md) and
+[UI](docs/browser-ui.md) contracts. These three independent changes all
+consume the same committed types. Verify them in isolation against the
+scene fixture before integrating them into the account entry point.
+
+- `m3_shell` owns the sidebar, workspace menu, drawer and page frame
+  in `product/shell.tsx` and scoped CSS. Under the provider,
+  `Shell` takes the current `route`, `account`, `onSignOut` and a
+  `children(route, onMenu)` renderer. The shell resolves Open workspace,
+  handles index states and supplies the same menu control to each page.
+- `m3_setup` owns the welcome, machines, new department and department
+  settings views in `product/setup.tsx` and scoped CSS. `Setup` takes
+  `route` and `onMenu`. Key settings forms by department, leave drafts
+  intact during polling and use only advertised repository and runtime IDs.
+- `m3_run` owns progress and approval controls in `product/run.tsx`
+  and scoped CSS. `RunProgress` takes the `run` and its `progress` from
+  `useRun`. `ApprovalCard` takes the `approval` and matching `actor`.
+  Keep human approval separate from daemon acknowledgement and render
+  runtime data only as text. Show pending decisions outside the collapsible
+  progress area. Include the history warning on a new session.
+
+Next connect the verified account, complete the department, list and issue
+pages, then run the browser flow and visual matrix. The bundle-size advisory
+from the original sign-in build is still present.
 
 ## M2 daemon
 
