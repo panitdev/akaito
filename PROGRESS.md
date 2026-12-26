@@ -617,6 +617,37 @@ the notice stayed at y = 420 px. There were no running animations and
 all six motion checks passed. Wait for the three cards and the named
 worker in the notice before comparison.
 
+The approval merge is on main in `877a6bc`. I repeated the geometry,
+overflow, motion and touch checks at all ten widths twice after all
+three cards loaded. All passed. I brought `m3-navigation` up to this
+revision and ran both suites on port 4183 with the real entry point.
+All 99 regular tests and both serial live integrations passed. The 11
+navigation tests are on main in `a330d8c`.
+
+- `m3_live_timing` supplied `4063775`. A successful debug password
+  request under CPU contention can take over six seconds. Wait for
+  the actual 201 or 200 before the existing five-second heading checks.
+  Keep a 20-second bound per request, a separate 60-second cap on the
+  whole restart test and at most two live workers by default. The
+  reviewer cleared the change. My web build, formatting, lint and
+  `bun run test:integration --repeat-each=2` passed in the worktree
+  and on the merge. I separately used `--workers=4 --repeat-each=2` with
+  a temporary server wrapper pinning the four debug servers to CPU 0.
+  All four passed with the normal sandboxed Chromium settings.
+- `review_m3_story` found the chat check took place during approval with
+  a spare slot. The updated test uses one slot, checks the queued
+  comment during approval, then chats while the only worker is running.
+  It verifies the same active run and rechecks history loss after
+  reopening the issue. Review cleared. My full proof is next.
+- `m3_matrix` produced the 84 comparison pairs under
+  `test-results/web-layout/` in its worktree. `review_m3_matrix` is
+  comparing the screens against the reference. I confirmed a role
+  placement issue in the live and sample views. The coordinator label
+  immediately followed the assigned worker's name. `m3_attribution`
+  is correcting this. `m3_setup_tests` is covering pairing and settings.
+  Check the final matrix and add focused interaction regressions before
+  the gate.
+
 ## M2 daemon
 
 **M2 resumed on 2026-12-26 at 04:16 UTC.**
