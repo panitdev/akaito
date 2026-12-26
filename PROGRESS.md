@@ -33,8 +33,8 @@ owner questions. M5 and M6 still need the real checks under Q2.
   focus, keeping same-owner drafts and scroll. Clear the workspace on
   sign-out or a different account.
 - Show a pairing code only following an explicit request. Creating one
-  invalidates earlier codes. Keep it in memory. Add the server origin if
-  it differs from the CLI default and show `akaito run` after registration.
+  invalidates earlier codes. Keep it in memory. Always include the server
+  origin and show `akaito run` after registration.
   The static layout omits the foreground command, which is needed for
   the connection and repository advertisement.
 - The sample labels, agents and commands in the layout are examples.
@@ -183,6 +183,84 @@ scene fixture before integrating them into the account entry point.
 Next connect the verified account, complete the department, list and issue
 pages, then run the browser flow and visual matrix. The bundle-size advisory
 from the original sign-in build is still present.
+
+The three screen authors are working independently from `10ce9ac`. I
+verified the disposable, local Vite entry and the scene fixture with
+`cd web && AKAITO_TEST_PORT=4190 bun run playwright test --config test-results/proof.config.ts`.
+This checks the test mount. Its results do not count as screen coverage.
+Charlotte's approval control fixes the two button variants and has a
+shared disabled property. Use the design's custom card option for
+per-choice retry behavior, countdown and a single primary action.
+
+I rehearsed the live slice through the owner API, using a paired CLI
+with a temporary `AKAITO_FAKE_SCRIPT`. The coordinator opened and started
+one issue. I sent another chat and got its response while the worker was
+waiting for a decision. I posted a comment, allowed once and waited for
+a text delta. Stop returned `canceling` immediately. A 2,350 ms scripted
+delay produced a confirmed `canceled` at 2.41 s with the issue still in
+progress. Continue kept the worker, reported history loss and requested
+review. The home thread had exactly two attempts and two linked notices.
+
+An unacknowledged human comment still has `delivery: queued` on its
+original canceled run. The next attempt includes recent messages in
+context. The old attempt cannot confirm receipt. Label this unconfirmed
+when its target ends. Do not say a worker is still about to see it.
+The actual browser interaction test is pending.
+
+I measured the sign-in JavaScript in an in-memory Vite build. Loading
+the workspace picker after sign-in lowered the initial bundle from
+522.5 kB to 422.0 kB. Keep that split when connecting the entry point.
+
+I reproduced a layout diagnostic on the real 1 px screen-reader labels
+and Radix's hidden form mirror in the issue card and repository picker.
+`m3-layout` has a small test-only integration change. It excludes
+fully clipped text and the non-tabbable native mirror. Tests still
+report a clipped button, a one-pixel focusable select, visible overflow,
+CSS animation and script-driven movement. I saw the regression fail
+before the change. The 69 web tests passed on port 4186 afterward.
+I also verified the accessible issue link names and selecting an option
+with the keyboard on mobile. Review pending.
+
+I ran the isolated setup entry with Chromium, the actual server and
+the foreground CLI. I started at the normal account form. I verified
+the displayed origin, an explicit code, replay rejection and clearing
+the code before the CLI first connected. I registered a disposable
+repository and ran the daemon. After it came online I created the first
+department, renamed it, cleared a Korean coordinator override, changed
+the limit, canceled a revocation and then confirmed it. The daemon
+exited and the dirty source checkout stayed intact. This check used
+the isolated setup page in place of the final navigation.
+
+### First screen reviews
+
+- `review_m3_layout` cleared the layout diagnostic in `199ffcc`. I
+  verified that dropping either the ARIA or tab-order safeguard on the
+  hidden form mirror would now fail the regression. All 69 simulated
+  cases plus my isolated keyboard and screen-reader check passed again.
+- `review_m3_setup` caught two problems in the first implementation.
+  Omitting the origin for localhost could send a code to a previously
+  configured server. My browser check failed on the default origin and
+  passed on a custom port. Pinning the origin fixed both. I verified the
+  copied command stays on one line and the instructions scroll in short
+  drawers. I reran the live setup proof. All 69 simulated tests and 32
+  isolated tests passed in `m3-setup` with `AKAITO_TEST_PORT=4182`.
+  The reviewer cleared `3dc53b7`. New machine registrations do not
+  identify the code consumed. Clear the display on any new registration
+  and describe only the observed state.
+- `review_m3_run` found that a moving window of 300 events restarted the
+  reveal of the entire retained message. On four consecutive updates
+  I observed four replacement rows and opacity zero each time. The end
+  of a run could also close a focused tool. The author is correcting
+  both. A separate real-server check at 390 px interrupted an approval
+  POST, blocked an opposite choice after navigation and accepted an
+  explicit retry. Streaming, stopping, stopped, history loss and the next
+  successful attempt all appeared in the isolated run controls.
+- `review_m3_shell` found that a machines failure could block an entire
+  direct issue link. I reproduced this and the loss of focus on both
+  ordinary and portaled drafts during ownership checks. The author is
+  fixing both. Preserve focus only for the same visible target and owner.
+- `m3_textarea` is verifying the published Charlotte multiline control
+  needed for new issue bodies. It owns only the web dependency manifests.
 
 ## M2 daemon
 
