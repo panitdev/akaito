@@ -440,6 +440,47 @@ changes use the committed browser, data and screen contracts above.
 Then add repeatable setup, interaction and live fake tests. Repeat all
 checks using the real entry point before accepting the milestone.
 
+### Final review of the department and list screens
+
+- The first rapid keyboard sequence failed four times in my combined
+  preview. A closing department filter moved focus out of the creation
+  dialog, 12 ms after the title got focus in one trace. Suppress this
+  restoration only once focus is in a dialog. The list reviewer checked
+  this guard, Escape, normal selection and immediate title typing.
+- My local Playwright cases for fast and ordinary filtering, delayed
+  receipt replay with and without eviction, 53 attempts and a rolling
+  chat window all passed twice with two workers. After replaying the
+  old receipt, earlier messages showed exactly one historical copy.
+  The author also removed blank turns while waiting for older attempts.
+  The home reviewer cleared both fixes.
+- In my check of past worker names I mistakenly looked for a second
+  link inside the notice link. The first attempts timed out. I checked
+  that the notice itself had the role and the expected hash, then
+  followed it. Both histories passed in the combined preview against
+  the paired CLI. Clicking through and returning caused zero writes.
+- The author's home run in the older worktree detected the sidebar
+  replacement again. The old shell passed 54 isolated checks and failed
+  the reduced motion check after a fast reply. I brought in `4dfd031`
+  and kept the original check. I reran both suites on port 4181.
+  All 69 regular and 55 isolated tests passed, including both motion
+  preferences. On port 4183 I got 69 regular and 70 isolated passes
+  for boards, reviews, the inbox and issue creation.
+  The combined web suite at `7031afe` plus `e317fd9` passed 69 tests
+  on port 4187.
+
+### Account integration
+
+- `m3_entry` will connect the verified workspace to the shell. Keep
+  the chooser and account forms at the root. Load the workspace and
+  product lazily. Check identity changes with open portals and drafts.
+- `m3_hints` will carry the shared waiting state to chat links, issue
+  details and run progress. Keep the actual approval records and the
+  issue status menu independent from the display label. Use the
+  existing reads and keep both panel interfaces stable.
+- Run the full screenshot matrix on the authenticated build. Add
+  committed tests for the paired live slice and UI behavior alongside
+  those comparisons. Use the same real entry point in each test.
+
 ## M2 daemon
 
 **M2 resumed on 2026-12-26 at 04:16 UTC.**

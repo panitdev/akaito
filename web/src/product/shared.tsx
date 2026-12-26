@@ -63,6 +63,12 @@ const glyph: Record<Status, ReactNode> = {
   starting: <path d="m5 3 7 5-7 5z" />,
   running: <path d="M1.5 9.5C3 3.5 6 3.5 8 8s5 4.5 6.5-1.5" />,
   waiting_approval: <path d="M8 2.5v6M8 12.5v.1" />,
+  waiting_machine: (
+    <>
+      <rect x="2" y="3" width="12" height="8" rx="1.5" />
+      <path d="M6 14h4" />
+    </>
+  ),
   canceling: (
     <>
       {ring}
@@ -125,15 +131,16 @@ export function IssueCard({
   issue,
   current,
   hint,
+  status = issueState(issue),
 }: {
   workspaceId: string;
   issue: Issue;
   current?: boolean;
   hint?: string;
+  status?: Status;
 }) {
   const { worker, department_id, department_name, opened_by, initiated_by } =
     issue;
-  const state = issueState(issue);
   const ko = language === "ko";
   return (
     <a
@@ -145,7 +152,7 @@ export function IssueCard({
       })}
       aria-current={current || undefined}
     >
-      <StatusGlyph status={state} decorative={!hint} />
+      <StatusGlyph status={status} decorative={!hint} />
       <bdi className="issue-title">{issue.title}</bdi>
       <span className="meta">
         <bdi className="num">{issueNumber(issue)}</bdi>
@@ -160,9 +167,11 @@ export function IssueCard({
             </span>
           </>
         ) : (
-          <span className="sr-only">{ko ? "작업자 없음" : "No worker"}</span>
+          <span className="sr-only">
+            <bdi>{department_name}</bdi> · {ko ? "작업자 없음" : "No worker"}
+          </span>
         )}
-        <span className="cut">· {hint || statusLabel(state)}</span>
+        <span className="cut">· {hint || statusLabel(status)}</span>
       </span>
       <span className="sr-only">
         {ko ? "작성자 " : "Opened by "}
