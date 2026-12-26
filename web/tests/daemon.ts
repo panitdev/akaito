@@ -89,19 +89,24 @@ async function startDaemon(
   expect(replay.stderr.startsWith("Request a new pairing code.")).toBe(true);
   expect(cli(["repo", "add", "."]).status, "repo add").toBe(0);
 
-  const child = spawn(binary, ["run"], {
-    cwd: repo,
-    env,
-    stdio: ["ignore", "ignore", "pipe"],
-  });
-  const daemon = track(child);
   let diagnostic = "";
-  child.stderr.setEncoding("utf8").on("data", (text) => {
-    diagnostic = (diagnostic + text).slice(-512);
+  const daemon = track(() => {
+    const child = spawn(binary, ["run"], {
+      cwd: repo,
+      env,
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    diagnostic = "";
+    child.stderr.setEncoding("utf8").on("data", (text) => {
+      diagnostic = (diagnostic + text).slice(-512);
+    });
+    return child;
   });
   return {
     repo,
     data,
+    signal: daemon.signal,
+    restart: daemon.restart,
     dispose: daemon.dispose,
     async expectRevoked() {
       const [status] = await daemon.wait();
@@ -118,7 +123,7 @@ async function startDaemon(
   };
 }
 
-type Owner = Awaited<ReturnType<typeof register>>;
+export type Owner = Awaited<ReturnType<typeof register>>;
 
 export const test = base.extend<{
   script: object;
@@ -126,6 +131,7 @@ export const test = base.extend<{
     owner: Owner;
     other: Owner;
     daemon: Awaited<ReturnType<typeof startDaemon>>;
+    restartServer: () => Promise<void>;
   };
 }>({
   script: {},
@@ -137,13 +143,13 @@ export const test = base.extend<{
     try {
       const env = await serverEnvironment(join(root, "server"));
       const origin = env.AKAITO_ORIGIN;
-      await withServer(env, async () => {
+      await withServer(env, async (restartServer) => {
         const owner = await register(browser, origin, false);
         const other = await register(browser, origin, true);
         const { code } = await workspaceApi(owner)("pairing-codes", {}, 201);
         const daemon = await startDaemon(root, origin, code, script);
         try {
-          await use({ owner, other, daemon });
+          await use({ owner, other, daemon, restartServer });
         } finally {
           await daemon.dispose();
           await owner.page.close();

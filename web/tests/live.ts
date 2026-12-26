@@ -20,48 +20,83 @@ export async function serverEnvironment(data: string) {
   };
 }
 
-export function track(child: ChildProcess) {
+export function track<T extends ChildProcess>(launch: () => T) {
+  const start = () => {
+    const child = launch();
+    return { child, closed: once(child, "close").catch(() => [null]) };
+  };
+  let current = start();
+  let disposed = false;
   const stop = () => {
+    disposed = true;
+    const { child } = current;
     if (child.exitCode === null && child.signalCode === null)
       child.kill("SIGKILL");
   };
   // On worker exit stop owned children before removing their fixture directory.
   process.prependOnceListener("exit", stop);
-  const closed = once(child, "close").catch(() => [null]);
   const wait = async () => {
     const limit = AbortSignal.timeout(10_000);
-    const result = await Promise.race([closed, once(limit, "abort")]);
+    const result = await Promise.race([current.closed, once(limit, "abort")]);
     limit.throwIfAborted();
     return result;
   };
+  const signal = (name: "SIGKILL" | "SIGSTOP" | "SIGCONT") => {
+    const { child } = current;
+    if (
+      disposed ||
+      child.exitCode !== null ||
+      child.signalCode !== null ||
+      !child.kill(name)
+    )
+      throw Error(`Cannot send ${name} to the fixture process`);
+  };
   return {
     wait,
+    signal,
+    get stdout(): T["stdout"] {
+      return current.child.stdout;
+    },
+    async restart() {
+      signal("SIGKILL");
+      expect(await wait()).toEqual([null, "SIGKILL"]);
+      // Playwright can begin teardown during the wait if the test times out.
+      if (disposed) throw Error("Fixture already disposed");
+      current = start();
+    },
     async dispose() {
       stop();
-      process.off("exit", stop);
       await wait();
+      process.off("exit", stop);
     },
   };
 }
 
 export async function withServer<T>(
   env: NodeJS.ProcessEnv,
-  run: () => Promise<T>,
+  run: (restartServer: () => Promise<void>) => Promise<T>,
 ) {
   const binary = process.env.AKAITO_TEST_SERVER;
   if (!binary) throw Error("Run ./scripts/check to set AKAITO_TEST_SERVER");
-  const child = spawn(binary, {
-    cwd: "..",
-    env,
-    stdio: ["ignore", "pipe", "inherit"],
-  });
-  const server = track(child);
-  try {
+  const server = track(() =>
+    spawn(binary, {
+      cwd: "..",
+      env,
+      stdio: ["ignore", "pipe", "inherit"],
+    }),
+  );
+  const listening = async () => {
     // The server announces its origin only after successfully binding the port.
-    const output = createInterface({ input: child.stdout });
+    const output = createInterface({ input: server.stdout });
     const [ready] = await Promise.race([once(output, "line"), server.wait()]);
     expect(ready).toBe(`Akaito · ${env.AKAITO_ORIGIN}`);
-    return await run();
+  };
+  try {
+    await listening();
+    return await run(async () => {
+      await server.restart();
+      await listening();
+    });
   } finally {
     await server.dispose();
   }
