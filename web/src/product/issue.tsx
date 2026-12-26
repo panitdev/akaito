@@ -383,8 +383,8 @@ function change(
       ) : (
         <ActorMark actor={actor} small />
       )}
-      <span>
-        {sentence} · {roleLabel(actor.kind)}
+      <span className="break-keep text-balance">
+        <span className="capitalize">{roleLabel(actor.kind)}</span> · {sentence}
         {initiated_by.id !== actor.id && (
           <>
             {" "}
@@ -725,11 +725,10 @@ export function IssuePane({
                       <b>
                         <bdi>{issue.worker.name}</bdi>
                       </b>
-                      {workerState === "running"
-                        ? t("is working", "작업 중")
-                        : workerState
-                          ? statusLabel(workerState)
-                          : roleLabel("worker")}
+                      <span>
+                        {roleLabel(issue.worker.kind)}
+                        {workerState && <> · {statusLabel(workerState)}</>}
+                      </span>
                     </>
                   ) : (
                     <>
@@ -744,13 +743,16 @@ export function IssuePane({
                   <b>
                     <bdi>{issue.opened_by.name}</bdi>
                   </b>
-                  {!data.body && roleLabel(issue.opened_by.kind)}
-                  {issue.opened_by.id !== issue.initiated_by.id && (
-                    <>
-                      {t("for", "요청자")}
-                      <bdi>{issue.initiated_by.name}</bdi>
-                    </>
-                  )}
+                  <span>
+                    {roleLabel(issue.opened_by.kind)}
+                    {issue.opened_by.id !== issue.initiated_by.id && (
+                      <>
+                        {" "}
+                        · {t("for ", "요청자 ")}
+                        <bdi>{issue.initiated_by.name}</bdi>
+                      </>
+                    )}
+                  </span>
                 </span>
                 <span>
                   <code dir="auto">{data.repository.name}</code>
