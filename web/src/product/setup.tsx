@@ -17,7 +17,7 @@ import {
   SelectValue,
 } from "@charlotte-ui/select";
 import { Ban, Monitor, SlidersHorizontal } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FocusEvent, type FormEvent } from "react";
 import { Loading, Problem } from "../feedback";
 import { language, text } from "../text";
 import { useAction, useDepartment, useWorkspace } from "./data";
@@ -73,6 +73,13 @@ function labels(items: { id: string; name: string }[]) {
     duplicates.has(visible(name)) ? name + " · " + id : name;
 }
 
+// Wrapping Tab in a Charlotte dialog moves focus without scrolling.
+// Keep pointer targets still between pressing and releasing the button.
+function revealPairingControl(event: FocusEvent<HTMLElement>) {
+  if (event.target.matches(":focus-visible"))
+    event.target.scrollIntoView({ block: "center" });
+}
+
 function Steps({ welcome = false }: { welcome?: boolean }) {
   const { machines, workspace } = useWorkspace();
   const { pair, error, busy } = useAction();
@@ -126,13 +133,22 @@ function Steps({ welcome = false }: { welcome?: boolean }) {
     active.find((m) => m.id === added) ??
     (welcome ? (ready ?? active[0]) : null);
   const generateButton = (
-    <Button variant="outline" size="sm" disabled={busy} onClick={generate}>
+    <Button
+      variant="outline"
+      size="sm"
+      autoFocus={!welcome && !expired && !machine}
+      disabled={busy}
+      onClick={generate}
+    >
       {busy ? t("Generating…", "생성 중…") : t("Generate code", "코드 생성")}
     </Button>
   );
   const create = t("Create", "만들기");
   return (
-    <div className="list setup-steps">
+    <div
+      className="list setup-steps"
+      onFocus={welcome ? undefined : revealPairingControl}
+    >
       <section>
         <span className="step-number">1</span>
         <b>{t("Pair your machine", "내 머신 연결")}</b>
@@ -264,7 +280,7 @@ function Machines({ onMenu }: Menu) {
               )}
             </DialogDescription>
             {open && <Steps />}
-            <DialogFooter>
+            <DialogFooter onFocus={revealPairingControl}>
               <DialogClose asChild>
                 <Button variant="outline">{t("Close", "닫기")}</Button>
               </DialogClose>
@@ -398,7 +414,9 @@ function MachineRow({ machine, label }: { machine: Machine; label: string }) {
               {action.error && <Problem>{action.error}</Problem>}
               <DialogFooter>
                 <DialogClose asChild>
-                  <Button variant="outline">{cancel}</Button>
+                  <Button autoFocus variant="outline">
+                    {cancel}
+                  </Button>
                 </DialogClose>
                 <Button
                   disabled={action.busy}

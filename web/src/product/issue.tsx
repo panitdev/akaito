@@ -113,7 +113,9 @@ function Fresh({
         {error && <Problem>{error}</Problem>}
         <DialogFooter>
           <DialogClose asChild>
-            <Button variant="outline">{t("Cancel", "취소")}</Button>
+            <Button autoFocus variant="outline">
+              {t("Cancel", "취소")}
+            </Button>
           </DialogClose>
           <Button
             disabled={disabled}
