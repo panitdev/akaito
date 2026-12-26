@@ -1,0 +1,78 @@
+.product .board {
+  display: grid;
+  gap: 22px;
+  align-content: start;
+  padding: 16px 14px;
+}
+
+.product .issue-group {
+  margin-bottom: 22px;
+}
+
+.product .issue-row-title > .cut {
+  display: block;
+}
+
+.product .issue-filter {
+  max-width: min(40vw, 280px);
+}
+
+.product .issue-filter .invisible {
+  max-width: 100%;
+}
+
+.product.issue-filters [role="menuitemradio"] {
+  cursor: pointer;
+}
+
+.product .stack.inbox {
+  gap: 28px;
+}
+
+.product .inbox .row {
+  flex-wrap: wrap;
+}
+
+.product .inbox-link:hover b {
+  text-decoration: underline;
+}
+
+.product .review-result {
+  margin-block: 12px;
+}
+
+.product .review-result p[dir] {
+  white-space: pre-wrap;
+}
+
+.product.new-issue form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+
+.product.new-issue .field {
+  max-width: none;
+  min-width: 0;
+}
+
+.product.new-issue textarea {
+  min-height: 108px;
+  max-height: 36dvh;
+  resize: vertical;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: none;
+}
+
+.product.new-issue textarea:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+@media (max-width: 820px) {
+  .product .inbox-link {
+    min-height: 44px;
+  }
+}

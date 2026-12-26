@@ -1,4 +1,5 @@
 import { language } from "../text";
+import type { useWorkspace } from "./data";
 import type {
   ActorKind,
   Issue,
@@ -55,20 +56,37 @@ export function runtimeLabel(runtime: Runtime, lang = language) {
   }[runtime];
 }
 
-export type Status = IssueStatus | RunStatus | "stopped";
+export type Status = IssueStatus | RunStatus | "stopped" | "waiting_machine";
 
 // Both are "canceled" on the wire. Stopping a run leaves its issue open.
 export function runState(status: RunStatus) {
   return status === "canceled" ? "stopped" : status;
 }
 
-export function issueState(issue: {
-  status: IssueStatus;
-  latest_run: { status: RunStatus } | null;
-}): Status {
+export function issueState(
+  issue: {
+    status: IssueStatus;
+    latest_run: { status: RunStatus; id?: string } | null;
+  },
+  index?: Pick<
+    ReturnType<typeof useWorkspace>,
+    "approvals" | "loading" | "error" | "partial"
+  >,
+): Status {
   const run = issue.latest_run;
   if (!run) return issue.status;
   switch (run.status) {
+    case "waiting_approval":
+      // A decision leaves the pending list before the machine acknowledges
+      // it. Only a complete, successful list can establish that absence.
+      return run.id &&
+        index &&
+        !index.loading &&
+        !index.error &&
+        !index.partial.approvals &&
+        !index.approvals.some((a) => a.run_id === run.id)
+        ? "waiting_machine"
+        : run.status;
     case "succeeded":
     case "failed":
     case "canceled":
@@ -93,6 +111,7 @@ export function statusLabel(status: Status, lang = language) {
     starting: ko ? "시작 중" : "Starting",
     running: ko ? "실행 중" : "Running",
     waiting_approval: ko ? "승인 필요" : "Needs approval",
+    waiting_machine: ko ? "머신 응답 대기 중" : "Waiting for the machine",
     canceling: ko ? "중지 중" : "Stopping",
     succeeded: ko ? "성공" : "Succeeded",
     failed: ko ? "실패" : "Failed",
