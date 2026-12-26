@@ -96,6 +96,8 @@
 }
 
 .product .scroll {
+  /* Keep absolutely positioned screen-reader labels inside this scroller. */
+  position: relative;
   flex: 1;
   overflow-y: auto;
   scrollbar-width: thin;
