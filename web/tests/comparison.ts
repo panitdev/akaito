@@ -51,6 +51,19 @@ export async function inspectLayout(page: Page) {
     );
     for (const element of elements) {
       const style = getComputedStyle(element);
+      // Tailwind screen-reader labels and Radix's native form mirror are
+      // deliberately clipped. Still check the visible trigger and any
+      // clipped control reachable by keyboard.
+      if (
+        style.position === "absolute" &&
+        style.width === "1px" &&
+        style.height === "1px" &&
+        (style.clipPath === "inset(50%)" ||
+          style.clip === "rect(0px, 0px, 0px, 0px)") &&
+        ((!element.matches(targets) && !element.hasAttribute("tabindex")) ||
+          element.matches('select[aria-hidden="true"][tabindex="-1"]'))
+      )
+        continue;
       if (
         element.clientWidth &&
         element.scrollWidth > element.clientWidth &&

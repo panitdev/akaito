@@ -378,10 +378,20 @@ test("layout diagnostics locate nested overflow, small controls and motion", asy
     <style>
       @keyframes move { to { transform:translateX(8px) } }
       #runner { animation:move 1s linear infinite }
+      .tiny { position:absolute; box-sizing:border-box; width:1px; height:1px;
+              padding:0; border:0; overflow:hidden; white-space:nowrap }
+      .tiny:where(span, button) { clip-path:inset(50%) }
+      select.tiny { clip:rect(0,0,0,0) }
     </style>
     <div id="scroll" style="overflow:auto;width:100px"><div style="width:250px">Nested overflow</div></div>
     <button style="width:32px;height:32px" aria-label="Close"></button>
     <button hidden>Hidden</button>
+    <span class="tiny">Accessible label</span>
+    <select class="tiny" aria-hidden="true" tabindex="-1" id="mirror"></select>
+    <select class="tiny" aria-hidden="true" id="focusable"></select>
+    <select class="tiny" tabindex="-1" id="exposed"></select>
+    <button class="tiny">Tiny button</button>
+    <span class="tiny" style="clip-path:none">Visible spill</span>
     <p id="runner">Live</p>
     <p id="moving">Moving</p>
     <script>
@@ -397,6 +407,12 @@ test("layout diagnostics locate nested overflow, small controls and motion", asy
   expect(failures).toContain("Horizontal overflow 250 > 100 on div#scroll");
   expect(failures).toMatch(/Touch target.*"Close" at .*32×32/);
   expect(failures).not.toContain("Hidden");
+  expect(failures).not.toContain("Accessible label");
+  expect(failures).not.toContain("select#mirror");
+  expect(failures).toMatch(/Touch target.*select#focusable/);
+  expect(failures).toMatch(/Touch target.*select#exposed/);
+  expect(failures).toMatch(/Touch target.*"Tiny button"/);
+  expect(failures).toMatch(/Horizontal overflow.*"Visible spill"/);
   expect(failures).toContain("Active animation on p#runner");
   expect(failures).toContain("Motion across frames on p#moving");
 });
