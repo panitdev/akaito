@@ -1,0 +1,109 @@
+.product .setup-machines {
+  gap: 16px;
+}
+
+.product .setup-machine {
+  padding: 14px 16px;
+}
+
+.product .machine-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--done);
+}
+
+.product .machine-dot.off {
+  background: none;
+  border: 2px solid var(--muted-foreground);
+}
+
+.product .setup-repo {
+  padding: 10px 16px;
+}
+
+.product .setup-repo code {
+  max-width: 50%;
+  text-align: right;
+}
+
+/* The dialog scrolls. Keep the list tall enough for all setup steps. */
+.product .setup-steps {
+  min-height: min-content;
+}
+
+.product .setup-steps > section {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  gap: 4px 14px;
+  align-items: center;
+  padding: 18px;
+}
+
+.product .step-number {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border);
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.product .setup-steps :is(p, pre, .row) {
+  grid-column: 2 / -1;
+  min-width: 0;
+}
+
+.product .setup-steps section > .sm:not(.row) {
+  max-width: 24ch;
+  text-align: right;
+}
+
+.product .setup-steps pre {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--muted);
+  white-space: pre-wrap;
+  user-select: all;
+}
+
+.product .setup-steps pre span {
+  display: inline-block;
+  max-width: 100%;
+}
+
+.product .setup-steps pre + p {
+  margin-top: 8px;
+}
+
+.product .setup-limit .group {
+  width: 96px;
+}
+
+.product .setup-access {
+  max-width: 60ch;
+}
+
+@media (max-width: 480px) {
+  .product .setup-steps pre[dir="ltr"] {
+    padding-inline: 8px;
+    font-size: 12px;
+    letter-spacing: -0.02em;
+  }
+
+  .product .setup-steps section > .sm[role="status"] {
+    grid-column: 2 / -1;
+    max-width: none;
+    text-align: left;
+  }
+}
+
+/* Radix mirrors form values in clipped native selects. These form
+   fields submit through React and only the comboboxes are interactive. */
+.product .setup-settings select[aria-hidden="true"][tabindex="-1"] {
+  display: none;
+}
