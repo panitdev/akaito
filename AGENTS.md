@@ -18,7 +18,7 @@ Write what is missing, why, and the options in `QUESTIONS.md`. Continue only wit
 
 - Change files only in this repository. Sibling repositories in `..` (`herald`, `pyratite`, `charlotte`, `auth`, `faber`) are read-only references. Copy patterns, not secrets or data.
 - This will be open source. Do not copy substantial code from sibling repositories that have no license; write it here instead.
-- Do not push, publish, deploy, create remote resources or contact outside services beyond downloading dependencies and the runtime checks in M5 and M6.
+- Do not push, publish, deploy, create remote resources or contact outside services beyond downloading dependencies and the runtime checks in M5.
 - Do not read or copy credentials, including `~/.codex`, `~/.claude` and OpenCode's auth files.
 - Test real agents only in disposable repositories that you create.
 - Do not extend the scope. When all gates pass, continue with the stretch goals in `SPEC.md`, in order.

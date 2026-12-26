@@ -142,7 +142,7 @@ Capabilities: `resume`, `history_replay`, `steer`, `approval_kinds`, `mcp_transp
 - If a session cannot be resumed, start a new one from the issue, recent messages and the last result, and say so in the UI.
 - Runtimes use their own installed logins. Never read, copy or transmit their credentials.
 
-Order: a scriptable fake, then Codex app-server over stdio (generate its schema from the installed CLI), then ACP with OpenCode. The fake must be able to imitate a runtime with no steering, no resume and delayed cancellation.
+Order: a scriptable fake, then Codex app-server over stdio (generate its schema from the installed CLI). The fake must be able to imitate a runtime with no steering, no resume and delayed cancellation.
 
 ## 8. Milestones
 
@@ -156,10 +156,9 @@ Work in order. A milestone is done when its gate passes and all earlier gates st
 | M3 | 9–12 | Full fake slice | Browser test: chat stays usable while an issue runs; progress, approval, stop, continue and completion notice. Every screen matches the layout, checked as `design/DESIGN.md` says |
 | M4 | 12–15 | Failure matrix | Duplicate delivery, lost acknowledgement, disconnect, server restart, daemon crash, cancel while offline |
 | M5 | 15–19 | Real Codex | In a disposable repository: real edits, streaming, continue, interrupt, approval, and a coordinator that opens and starts an issue |
-| M6 | 19–22 | OpenCode over ACP | The same contract tests pass, and missing capabilities degrade visibly |
-| M7 | 22–24 | Handoff | A clean clone builds and runs from the README. Full test run passes. Limitations documented |
+| M7 | 19–21 | Handoff | A clean clone builds and runs from the README. Full test run passes. Limitations documented |
 
-Drop M6 first if time runs short. Never shorten M4 or M5 to reach it.
+M6 (OpenCode over ACP) was removed by the owner on 2026-12-26. M7 follows M5 and keeps its number.
 
 ### Stretch goals
 

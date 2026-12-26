@@ -2,29 +2,21 @@
 
 ## Current milestone · M4 failure matrix
 
-**Started 2026-12-26 at 06:50 UTC.** M0 through M3 passed. No open
-owner questions. M5 and M6 still require the real checks under Q2.
+**M0–M3 passed. M4 in progress.** The owner removed M6 on 2026-12-26.
+M5 retains Q2 authorization and leads directly to M7. No open questions.
 
 ### M4 plan
 
-1. Audit recovery ordering and current tests along three independent
-   paths. `m4_link_plan` checks lost replies and duplicate jobs.
-   `m4_restart_plan` checks actual process death, server restart and
-   cancellation offline. `m4_journal_plan` checks durable ownership
-   and the boundaries between local acceptance and terminal replay.
-2. Use the committed v1 protocol, journal, driver and API contracts.
-   Settle and commit the failure scenarios and any required shared test
-   interfaces before parallel implementation. Use disposable state and
-   the fake only. Do not introduce failure switches into production.
-3. Demonstrate duplicate delivery and lost acknowledgements across
-   actual reconnects, plus separate process restarts and offline Stop.
-   Check both sides for single execution, contiguous events, durable
-   decisions, retained edits, no extra messages or notices and no
-   automatic relaunch. Preserve reservations whenever termination is
-   unproven. Stop and consult the owner on ambiguous ownership.
-4. Review each substantial change independently. Reproduce findings,
-   resolve them with the author and repeat focused checks under load.
-   Run the full gate on main before M5.
+Use the existing v1 contracts and the scripted runtime. No production
+fault switches. Keep process controls and the WebSocket relay test-only.
+
+- `m4-wire` will drop replies around durable writes and duplicate frames
+  over loopback. Assert one execution, contiguous replay, one tool effect,
+  one result and one notice. Exercise journal recovery across reopen.
+- `m4-process` will restart the server and daemon independently. Verify
+  offline Stop, retained work and explicit continuation after a crash.
+- Each author tests and commits once. Merge passing branches, then run
+  `./scripts/check` on main before M5.
 
 ## M3 browser and fake runtime
 

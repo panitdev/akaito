@@ -45,4 +45,6 @@ Empty chat, issue with no worker, queued, stopping, stopped, failed, unknown aft
 
 ## Check
 
-Look at screenshots of every screen at 1440, 1000 and 390 px, in light and dark, in English and Korean, next to `layout.html`. Fix differences before passing M3. Nothing scrolls sideways, everything works by keyboard, touch targets are at least 44 px on small screens, and motion stops under reduced motion.
+After M3, the owner reviews the UI by hand. Agents do only the short check in `PROMPT.md` and do not repeat the full comparison below.
+
+For M3 (passed on 2026-12-26): look at screenshots of every screen at 1440, 1000 and 390 px, in light and dark, in English and Korean, next to `layout.html`. Fix differences before passing M3. Nothing scrolls sideways, everything works by keyboard, touch targets are at least 44 px on small screens, and motion stops under reduced motion.
