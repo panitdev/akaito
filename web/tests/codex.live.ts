@@ -1,7 +1,7 @@
 import { test } from "@playwright/test";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, openSync } from "node:fs";
 import {
   lstat,
   mkdir,
@@ -13,7 +13,10 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
+import { createInterface } from "node:readline/promises";
 import { setTimeout as delay } from "node:timers/promises";
+import { ReadStream } from "node:tty";
+import { isDeepStrictEqual } from "node:util";
 import type {
   Approval,
   DepartmentDetail,
@@ -132,41 +135,93 @@ async function verifyFiles(
   );
 }
 
-async function deny(api: Api, run: Run, approvalId: string) {
+type Task = { title: string; body: string };
+
+// Playwright workers have no stdin. Use the operator's terminal and require
+// a new answer for this request only. Never echo arbitrary native content.
+async function confirmTool(api: Api, request: Approval, task: Task) {
+  const lines = request.summary.split("\n");
+  const [, tool, args] = lines;
+  const { items }: Page<Issue> = await api("issues");
+  const issue = items[0];
+  check(
+    request.kind === "mcp" &&
+      lines.length === 3 &&
+      ((tool === "create_issue" &&
+        !items.length &&
+        isDeepStrictEqual(JSON.parse(args), task)) ||
+        (tool === "start_issue" &&
+          items.length === 1 &&
+          issue.run_id === request.run_id &&
+          issue.title === task.title &&
+          !issue.latest_run &&
+          isDeepStrictEqual(JSON.parse(args), { issue_id: issue.id }))),
+    "Unexpected coordinator tool or arguments",
+  );
+  const limit = Math.min(10 * 60_000, request.expires_at - Date.now());
+  if (limit <= 0) return false;
+  const key = randomUUID().slice(0, 8);
+  const input = new ReadStream(openSync("/dev/tty", "r"));
+  const terminal = createInterface({ input, terminal: false });
+  try {
+    console.log(
+      `${tool} · ${task.title} · proof.txt (FIRST)\nType ${key} to allow once. Any other answer denies.\n한 번 허용하려면 ${key} 입력, 그 외 거부`,
+    );
+    test.setTimeout(test.info().timeout + limit);
+    const answer = await terminal
+      .question("", { signal: AbortSignal.timeout(limit) })
+      .catch(() => "");
+    return answer === key;
+  } finally {
+    terminal.close();
+    input.destroy();
+  }
+}
+
+async function decide(api: Api, run: Run, approvalId: string, task?: Task) {
   const history = async (): Promise<Approval[]> =>
     (await api(`approvals?run_id=${run.id}`)).items;
-  const [pending] = await history();
+  const find = async () => (await history()).find((a) => a.id === approvalId);
+  const pending = await find();
   check(
     pending?.id === approvalId &&
       pending.run_id === run.id &&
       pending.actor_id === run.actor.id &&
-      pending.kind === "command" &&
-      pending.summary.includes("printf") &&
-      pending.summary.includes("akaito-denial") &&
       pending.decision === null &&
       pending.responded_at === null,
-    "Expected the one-off command approval",
+    "Expected a pending approval from this run",
   );
-  await api(`approvals/${approvalId}/decision`, { decision: "deny" });
+  if (!task)
+    check(
+      pending.kind === "command" &&
+        pending.summary.includes("printf") &&
+        pending.summary.includes("akaito-denial"),
+      "Expected the one-off command approval",
+    );
+  const allowed = task ? await confirmTool(api, pending, task) : false;
+  const decision = allowed ? "allow_once" : "deny";
+  await api(`approvals/${approvalId}/decision`, { decision });
   await waitFor(
-    "native denial acknowledgement",
+    "native decision acknowledgement",
     async () => {
-      const [response] = await history();
+      const response = await find();
       check(
         response?.id === approvalId &&
-          response.decision === "deny" &&
+          response.decision === decision &&
           response.decided_by === run.initiated_by.id,
-        "Missing owner denial",
+        "Missing owner decision",
       );
       if (response.responded_at === null) return;
       check(
-        typeof response.responded_at === "number" && response.allowed === false,
-        "Missing runtime denial",
+        typeof response.responded_at === "number" &&
+          response.allowed === allowed,
+        "Missing runtime decision",
       );
       return true;
     },
     30_000,
   );
+  check(!task || allowed, "Operator declined the coordinator request");
 }
 
 // Consume only new progress. Keep no model output, even while waiting for Stop.
@@ -174,22 +229,23 @@ async function observe(
   api: Api,
   run: Run,
   action: "delegate" | "edit" | "continue" | "stop",
-  issueId?: string,
+  target: string | Task,
 ) {
   let cursor = 0;
   let streamed = false;
   let patched = false;
   let denied = false;
   let last = "none";
-  const path = issueId
-    ? `issues/${issueId}`
-    : `departments/${run.actor.department_id}`;
+  const path =
+    typeof target === "string"
+      ? `issues/${target}`
+      : `departments/${run.actor.department_id}`;
   const current = async () => {
     const { thread }: DepartmentDetail | IssueDetail = await api(path);
     return thread.attempts.items.find((a) => a.id === run.id);
   };
   try {
-    const deadline = Date.now() + 180_000;
+    let deadline = Date.now() + 180_000;
     do {
       const page: EventPage = await api(
         `runs/${run.id}/events?after=${cursor}`,
@@ -231,9 +287,15 @@ async function observe(
         if (event.type === "tool_started" && event.name === "apply_patch")
           patched = true;
         if (event.type === "request_pending") {
-          check(action === "continue" && !denied, "Unexpected approval");
-          await deny(api, run, event.approval_id);
-          denied = true;
+          if (action === "delegate" && typeof target !== "string") {
+            const before = Date.now();
+            await decide(api, run, event.approval_id, target);
+            deadline += Date.now() - before;
+          } else {
+            check(action === "continue" && !denied, "Unexpected approval");
+            await decide(api, run, event.approval_id);
+            denied = true;
+          }
         }
       }
       check(page.next_after === cursor, "Progress cursor mismatch");
@@ -299,7 +361,7 @@ async function exercise(
       coordinator.initiated_by.id === human,
     "Missing chat attribution",
   );
-  await observe(api, coordinator, "delegate");
+  await observe(api, coordinator, "delegate", { title, body: task });
   const issues = (): Promise<Page<Issue>> => api("issues");
   const { items } = await issues();
   const [issue] = items;
