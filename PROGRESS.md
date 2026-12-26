@@ -307,6 +307,13 @@ stable until the screens and the entry point have been verified together.
   separate change. Then commit integrated browser tests, compare all
   84 screen combinations and run the full gate including the live slice.
 
+`review_m3_shell` cleared the final board change at `7b352ea`. I
+repeated the isolated 390 px check with machines returning 503 and
+confirmed that Back restored the draft. The same web and isolated
+commands as for progress, on port 4181, passed all 69 and 42 cases.
+I ran the merged web checks on port 4187. All 69 passed. Verify with
+the full chat and detached scroll in the next set of screen tests.
+
 ## M2 daemon
 
 **M2 resumed on 2026-12-26 at 04:16 UTC.**
