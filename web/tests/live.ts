@@ -73,6 +73,21 @@ export async function submit(page: Page, label: string, value: string) {
   await field.press("Enter");
 }
 
+export async function submitPassword(
+  page: Page,
+  label: string,
+  value: string,
+  step: "register" | "password",
+) {
+  // Real password hashing in debug builds can outlast a DOM assertion.
+  // Give the request the same bound as the client, then check the UI normally.
+  const [response] = await Promise.all([
+    page.waitForResponse(`**/auth/v1/flows/*/${step}`, { timeout: 20_000 }),
+    submit(page, label, value),
+  ]);
+  expect(response.status()).toBe(step === "register" ? 201 : 200);
+}
+
 export async function session(page: Page) {
   return page.evaluate(async () => {
     const response = await fetch("/api/session");
@@ -95,7 +110,12 @@ export async function register(
     .getByRole("button", { name: korean ? "계정 만들기" : "Create account" })
     .click();
   await submit(page, korean ? "사용자 이름" : "Username", username);
-  await submit(page, korean ? "새 비밀번호" : "New password", password);
+  await submitPassword(
+    page,
+    korean ? "새 비밀번호" : "New password",
+    password,
+    "register",
+  );
   await expect(page.getByRole("heading")).toHaveText(username);
   expect((await session(page)).workspaces).toEqual([]);
   const created = page.waitForResponse("**/api/workspaces");

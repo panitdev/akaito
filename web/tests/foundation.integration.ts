@@ -5,8 +5,12 @@ import {
   serverEnvironment,
   session,
   submit,
+  submitPassword,
   withServer,
 } from "./live";
+
+// Two registrations and two password checks across a real server restart.
+test.setTimeout(60_000);
 
 test("two Pyratite accounts keep separate workspaces across a server restart", async ({
   browser,
@@ -78,7 +82,12 @@ test("two Pyratite accounts keep separate workspaces across a server restart", a
           await page.evaluate(async () => (await fetch("/api/session")).status),
         ).toBe(401);
         await submit(page, identifier, username);
-        await submit(page, korean ? "비밀번호" : "Password", password);
+        await submitPassword(
+          page,
+          korean ? "비밀번호" : "Password",
+          password,
+          "password",
+        );
         await expect(page.getByRole("heading")).toHaveText(username);
         await picker.click();
         await expect(page.getByRole("option")).toHaveText([workspace.name]);
