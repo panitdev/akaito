@@ -1,16 +1,12 @@
 //! Native requests are scoped to this process, thread and active turn.
 //! A decision is a response to one JSON-RPC request, never a rule.
-use std::{
-    path::{Component, Path},
-    time::Duration,
-};
+use std::path::{Component, Path};
 
 use akaito_protocol::{MAX_TEXT_CHARS, PAGE_SIZE, RuntimeEvent};
 use serde_json::{Value, json};
-use tokio::time::timeout;
 use uuid::Uuid;
 
-use super::{Context, Error, LOST, MAX_IDS, Session, Turn, mcp, text};
+use super::{Context, Error, LOST, MAX_IDS, Session, Turn, mcp, text, wire::Submission};
 use crate::now_ms;
 
 const LIFETIME_MS: i64 = 30 * 60 * 1000;
@@ -356,45 +352,42 @@ impl Session {
     }
 
     pub(super) async fn respond(&mut self, native_id: &str, allow: bool) -> Result<bool, Error> {
-        let turn = self.turn.as_ref().ok_or(Error::TooLate)?;
-        let request = self.requests.get(native_id).ok_or(Error::TooLate)?;
-        let remaining = request.expires_at - now_ms();
-        let allowed = allow
-            && !turn.stopping
-            && !request.changed
-            && remaining > 0
-            && (!request.mcp
-                || turn
-                    .calls
-                    .get(&request.item)
-                    .is_some_and(|call| !call.ambiguous));
-        let allowed = if allowed {
-            let result = if request.mcp {
-                json!({"action":"accept","content":{}})
-            } else {
-                json!({"decision":"accept"})
+        let allowed = loop {
+            let turn = self.turn.as_ref().ok_or(Error::TooLate)?;
+            let request = self.requests.get(native_id).ok_or(Error::TooLate)?;
+            let can_grant = allow
+                && !turn.stopping
+                && !request.changed
+                && (!request.mcp
+                    || turn
+                        .calls
+                        .get(&request.item)
+                        .is_some_and(|call| !call.ambiguous));
+            let response = |accept| {
+                let result = match (request.mcp, accept) {
+                    (true, true) => json!({"action":"accept","content":{}}),
+                    (true, false) => json!({"action":"decline"}),
+                    (false, true) => json!({"decision":"accept"}),
+                    (false, false) => json!({"decision":"decline"}),
+                };
+                json!({"id":request.id,"result":result})
             };
-            let grant = self.pipe.grant(
-                json!({"id":request.id,"result":result}),
-                &self.context,
-                request.expires_at,
-            );
-            timeout(Duration::from_millis(remaining as u64), grant)
-                .await
-                .unwrap_or(Ok(false))?
-        } else {
-            false
+            match self
+                .pipe
+                .submit(
+                    can_grant.then(|| response(true)),
+                    response(false),
+                    &self.context,
+                    request.expires_at,
+                )
+                .await?
+            {
+                Submission::Incoming(frame) => {
+                    self.receive(&frame).await?;
+                }
+                Submission::Written(allowed) => break allowed,
+            }
         };
-        if !allowed {
-            let result = if request.mcp {
-                json!({"action":"decline"})
-            } else {
-                json!({"decision":"decline"})
-            };
-            self.pipe
-                .write(json!({"id":request.id,"result":result}))
-                .await?;
-        }
         // Only this request now awaits confirmation. Resolutions for other
         // requests during the wait are still unsolicited withdrawals.
         self.requests.remove(native_id);

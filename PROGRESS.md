@@ -84,6 +84,13 @@ is pending. No native client changes or live model checks.
   the adapter context from its owner failed the new assertion. Restored
   the link and exercised Stop, revoked authority and both sides of a
   lost withdrawal acknowledgement. `cargo test --locked -p akaito-daemon --lib --test driver --test codex --test runner` passed.
+- #2 follow-up. A full native stdin blocked withdrawal, and a split
+  resolution yielded a false accept. Prioritize complete or partial
+  incoming frames and revalidate before the atomic decision write.
+  `cargo test --locked -p akaito-daemon --lib --test driver --test codex --test runner`
+  passed. Independent review found no further blocker. Codex only
+  supplies an ID, so a resolution first observable after the write
+  remains indistinguishable from its confirmation.
 
 ## Android motion · 2026-12-27 · partial
 
