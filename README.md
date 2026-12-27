@@ -268,6 +268,13 @@ protocol reserves `opencode`. There is no OpenCode adapter.
   the public `Host` and forward WebSocket upgrades for
   [`/daemon/v1/link`](docs/protocol.md). Keep the backend private. The daemon
   connects outbound. HTTP is limited to loopback. Registration is open.
+- Sign-in limits count attempts per address. If only the proxy can reach the
+  server, set `AKAITO_TRUST_PROXY=1` so that they use the last address in
+  `X-Forwarded-For`. Otherwise all visitors share one limit.
+- `docker build .` makes an image with the server and the web app. It listens
+  on port 3210 and keeps its data in `/data`. Set `AKAITO_ORIGIN` and
+  `AKAITO_PEPPER`. Back up `/data` and the pepper together: without the pepper
+  nobody can sign in.
 
 ## Verify
 

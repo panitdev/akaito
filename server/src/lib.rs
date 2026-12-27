@@ -6,7 +6,7 @@ mod workspace;
 
 use axum::{
     Router,
-    extract::{Request, State},
+    extract::{ConnectInfo, Request, State},
     http::{HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -15,7 +15,11 @@ use sqlx::{
     SqlitePool,
     sqlite::{SqliteConnectOptions, SqliteJournalMode},
 };
-use std::{fs::DirBuilder, net::SocketAddr, path::Path};
+use std::{
+    fs::DirBuilder,
+    net::{IpAddr, SocketAddr},
+    path::Path,
+};
 use tower_http::services::{ServeDir, ServeFile};
 use url::{Host, Position, Url};
 
@@ -147,6 +151,30 @@ pub async fn router(
         .layer(middleware::from_fn_with_state(origin, same_origin)))
 }
 
+/// Behind a proxy every visitor has the proxy's address, so one of them could
+/// use up everyone's sign-in attempts. Take the visitor's address from the
+/// proxy instead. Only for a server that nothing but the proxy can reach.
+pub fn behind_proxy(app: Router) -> Router {
+    app.layer(middleware::from_fn(visitor_address))
+}
+
+async fn visitor_address(mut request: Request, next: Next) -> Response {
+    // The proxy appends the address it saw. Anything before it is unverified.
+    let visitor = request
+        .headers()
+        .get_all("x-forwarded-for")
+        .iter()
+        .next_back()
+        .and_then(|value| value.to_str().ok()?.rsplit(',').next()?.trim().parse().ok());
+    if let Some(ip) = visitor {
+        let ip: IpAddr = ip;
+        request
+            .extensions_mut()
+            .insert(ConnectInfo(SocketAddr::new(ip, 0)));
+    }
+    next.run(request).await
+}
+
 async fn same_origin(State(origin): State<Url>, request: Request, next: Next) -> Response {
     let authority = &origin[Position::BeforeHost..Position::AfterPort];
     let headers = request.headers();
@@ -185,6 +213,41 @@ async fn same_origin(State(origin): State<Url>, request: Request, next: Next) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn only_the_address_added_by_the_proxy_counts() {
+        use axum::{body::Body, routing::get};
+        use tower::ServiceExt;
+        let echo = |ConnectInfo(peer): ConnectInfo<SocketAddr>| async move { peer.to_string() };
+        let app = Router::new().route("/", get(echo));
+        for (proxied, forwarded, expected) in [
+            (true, vec!["198.51.100.7"], "198.51.100.7:0"),
+            (true, vec!["203.0.113.9, 198.51.100.7"], "198.51.100.7:0"),
+            (true, vec!["203.0.113.9", "2001:db8::7"], "[2001:db8::7]:0"),
+            (true, vec!["203.0.113.9, unknown"], "10.0.0.2:80"),
+            (true, vec![], "10.0.0.2:80"),
+            (false, vec!["198.51.100.7"], "10.0.0.2:80"),
+        ] {
+            let peer: SocketAddr = "10.0.0.2:80".parse().unwrap();
+            let mut request = Request::builder().uri("/").extension(ConnectInfo(peer));
+            for value in &forwarded {
+                request = request.header("x-forwarded-for", *value);
+            }
+            let app = if proxied {
+                behind_proxy(app.clone())
+            } else {
+                app.clone()
+            };
+            let response = app
+                .oneshot(request.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            let body = axum::body::to_bytes(response.into_body(), 64)
+                .await
+                .unwrap();
+            assert_eq!(body, expected, "{forwarded:?}");
+        }
+    }
 
     #[test]
     fn http_requires_loopback_and_configuration_is_an_origin() {

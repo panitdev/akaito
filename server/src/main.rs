@@ -1,4 +1,4 @@
-use akaito_server::router;
+use akaito_server::{behind_proxy, router};
 use std::{env, net::SocketAddr, path::PathBuf, process::ExitCode};
 use tokio::net::TcpListener;
 
@@ -27,6 +27,15 @@ async fn serve() -> Result<(), &'static str> {
         .await
         .map_err(|_| "Cannot listen on AKAITO_BIND. AKAITO_BIND 주소에서 수신할 수 없습니다.")?;
     let app = router(bind, &origin, &data, &web, setting("AKAITO_PEPPER", "")?).await?;
+    let app = match setting("AKAITO_TRUST_PROXY", "0")?.as_str() {
+        "0" => app,
+        "1" => behind_proxy(app),
+        _ => {
+            return Err(
+                "Set AKAITO_TRUST_PROXY to 0 or 1. AKAITO_TRUST_PROXY는 0 또는 1로 지정하세요.",
+            );
+        }
+    };
     println!("Akaito · {origin}");
     axum::serve(
         listener,
