@@ -22,6 +22,16 @@ fn group(issue: &Issue) -> usize {
     }
 }
 
+/// Finishing a review names the run on screen, so a newer result is refused.
+fn status_action(issue: &Issue, status: &str) -> Value {
+    if issue.status == "in_review" && status == "done" {
+        let run = issue.latest_run.as_ref().map(|run| run.id);
+        json!({"action":"mark_done","issue_id":issue.id,"reviewed_run_id":run})
+    } else {
+        json!({"action":"set_status","issue_id":issue.id,"status":status})
+    }
+}
+
 /// English and Korean words for a message's delivery state.
 fn delivery(value: &str) -> Option<(&'static str, &'static str)> {
     Some(match value {
@@ -910,12 +920,8 @@ impl Desktop {
         } else {
             (self.tr("Mark done", "완료 처리"), "done")
         };
-        facts = facts.child(self.button(label, cx, move |a, _, cx| {
-            a.submit(
-                json!({"action":"set_status","issue_id":id,"status":status}),
-                cx,
-            )
-        }));
+        let action = status_action(issue, status);
+        facts = facts.child(self.button(label, cx, move |a, _, cx| a.submit(action.clone(), cx)));
         let mut body = column()
             .pt_0()
             .pb_2()
@@ -1008,7 +1014,33 @@ fn fit_log(log: AgentChat) -> impl IntoElement {
 
 #[cfg(test)]
 mod tests {
-    use super::{Message, Uuid, delivery, json};
+    use super::{Issue, Message, Uuid, delivery, json, status_action};
+
+    #[test]
+    fn finishing_a_review_names_the_run_on_screen() {
+        let id = Uuid::new_v4();
+        let run = Uuid::new_v4();
+        let actor = json!({"id":id,"kind":"worker","name":"Juniper","department_id":id});
+        let mut issue: Issue = serde_json::from_value(json!({
+            "id":id,"department_id":id,"department_name":"Backend","number":1,"title":"Fix",
+            "status":"in_review","opened_by":actor,"initiated_by":actor,"worker":actor,
+            "latest_run":{"id":run,"actor":actor,"initiated_by":actor,"status":"succeeded","created_at":1}
+        }))
+        .unwrap();
+        let done = |issue: &Issue| status_action(issue, "done");
+        assert_eq!(
+            done(&issue),
+            json!({"action":"mark_done","issue_id":id,"reviewed_run_id":run})
+        );
+        assert_eq!(status_action(&issue, "open")["action"], "set_status");
+        issue.latest_run = None;
+        assert_eq!(
+            done(&issue),
+            json!({"action":"mark_done","issue_id":id,"reviewed_run_id":null})
+        );
+        issue.status = "open".into();
+        assert_eq!(done(&issue)["action"], "set_status");
+    }
 
     #[test]
     fn delivery_never_claims_more_than_the_server_said() {
