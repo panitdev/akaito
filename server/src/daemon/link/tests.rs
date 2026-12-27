@@ -70,6 +70,7 @@ async fn stall_response(sync: bool) {
     let (client, server) = duplex(8);
     let listener = SingleConnection(Some(server));
     let links = Arc::new(Links {
+        _instance: tempfile::tempfile().unwrap(),
         database: AsyncMutex::new(pool.clone()),
         slots: Arc::new(Semaphore::new(MAX_LINKS)),
         attempts: Mutex::new(VecDeque::new()),

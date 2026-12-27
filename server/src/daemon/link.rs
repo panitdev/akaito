@@ -39,6 +39,7 @@ const WRITE: Duration = Duration::from_millis(250);
 const OPERATION: Duration = Duration::from_secs(10);
 
 struct Links {
+    _instance: std::fs::File,
     // SQLite admits one writer. Give links FIFO turns instead of racing
     // busy timeouts. Browser requests use the same pool independently.
     database: AsyncMutex<SqlitePool>,
@@ -46,10 +47,11 @@ struct Links {
     attempts: Mutex<VecDeque<Instant>>,
 }
 
-pub(crate) fn routes(pool: SqlitePool) -> Router {
+pub(crate) fn routes(pool: SqlitePool, instance: std::fs::File) -> Router {
     Router::new()
         .route(LINK_PATH, get(upgrade))
         .with_state(Arc::new(Links {
+            _instance: instance,
             database: AsyncMutex::new(pool),
             slots: Arc::new(Semaphore::new(MAX_LINKS)),
             attempts: Mutex::new(VecDeque::new()),

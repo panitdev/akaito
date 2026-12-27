@@ -377,3 +377,32 @@ async fn generation_change_at_registration_commit_withholds_ack_and_preserves_th
     .unwrap();
     assert_eq!(live, (successor, 1));
 }
+
+#[tokio::test]
+async fn overlapping_startup_cannot_reset_a_live_machine() {
+    let app = Instance::start().await;
+    let machine = app.pair("AAAA-BBBB").await;
+    let mut live = app.ready(&machine).await;
+    let root = app._root.path();
+    for bind in [app.addr, "127.0.0.1:0".parse().unwrap()] {
+        let mut second = tokio::process::Command::new(env!("CARGO_BIN_EXE_akaito-server"))
+            .env_clear()
+            .env("AKAITO_BIND", bind.to_string())
+            .env("AKAITO_ORIGIN", format!("http://{}", app.addr))
+            .env("AKAITO_DATA_DIR", root.join("data"))
+            .env("AKAITO_WEB_DIR", root.join("web"))
+            .env("AKAITO_PEPPER", "test-only-key-for-daemon-link-server")
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let exit = timeout(Duration::from_secs(5), second.wait())
+            .await
+            .expect("second server started")
+            .unwrap();
+        assert!(!exit.success());
+        assert!(
+            request(&mut live, poll()).await == Server::Work { job: Job::Idle {} },
+            "second startup invalidated live daemon"
+        );
+    }
+}

@@ -29,6 +29,11 @@ is pending. No native client changes or live model checks.
   commands are declined and unsafe comments get a bilingual retry hint.
   `cargo test --locked -p akaito-daemon --test codex --test mcp --test fake`
   passed 60 tests. One earlier elicitation timeout passed 12 repeats.
+- #5 a second process on the same port invalidated the live daemon.
+  Bind first and hold a data directory lock across the lifetime of
+  upgraded sockets. Same-port and alternate-port launches now fail
+  without interrupting polling. `cargo test --locked -p akaito-server
+  --lib --test daemon_link --test http` passed.
 
 ## Android motion · 2026-12-27 · partial
 
