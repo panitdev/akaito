@@ -7,6 +7,7 @@ import androidx.compose.animation.core.VectorConverter
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -499,6 +500,41 @@ class MotionTest {
             val now = title()
             assertTrue("lost title $now", now.width > 0 && now.left <= start.left + 1)
         }
+    }
+
+    @Test
+    fun linkedIssueIsMeasuredBeforeFirstTap() {
+        val chat = Route(department = "d")
+        var target by mutableStateOf(chat)
+        var measured = 0
+        c.setContent {
+            AkaitoTheme {
+                Pages(
+                    target,
+                    if (target == chat) null else chat,
+                    { target = chat },
+                    { issue.title },
+                    { detail },
+                ) { route, _ ->
+                    if (route == chat) ChatIssue(issue) { target = detail }
+                    else
+                        Box(Modifier.fillMaxSize().onSizeChanged { measured = it.width }) {
+                            IssueTitle(issue.id, issue.title, true)
+                        }
+                }
+            }
+        }
+        c.waitForIdle()
+        assertEquals(chat, target)
+        assertEquals(360, measured)
+        c.mainClock.autoAdvance = false
+        val start = title().left
+        c.onNodeWithText(issue.title).performClick()
+        step(32)
+        val distance = start - title().left
+        assertTrue("first displacement $distance", distance in .5f..8f)
+        step(400)
+        assertTrue(title().left < start)
     }
 
     @Test

@@ -155,7 +155,7 @@ fun Pages(
     // Measure one visible row's issue shell at rest. This never requests detail
     // or changes navigation history. Any other row can still open immediately.
     LaunchedEffect(route) {
-        if (route.screen == Screen.Chat || route.screen == Screen.Issue) return@LaunchedEffect
+        if (route.screen == Screen.Issue) return@LaunchedEffect
         val id =
             snapshotFlow {
                     if (slide.moving || slide.position.running) null

@@ -1,11 +1,13 @@
 package dev.akaito.ui
 
+import android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -128,9 +130,20 @@ fun Sheet(
         DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
-        SideEffect { window?.setDimAmount(.24f) }
+        SideEffect {
+            // The default Dialog zoom compounds the spring and runs even
+            // when the user disables animator duration.
+            window?.setWindowAnimations(0)
+            window?.clearFlags(FLAG_DIM_BEHIND)
+        }
         CompositionLocalProvider(LocalConfiguration provides configuration) {
-            Box(Modifier.fillMaxSize().then(drag), contentAlignment = Alignment.BottomCenter) {
+            val scrim = colors.scrim
+            Box(
+                Modifier.fillMaxSize()
+                    .drawBehind { drawRect(scrim, alpha = .24f * (1f - position.value)) }
+                    .then(drag),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
                 Column(
                     Modifier.safeDrawingPadding()
                         .padding(Gap.m)

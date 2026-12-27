@@ -1,15 +1,18 @@
 package dev.akaito
 
+import android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
 import androidx.activity.ComponentActivity
 import androidx.compose.animation.core.TargetBasedAnimation
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.window.DialogWindowProvider
 import dev.akaito.ui.*
 import kotlin.math.abs
 import org.junit.*
@@ -24,6 +27,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "en-w360dp-h760dp-mdpi")
 class SheetMotionTest {
     @get:Rule val c = createAndroidComposeRule<ComponentActivity>()
+    private lateinit var window: android.view.Window
     private var open by mutableStateOf(true)
     private var slop = 0f
     private var margin = 0f
@@ -37,6 +41,7 @@ class SheetMotionTest {
         c.setContent {
             AkaitoTheme {
                 Sheet(open, "Sheet", { open = false }) {
+                    window = (LocalView.current.parent as DialogWindowProvider).window
                     slop = LocalViewConfiguration.current.touchSlop
                     margin = with(LocalDensity.current) { Gap.xxl.toPx() }
                     repeat(4) { Choice("Item $it", false) {} }
@@ -103,6 +108,14 @@ class SheetMotionTest {
                 abs(speed) * .1f,
             )
         }
+    }
+
+    @Test
+    fun onlyTheSheetSpringMovesTheWindowContents() {
+        // An Android window animation still travels with animator scale zero.
+        assertEquals(0, window.attributes.windowAnimations)
+        // A platform dim layer animates independently after the sheet is gone.
+        assertEquals(0, window.attributes.flags and FLAG_DIM_BEHIND)
     }
 
     @Test
