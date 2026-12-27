@@ -1,5 +1,22 @@
 # Akaito progress
 
+## Android · release shrinking · 2026-12-28 KST
+
+Release enables R8 and resource shrinking. Benchmark inherits both.
+The merged R8 configuration includes kotlinx.serialization's consumer
+rules. No application keep rules were needed. Checked both mapping.txt
+files against all 19 serializable models and the login Flow. The APKs'
+DEX files contain the mapped types, generated serializers and original
+serial names for all 20. Device behavior is unverified.
+
+- Release unsigned went from 8,619,798 to 1,492,159 bytes (82.7% smaller).
+  Benchmark went from 8,627,990 to 1,500,351 bytes (82.6% smaller).
+  Measured with `wc -c build/outputs/apk/{release,benchmark}/*.apk`.
+- `scripts/check-android-ui`, ktfmt Kotlin style and `git diff --check` passed.
+- In android, `./gradlew --offline --max-workers=1 testDebugUnitTest lintDebug lintBenchmark assembleDebug assembleBenchmark assembleRelease --continue`
+  passed. 54 tests passed, none skipped. Each lint report has 0 errors
+  and 12 warnings. The device and live flows were outside this check.
+
 ## Android · control feedback · 2026-12-28 KST
 
 The owner changed the press requirement in design/DESIGN.md. The outer
