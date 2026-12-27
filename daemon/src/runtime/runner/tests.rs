@@ -259,7 +259,12 @@ impl Adapter for Probe {
             Behavior::AcceptedBeforeStop => {}
             _ => panic!("unexpected approval"),
         }
+        assert!(!*ctx.fenced.lock().unwrap());
         self.hold_reply().await;
+        assert_eq!(
+            *ctx.fenced.lock().unwrap(),
+            self.behavior == Behavior::AcceptedBeforeStop
+        );
         Ok(self.behavior == Behavior::AcceptedBeforeStop)
     }
 
@@ -640,7 +645,11 @@ async fn ambiguous_stalls_discard_dependent_success_and_keep_the_claim_and_check
 
 #[tokio::test]
 async fn actual_downgrade_or_late_reply_is_durable_before_any_dependent_events() {
-    for behavior in [Behavior::Downgrade, Behavior::AcceptedBeforeStop] {
+    for (behavior, revoke) in [
+        (Behavior::Downgrade, false),
+        (Behavior::AcceptedBeforeStop, false),
+        (Behavior::AcceptedBeforeStop, true),
+    ] {
         let f = Fixture::new(Role::Coordinator).await;
         sqlx::query(
             "CREATE TRIGGER response_first BEFORE INSERT ON run_event
@@ -666,7 +675,10 @@ async fn actual_downgrade_or_late_reply_is_durable_before_any_dependent_events()
         let release = submitted(&mut checkpoints).await;
         assert_eq!(f.events().await.len(), 2);
         let accepted = behavior == Behavior::AcceptedBeforeStop;
-        if accepted {
+        if revoke {
+            handle.revoke();
+            journal::due_denial(&f.store, run_id, true).await.unwrap();
+        } else if accepted {
             journal::stop(&f.store, run_id, Uuid::new_v4())
                 .await
                 .unwrap();
@@ -702,7 +714,7 @@ async fn actual_downgrade_or_late_reply_is_durable_before_any_dependent_events()
         };
         assert!(matches!(events[2..],[RuntimeEvent::ToolFinished { .. },
             RuntimeEvent::TurnFinished { outcome, .. }] if outcome==expected));
-        if accepted {
+        if accepted && !revoke {
             let ack = journal::pending(&f.store, run_id).await.unwrap().unwrap();
             assert!(matches!(ack, Client::StopAck { .. }));
             journal::confirmed(&f.store, &ack).await.unwrap();

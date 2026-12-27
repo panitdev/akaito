@@ -80,6 +80,10 @@ is pending. No native client changes or live model checks.
 - The old race test passed with the write notification removed. Under
   the same mutation the new write-only case failed and coalescing still
   passed. Restored the notification. `bun run test data.spec.ts` passed.
+- Independent review requested wiring and reconnect checks. Disconnecting
+  the adapter context from its owner failed the new assertion. Restored
+  the link and exercised Stop, revoked authority and both sides of a
+  lost withdrawal acknowledgement. `cargo test --locked -p akaito-daemon --lib --test driver --test codex --test runner` passed.
 
 ## Android motion · 2026-12-27 · partial
 

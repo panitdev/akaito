@@ -399,7 +399,14 @@ async fn withdrawal_replays_then_the_worker_finishes_without_a_receipt() {
         peer.local(None).await;
         peer.send(Server::Synced{runs:vec![RemoteCursor{run_id,status:RunStatus::WaitingApproval,cursor:2,turn_continues:false}],next:None}).await;
         peer.registration(&start,"project").await;
-        assert_eq!(serde_json::to_value(peer.event(run_id,3).await).unwrap(),expected);
+        let (3,replayed) = next(&mut peer).await else { panic!("missing replay") };
+        assert_eq!(serde_json::to_value(replayed).unwrap(),expected);
+        // The server commits the replay, but the reply is lost this time.
+        drop(peer);
+        let mut peer = login(&f).await;
+        peer.local(None).await;
+        peer.send(Server::Synced{runs:vec![RemoteCursor{run_id,status:RunStatus::Running,cursor:3,turn_continues:false}],next:None}).await;
+        peer.registration(&start,"project").await;
         assert!(matches!(peer.event(run_id,4).await,RuntimeEvent::TurnFinished{outcome:Outcome::Succeeded,..}));
         peer.revoke().await;
         assert!(!daemon.wait().await.unwrap().success());
