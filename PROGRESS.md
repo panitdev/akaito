@@ -1,5 +1,15 @@
 # Akaito progress
 
+## Android motion · 2026-12-27 · in progress
+
+- S10 benchmark (release settings, debug signature, same ID), Backend #2.
+  Two warm-ups then six cycles per run, no package compile. Baseline
+  44/244 (18.03%, 89 ms), 43/255 (16.86%, 73 ms), 42/260 (16.15%, 69 ms).
+  Median **16.86%, 73 ms**. Computed from the three summaries because
+  framestats repeated each summary twice and skewed the script output.
+  scripts/android-motion now uses plain gfxinfo for a single summary.
+- cd android && ./gradlew assembleBenchmark lintDebug testDebugUnitTest passed.
+
 ## Android · stage one · 2026-12-27
 
 - Debug specimen (no account or server required) opens with

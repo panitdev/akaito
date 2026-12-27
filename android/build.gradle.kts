@@ -15,6 +15,14 @@ android {
         versionCode = 1
         versionName = "1.0"
     }
+    buildTypes {
+        create("benchmark") {
+            initWith(getByName("release"))
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
+    }
     buildFeatures { compose = true }
     if (System.getenv("AKAITO_NATIVE_URL") != null) {
         sourceSets["test"].kotlin.directories.add("src/live/java")

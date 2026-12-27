@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Start on the S10 Backend board with the long issue first. Override tap x y if needed.
+set -euo pipefail
+adb=${ANDROID_HOME:?}/platform-tools/adb
+x=${1:-400}
+y=${2:-430}
+[[ $x =~ ^[0-9]+$ && $y =~ ^[0-9]+$ ]] || exit 2
+foreground() {
+    "$adb" -d shell dumpsys activity activities | grep topResumed | grep 'dev.akaito/.MainActivity' >/dev/null
+}
+cycles() {
+    for ((i=0; i<$1; i++)); do
+        foreground
+        "$adb" -d shell input tap "$x" "$y"
+        sleep 1
+        foreground
+        "$adb" -d shell input keyevent KEYCODE_BACK
+        sleep 1
+    done
+    foreground
+}
+jank=()
+p95=()
+for run in 1 2 3; do
+    cycles 2
+    "$adb" -d shell dumpsys gfxinfo dev.akaito reset >/dev/null
+    cycles 6
+    stats=$("$adb" -d shell dumpsys gfxinfo dev.akaito)
+    echo "Run $run"
+    grep -E '^(Total frames rendered|Janky frames|95th percentile):' <<<"$stats"
+    jank+=("$(sed -nE 's/^Janky frames: [0-9]+ \(([0-9.]+)%.*/\1/p' <<<"$stats")")
+    p95+=("$(sed -nE 's/^95th percentile: ([0-9]+)ms.*/\1/p' <<<"$stats")")
+    [[ -n ${jank[-1]} && -n ${p95[-1]} ]]
+done
+median() { printf '%s\n' "$@" | sort -n | sed -n 2p; }
+echo "Median jank $(median "${jank[@]}")%, p95 $(median "${p95[@]}") ms"
