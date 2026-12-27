@@ -60,19 +60,18 @@ fun Board(room: Room, target: Route, dept: Department?) {
             Box(Modifier.padding(horizontal = Gap.xl)) {
                 Chip(filter?.name ?: all, icon = Glyph.Down) { menu = true }
             }
-            if (menu) {
-                fun select(id: String?) {
-                    if (filter?.id != id) {
-                        selected = id
-                        position.requestScrollToItem(0)
-                    }
-                    menu = false
+
+            fun select(id: String?) {
+                if (filter?.id != id) {
+                    selected = id
+                    position.requestScrollToItem(0)
                 }
-                Sheet(t("Departments", "부서"), { menu = false }) {
-                    Choice(all, filter == null) { select(null) }
-                    for (item in index.departments) Choice(item.name, filter?.id == item.id) {
-                        select(item.id)
-                    }
+                menu = false
+            }
+            Sheet(menu, t("Departments", "부서"), { menu = false }) {
+                Choice(all, filter == null) { select(null) }
+                for (item in index.departments) Choice(item.name, filter?.id == item.id) {
+                    select(item.id)
                 }
             }
         }

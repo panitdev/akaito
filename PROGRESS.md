@@ -2,6 +2,19 @@
 
 ## Android · stage one · 2026-12-27
 
+- Enabled Android 15 predictive callbacks explicitly after a mid-gesture
+  screenshot showed only the system arrow. A second swipe showed both pages
+  tracking the gesture. Kept a platform dialog for isolation, with shared
+  spring travel for the sheet and drag settling. Tightened row spacing and
+  raised the department heading after side-by-side phone checks.
+- `cd android && TMPDIR=$(mktemp -d /tmp/a.XXXX) ../scripts/native-flow ./gradlew lintDebug testDebugUnitTest assembleDebug --continue`
+  passed including the live fake daemon. /var/tmp was read-only. A short
+  private temp directory outside Git worked here.
+- `TMPDIR=$(mktemp -d /tmp/ak.XXXX) RUST_TEST_THREADS=2 CARGO_BUILD_JOBS=3 ./scripts/check`
+  passed 385 Rust, 140 browser and six live integration tests. First invocation
+  exited 143 during browser tests. No tests changed for the rerun. Temporary
+  copies with Material, dp, sp, Color.Red and spring each failed the guard.
+
 - Board, inbox and issue now use shared parts. Navigation exposes the existing
   back target for predictive back. Account and workspace actions, departments
   and All issues are under the bottom bar’s expand control. No protocol changes.

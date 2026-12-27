@@ -20,10 +20,6 @@ import dev.akaito.ui.*
 fun ThreadScreen(room: Room, target: Route, dept: Department?, detail: Detail?) {
     val index = room.index ?: return
 
-    if (target.screen == Screen.Issue) {
-        IssueScreen(room, target, dept, detail)
-        return
-    }
     if (dept == null) return
     val latest = detail?.thread?.attempts?.items?.lastOrNull()
     val machine = index.machines.find { it.id == (detail?.repository ?: dept.repository).daemon_id }

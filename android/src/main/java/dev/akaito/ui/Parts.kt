@@ -1,6 +1,6 @@
 package dev.akaito.ui
 
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.*
@@ -128,19 +128,18 @@ fun Tool(
 fun TopBar(
     title: String,
     back: (() -> Unit)? = null,
+    compact: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Row(
-        Modifier.fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .padding(start = if (back == null) Gap.xl else Gap.m, end = Gap.m),
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = Gap.m),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (back != null) Tool(Glyph.Back, t("Back", "뒤로"), onClick = back)
         Ink(
             title,
-            Modifier.weight(1f).padding(end = Gap.s).semantics { heading() },
-            if (back == null) Type.heading else Type.label,
+            Modifier.weight(1f).padding(horizontal = Gap.s).semantics { heading() },
+            if (compact) Type.label else Type.heading,
             maxLines = 1,
         )
         actions()
@@ -151,8 +150,9 @@ fun TopBar(
 fun IssueRow(title: String, status: String, worker: String, number: String, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth()
-            .press(onClick = onClick)
-            .padding(horizontal = Gap.xl, vertical = Gap.m),
+            .padding(horizontal = Gap.s)
+            .press(shape = Curve.small, onClick = onClick)
+            .padding(horizontal = Gap.m, vertical = Gap.s),
         horizontalArrangement = Arrangement.spacedBy(Gap.m),
     ) {
         Box(Modifier.padding(top = Gap.xs)) { StatusIcon(status) }
@@ -177,39 +177,19 @@ fun Chip(text: String, icon: Glyph? = null, status: String? = null, onClick: (()
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            Modifier.background(colors.surfaceVariant, Curve.small)
+            Modifier.animateContentSize(Motion.settle())
+                .background(colors.surfaceVariant, Curve.small)
                 .padding(horizontal = Gap.m, vertical = Gap.s),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Gap.xs),
         ) {
             if (status != null) StatusIcon(status)
             if (icon != null && icon != Glyph.Down) Symbol(icon, muted, 18.dp)
-            Ink(text, Modifier.weight(1f, false), Type.label, maxLines = 1)
+            Crossfade(text, Modifier.weight(1f, false), Motion.settle(), label = "value") {
+                Ink(it, style = Type.label, maxLines = 1)
+            }
             if (onClick != null) Symbol(Glyph.Down, muted, 16.dp)
         }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun Sheet(title: String, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    ModalBottomSheet(
-        onDismissRequest = close,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.surfaceContainerHigh,
-        shape =
-            Curve.large.copy(
-                bottomStart = androidx.compose.foundation.shape.CornerSize(0.dp),
-                bottomEnd = androidx.compose.foundation.shape.CornerSize(0.dp),
-            ),
-    ) {
-        TopBar(title) { Tool(Glyph.Close, t("Close", "닫기"), onClick = close) }
-        Column(
-            Modifier.fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = Gap.l, vertical = Gap.s),
-            content = content,
-        )
     }
 }
 

@@ -124,7 +124,7 @@ fun BoxScope.ExpandedMenu(
 ) {
     AnimatedVisibility(
         expanded,
-        Modifier.align(Alignment.BottomCenter).padding(bottom = barHeight),
+        Modifier.align(Alignment.BottomCenter),
         enter =
             fadeIn(Motion.settle()) +
                 expandVertically(Motion.travel(), expandFrom = Alignment.Bottom),
@@ -135,10 +135,12 @@ fun BoxScope.ExpandedMenu(
         Box(Modifier.fillMaxSize()) {
             Box(
                 Modifier.matchParentSize()
+                    .background(colors.surface.copy(alpha = .7f))
                     .clickable(interactionSource = null, indication = null, onClick = close)
             )
             Column(
                 Modifier.align(Alignment.BottomCenter)
+                    .padding(bottom = barHeight)
                     .padding(horizontal = Gap.l, vertical = Gap.s)
                     .widthIn(max = 380.dp)
                     .fillMaxWidth()

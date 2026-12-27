@@ -19,6 +19,7 @@ internal fun IssueScreen(room: Room, target: Route, dept: Department?, detail: D
         TopBar(
             issue?.let { "#${it.number} · ${it.department_name}" } ?: t("Issue", "이슈"),
             room::back,
+            compact = true,
         ) {
             if (latest?.active == true) Stop(room, latest)
             else if (issue != null && detail != null && machine?.status != "revoked")
@@ -95,23 +96,21 @@ private fun Properties(room: Room, issue: Issue, repo: Repository?, branch: Stri
         Chip(issue.worker?.name ?: t("No worker", "작업자 없음"), Glyph.Worker) { worker = true }
         if (repo != null) Chip(repo.name, Glyph.Repo) { repository = true }
     }
-    if (status)
-        Sheet(t("Status", "상태"), { status = false }) {
-            for (choice in listOf("open", "in_progress", "in_review", "done", "canceled")) {
-                Choice(label(choice), choice == issue.status, choice) {
-                    if (choice != issue.status && !room.busy) room.status(issue, choice)
-                    status = false
-                }
+    Sheet(status, t("Status", "상태"), { status = false }) {
+        for (choice in listOf("open", "in_progress", "in_review", "done", "canceled")) {
+            Choice(label(choice), choice == issue.status, choice) {
+                if (choice != issue.status && !room.busy) room.status(issue, choice)
+                status = false
             }
         }
-    if (worker)
-        Sheet(label("worker"), { worker = false }) {
-            if (issue.worker == null)
-                Ink(t("No worker yet. Start to assign one.", "아직 작업자가 없습니다. 시작하면 배정됩니다."))
-            else By(issue.worker, department = issue.department_name)
-        }
-    if (repository && repo != null)
-        Sheet(t("Repository", "저장소"), { repository = false }) {
+    }
+    Sheet(worker, label("worker"), { worker = false }) {
+        if (issue.worker == null)
+            Ink(t("No worker yet. Start to assign one.", "아직 작업자가 없습니다. 시작하면 배정됩니다."))
+        else By(issue.worker, department = issue.department_name)
+    }
+    if (repo != null)
+        Sheet(repository, t("Repository", "저장소"), { repository = false }) {
             SelectionContainer {
                 Column(verticalArrangement = Arrangement.spacedBy(Gap.s)) {
                     Ink(repo.name, style = Type.heading)
@@ -189,22 +188,21 @@ private fun Start(room: Room, issue: Issue) {
     if (issue.worker != null) {
         val text = t("Start fresh", "새로 시작")
         Tool(Glyph.Refresh, text, enabled = !room.busy) { fresh = true }
-        if (fresh)
-            Sheet(text, { fresh = false }) {
-                Ink(
-                    t(
-                        "Retire the current worker and keep this checkout?",
-                        "현재 작업자의 배정을 종료하고 체크아웃을 유지할까요?",
-                    )
+        Sheet(fresh, text, { fresh = false }) {
+            Ink(
+                t(
+                    "Retire the current worker and keep this checkout?",
+                    "현재 작업자의 배정을 종료하고 체크아웃을 유지할까요?",
                 )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Gap.s)) {
-                    Action(t("Cancel", "취소")) { fresh = false }
-                    Action(text, enabled = !room.busy, solid = true) {
-                        launch(true)
-                        fresh = false
-                    }
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Gap.s)) {
+                Action(t("Cancel", "취소")) { fresh = false }
+                Action(text, enabled = !room.busy, solid = true) {
+                    launch(true)
+                    fresh = false
                 }
             }
+        }
     }
 }
 
@@ -302,20 +300,19 @@ private fun CommentComposer(
                 room.send(key, value, true)
             }
         }
-        if (mentions)
-            Sheet(description, { mentions = false }) {
-                people.forEach { actor ->
-                    Choice(actor.name + " · " + label(actor.kind), false) {
-                        val quoted = actor.name.replace("\\", "\\\\").replace("\"", "\\\"")
-                        room.drafts[key] =
-                            value +
-                                (if (value.isEmpty() || value.last().isWhitespace()) "" else " ") +
-                                "@\"" +
-                                quoted +
-                                "\" "
-                        mentions = false
-                    }
+        Sheet(mentions, description, { mentions = false }) {
+            people.forEach { actor ->
+                Choice(actor.name + " · " + label(actor.kind), false) {
+                    val quoted = actor.name.replace("\\", "\\\\").replace("\"", "\\\"")
+                    room.drafts[key] =
+                        value +
+                            (if (value.isEmpty() || value.last().isWhitespace()) "" else " ") +
+                            "@\"" +
+                            quoted +
+                            "\" "
+                    mentions = false
                 }
             }
+        }
     }
 }
