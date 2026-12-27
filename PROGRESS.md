@@ -45,6 +45,9 @@ is pending. No native client changes or live model checks.
   Explain that later turns may see the history. Server tests daemon_queue,
   product_contract, product_issues and product_scope passed along with
   `bun run test threads.spec.ts client.spec.ts data.spec.ts`.
+- #6 independent review found that SQLite could replace a NULL claim
+  with its default. A regression failed on UPDATE OR REPLACE. Use IS NOT
+  to preserve the claim. `cargo test --locked -p akaito-daemon --test git --test store` passed.
 
 ## Android motion · 2026-12-27 · partial
 

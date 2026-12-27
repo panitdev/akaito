@@ -894,6 +894,12 @@ async fn a_claimed_add_with_no_artifacts_is_still_ambiguous() {
         .unwrap();
     f.restart(&mut job, false).await;
     assert!(
+        sqlx::query("UPDATE OR REPLACE checkout SET add_claimed=NULL")
+            .execute(f.store.pool())
+            .await
+            .is_err()
+    );
+    assert!(
         sqlx::query("UPDATE checkout SET add_claimed=0")
             .execute(f.store.pool())
             .await
