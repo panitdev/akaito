@@ -2,7 +2,8 @@ use std::{
     env,
     io::{self, BufRead, ErrorKind, Read, Write},
     path::{Component, Path, PathBuf},
-    process::ExitCode,
+    process::{Command, ExitCode, Stdio},
+    time::Duration,
 };
 
 use akaito_daemon::{
@@ -19,6 +20,9 @@ const HELP: &str = "Akaito · Local daemon / 로컬 데몬
                        표준 입력에서 연결 코드를 읽어 기기를 연결합니다.
   akaito repo add .  Register the current Git root locally.
                      현재 Git 루트 디렉터리를 이 기기에 등록합니다.
+  akaito service install
+                     Keep the daemon running in the background (Linux, systemd).
+                     데몬을 백그라운드 서비스로 등록하고 시작합니다(Linux, systemd).
   akaito run         Run the daemon in the foreground (fake by default).
                      데몬을 포그라운드에서 실행합니다. 기본값은 모의 런타임입니다.
   akaito mcp         Relay runtime stdio (internal).
@@ -71,6 +75,18 @@ enum Failure {
         "Check the code and AKAITO_MACHINE_NAME. 연결 코드와 AKAITO_MACHINE_NAME을 확인하세요."
     )]
     InvalidPair,
+    #[error(
+        "This needs Linux with a systemd user session. Otherwise keep akaito run open in a terminal. systemd 사용자 세션이 있는 Linux에서만 사용할 수 있습니다. 다른 환경에서는 터미널에서 akaito run을 계속 실행해 두세요."
+    )]
+    NoSystemd,
+    #[error(
+        "The daemon is already running outside the service. Stop it, then try again. 데몬이 서비스 밖에서 이미 실행 중입니다. 종료한 후 다시 시도하세요."
+    )]
+    AlreadyRunning,
+    #[error(
+        "The service did not stay running. Check journalctl --user -u akaito. 서비스가 계속 실행되지 않습니다. journalctl --user -u akaito에서 원인을 확인하세요."
+    )]
+    Service,
     #[error("Request a new pairing code. 새 연결 코드를 발급받으세요.")]
     InvalidCode,
     #[error("The server rejected pairing. 서버에서 기기 연결을 거부했습니다.")]
@@ -145,8 +161,93 @@ async fn execute() -> Result<()> {
             git::register(&store, Path::new(".")).await?;
             print_status("Repository registered locally. 이 기기에 저장소를 등록했습니다.");
         }
+        [command, action] if command == "service" && action == "install" => {
+            install_service().await?;
+        }
         _ => return Err(Failure::Usage),
     }
+    Ok(())
+}
+
+fn systemctl(args: &[&str]) -> bool {
+    Command::new("systemctl")
+        .arg("--user")
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+// Quote one word for a unit file, where % starts a specifier.
+fn quoted(value: &str) -> String {
+    let value = value.replace('\\', r"\\").replace('"', "\\\"");
+    format!("\"{}\"", value.replace('%', "%%"))
+}
+
+async fn install_service() -> Result<()> {
+    let codex = setting("AKAITO_CODEX_BIN").map_err(|_| Failure::Codex)?;
+    if let Some(path) = &codex {
+        let fake = fake::Config::load(None).map_err(|_| Failure::Script)?;
+        Config::from(fake)
+            .with_codex(path.into())
+            .map_err(|_| Failure::Codex)?;
+    }
+    if !systemctl(&["show-environment"]) {
+        return Err(Failure::NoSystemd);
+    }
+    let store = open_store(false).await?;
+    store.pairing().await?.ok_or(Failure::Unpaired)?;
+    // The service holds this lock itself while it is running.
+    if !systemctl(&["is-active", "--quiet", "akaito"]) && store.try_lock().is_err() {
+        return Err(Failure::AlreadyRunning);
+    }
+
+    let program = env::current_exe().map_err(Error::from)?;
+    let program = program.to_str().ok_or(Failure::Setting)?;
+    let mut unit = String::from(
+        "[Unit]\nDescription=Akaito daemon\nStartLimitIntervalSec=300\nStartLimitBurst=5\n\n[Service]\n",
+    );
+    unit += &format!("ExecStart={} run\n", quoted(program));
+    // Services do not inherit the shell's settings. Agents need its PATH.
+    let dir = store.dir().to_str().ok_or(Failure::Directory)?.to_owned();
+    for (key, value) in [
+        ("AKAITO_DAEMON_DIR", Some(dir)),
+        ("AKAITO_CODEX_BIN", codex.clone()),
+        ("PATH", setting("PATH")?),
+        ("CODEX_HOME", setting("CODEX_HOME")?),
+    ] {
+        if let Some(value) = value {
+            unit += &format!("Environment={}\n", quoted(&format!("{key}={value}")));
+        }
+    }
+    unit += "Restart=on-failure\nRestartSec=10\n\n[Install]\nWantedBy=default.target\n";
+    drop(store);
+
+    let config = match setting("XDG_CONFIG_HOME")? {
+        Some(path) => PathBuf::from(path),
+        None => PathBuf::from(setting("HOME")?.ok_or(Failure::Directory)?).join(".config"),
+    };
+    let units = config.join("systemd/user");
+    std::fs::create_dir_all(&units).map_err(Error::from)?;
+    std::fs::write(units.join("akaito.service"), unit).map_err(Error::from)?;
+    let started = systemctl(&["daemon-reload"])
+        && systemctl(&["enable", "akaito"])
+        && systemctl(&["restart", "akaito"]);
+    // systemd reports success before the daemon has checked its settings.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    if !started || !systemctl(&["is-active", "--quiet", "akaito"]) {
+        return Err(Failure::Service);
+    }
+    print_status(
+        "The daemon is running and will start when you log in. 데몬을 시작했습니다. 로그인할 때마다 자동으로 시작됩니다.",
+    );
+    print_status(if codex.is_some() {
+        "Codex is enabled. Codex를 사용할 수 있습니다."
+    } else {
+        "Simulation only. To use Codex, set AKAITO_CODEX_BIN and run this again. 모의 실행만 가능합니다. Codex를 사용하려면 AKAITO_CODEX_BIN을 설정하고 다시 실행하세요."
+    });
     Ok(())
 }
 

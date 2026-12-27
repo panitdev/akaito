@@ -78,9 +78,28 @@ IDs in each commit. Each issue keeps its linked checkout under `worktrees/`
 in the data directory. Preserve dirty worktrees and unmerged commits.
 Akaito never automatically deletes, pushes or merges this work.
 
+## Run in the background
+
+On Linux with systemd, install the daemon as a user service after pairing.
+Set `AKAITO_CODEX_BIN` to also offer [Codex](codex.md).
+
+```sh
+AKAITO_CODEX_BIN="$(command -v codex)" akaito service install
+```
+
+This writes `~/.config/systemd/user/akaito.service`, starts the daemon and
+starts it again at each login. The service keeps the data directory, `PATH`,
+`CODEX_HOME` and Codex path from this command. Run it again after changing
+one or replacing the executable. That restarts the daemon and interrupts
+running work. `AKAITO_FAKE_SCRIPT` applies only to `akaito run`.
+
+Read the log with `journalctl --user -u akaito`. To remove the service, run
+`systemctl --user disable --now akaito` and delete the file. It stops when
+you log out unless you enable lingering with `loginctl enable-linger`.
+
 ## Run in the foreground
 
-After pairing, keep this command running in a terminal.
+Without systemd, keep this command running in a terminal after pairing.
 
 ```sh
 akaito run
@@ -185,9 +204,28 @@ set +x
 병합하지 않은 커밋이 있다면 작업 트리를 보관하세요. Akaito가 자동으로
 삭제하거나 푸시하거나 병합하지 않습니다.
 
+## 백그라운드 실행
+
+systemd를 사용하는 Linux에서는 기기를 연결한 후 데몬을 사용자 서비스로
+등록하세요. [Codex](codex.md)도 사용하려면 `AKAITO_CODEX_BIN`을 설정하세요.
+
+```sh
+AKAITO_CODEX_BIN="$(command -v codex)" akaito service install
+```
+
+`~/.config/systemd/user/akaito.service`를 만들고 데몬을 시작합니다. 이후 로그인할
+때마다 자동으로 시작됩니다. 이 명령을 실행할 때의 데이터 디렉터리, `PATH`,
+`CODEX_HOME`, Codex 경로를 저장하므로 값을 바꾸거나 실행 파일을 교체했다면 다시
+실행하세요. 이때 데몬이 재시작되어 진행 중인 작업이 중단됩니다.
+`AKAITO_FAKE_SCRIPT`는 `akaito run`에만 적용됩니다.
+
+로그는 `journalctl --user -u akaito`로 확인하세요. 서비스를 제거하려면
+`systemctl --user disable --now akaito`를 실행하고 파일을 삭제하세요. 로그아웃하면
+서비스도 종료됩니다. 계속 실행하려면 `loginctl enable-linger`를 사용하세요.
+
 ## 포그라운드 실행
 
-기기를 연결한 후 터미널에서 `akaito run`을 실행하고 터미널을 열어 두세요.
+systemd가 없는 환경에서는 기기를 연결한 후 터미널에서 `akaito run`을 실행하고 터미널을 열어 두세요.
 [포그라운드 데몬](driver.md)은 저장된 서버 주소를 사용하고 소켓 경로를 확인한 뒤
 데이터 디렉터리를 독점 잠금합니다. 기본적으로 [모의 런타임](fake.md)만
 제공합니다. `AKAITO_FAKE_SCRIPT`를 설정하지 않으면 기본

@@ -1,5 +1,12 @@
 # Akaito progress
 
+## Background service · 2026-12-28
+
+- Owner decision: `akaito service install` registers and starts a systemd user
+  service on Linux, and the web setup steps use it instead of asking people to
+  keep a terminal open. macOS still uses `akaito run`. launchd is not built.
+- Codex stays opt-in through `AKAITO_CODEX_BIN`, saved in the service.
+
 ## Daemon directory inside a checkout · 2026-12-28
 
 - Owner decision: warn instead of refusing. An unusable `~/.git` left by a

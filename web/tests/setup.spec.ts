@@ -20,6 +20,8 @@ test("welcome issues a private command on request and removes it at the server d
   expect(await page.locator("main pre").allTextContents()).toEqual([
     `AKAITO_SERVER='${baseURL}' akaito pair --stdin`,
     "akaito repo add .",
+    "akaito service install",
+    'AKAITO_CODEX_BIN="$(command -v codex)" akaito service install',
     "akaito run",
   ]);
   await expect(page.getByRole("status")).toContainText("Single use · Expires");
