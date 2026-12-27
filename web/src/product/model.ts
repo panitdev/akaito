@@ -147,7 +147,8 @@ export type DepartmentSettings = {
 export type HumanAction =
   | { action: "create_department"; settings: DepartmentSettings }
   | {
-      action: "update_department";
+      action: "save_department";
+      expected_settings: DepartmentSettings;
       department_id: string;
       settings: DepartmentSettings;
     }
@@ -160,7 +161,9 @@ export type HumanAction =
       origin_message_id?: string | null;
     }
   | { action: "comment" | "thread_comment"; issue_id: string; body: string }
-  | { action: "start_issue"; issue_id: string; fresh?: boolean }
+  | { action: "start_issue"; issue_id: string }
+  | { action: "start_fresh"; issue_id: string; expected_worker_id: string }
+  | { action: "mark_done"; issue_id: string; reviewed_run_id: string | null }
   | { action: "set_status"; issue_id: string; status: IssueStatus }
   | { action: "stop_run"; target_run_id: string };
 

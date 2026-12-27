@@ -6,6 +6,7 @@ import type {
   Decision,
   Department,
   DepartmentDetail,
+  DepartmentSettings,
   ErrorCode,
   EventPage,
   HumanAction,
@@ -364,12 +365,14 @@ function receipt(r: Receipt, action: HumanAction) {
   if (r.delivery !== null || r.message_id !== null) return false;
   switch (action.action) {
     case "create_department":
-    case "update_department":
+    case "save_department":
       return r.issue_id === null && r.run_id === null;
     case "create_issue":
     case "set_status":
+    case "mark_done":
       return r.issue_id !== null && r.run_id === null;
     case "start_issue":
+    case "start_fresh":
       return r.run_id !== null;
     case "stop_run":
       return r.run_id === action.target_run_id;
@@ -394,31 +397,37 @@ function actionBody(input: HumanAction) {
   if ("body" in input && !text(input.body)) throw invalid;
   switch (action) {
     case "create_department":
-    case "update_department": {
-      const { name, coordinator_name, repository_id, runtime, run_limit } =
-        input.settings;
-      if (
-        !text(name) ||
-        !(coordinator_name === null || text(coordinator_name)) ||
-        !id(repository_id) ||
-        !runtimes.includes(runtime) ||
-        !integer(run_limit) ||
-        run_limit < 1 ||
-        run_limit > 255
-      )
-        throw invalid;
-      const settings = {
-        name,
-        coordinator_name,
-        repository_id,
-        runtime,
-        run_limit,
-      };
+    case "save_department": {
+      function settings(value: DepartmentSettings) {
+        const { name, coordinator_name, repository_id, runtime, run_limit } =
+          value;
+        if (
+          !text(name) ||
+          !(coordinator_name === null || text(coordinator_name)) ||
+          !id(repository_id) ||
+          !runtimes.includes(runtime) ||
+          !integer(run_limit) ||
+          run_limit < 1 ||
+          run_limit > 255
+        )
+          throw invalid;
+        return {
+          name,
+          coordinator_name,
+          repository_id,
+          runtime,
+          run_limit,
+        };
+      }
       return JSON.stringify({
         action,
         department_id:
-          action === "update_department" ? input.department_id : undefined,
-        settings,
+          action === "save_department" ? input.department_id : undefined,
+        expected_settings:
+          action === "save_department"
+            ? settings(input.expected_settings)
+            : undefined,
+        settings: settings(input.settings),
       });
     }
     case "chat":
@@ -445,12 +454,19 @@ function actionBody(input: HumanAction) {
         body: input.body,
       });
     case "start_issue":
-      if (input.fresh !== undefined && typeof input.fresh !== "boolean")
-        throw invalid;
+      return JSON.stringify({ action, issue_id: input.issue_id, fresh: false });
+    case "start_fresh":
       return JSON.stringify({
         action,
         issue_id: input.issue_id,
-        fresh: input.fresh ?? false,
+        expected_worker_id: pathId(input.expected_worker_id),
+      });
+    case "mark_done":
+      if (!optionalId(input.reviewed_run_id)) throw invalid;
+      return JSON.stringify({
+        action,
+        issue_id: input.issue_id,
+        reviewed_run_id: input.reviewed_run_id,
       });
     case "set_status":
       if (!issueStates.includes(input.status)) throw invalid;

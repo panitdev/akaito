@@ -23,7 +23,12 @@ pub async fn human(
     };
     let receipt = match action {
         HumanAction::CreateDepartment { settings } => scope.create_department(settings).await?,
-        HumanAction::UpdateDepartment {
+        HumanAction::SaveDepartment {
+            department_id,
+            settings,
+            ..
+        }
+        | HumanAction::UpdateDepartment {
             department_id,
             settings,
         } => scope.update_department(department_id, settings).await?,
@@ -46,6 +51,12 @@ pub async fn human(
         }
         HumanAction::Comment { issue_id, body } => scope.comment(issue_id, &body, false).await?,
         HumanAction::StartIssue { issue_id, fresh } => scope.start_issue(issue_id, fresh).await?,
+        HumanAction::StartFresh { issue_id, .. } => scope.start_issue(issue_id, true).await?,
+        HumanAction::MarkDone { issue_id, .. } => {
+            scope
+                .set_status(issue_id, super::issues::IssueStatus::Done)
+                .await?
+        }
         HumanAction::SetStatus { issue_id, status } => scope.set_status(issue_id, status).await?,
         HumanAction::StopRun { target_run_id } => scope.stop_run(target_run_id).await?,
     };

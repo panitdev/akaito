@@ -606,11 +606,19 @@ function DepartmentForm({
       runtime,
       run_limit: limit,
     };
+    const base = draft?.base ?? initial;
     const receipt = await action.submit(
       department
         ? {
-            action: "update_department",
+            action: "save_department",
             department_id: department.id,
+            expected_settings: {
+              name: base.name,
+              coordinator_name: base.coordinator || null,
+              repository_id: base.repository,
+              runtime: base.runtime,
+              run_limit: Number(base.limit),
+            },
             settings,
           }
         : { action: "create_department", settings },

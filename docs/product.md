@@ -16,11 +16,14 @@ be JSON objects. Unknown and duplicate keys are invalid. IDs are UUID strings.
 | ------------------- | -------------------------------------------------------------- |
 | `create_department` | `settings`                                                     |
 | `update_department` | `department_id`, `settings`                                    |
+| `save_department`   | `department_id`, `expected_settings`, `settings`               |
 | `chat`              | `department_id`, `body`                                        |
 | `create_issue`      | `department_id`, `title`, `body`, optional `origin_message_id` |
 | `comment`           | `issue_id`, `body`                                             |
 | `thread_comment`    | `issue_id`, `body`                                             |
 | `start_issue`       | `issue_id`, optional `fresh` (defaults to `false`)             |
+| `start_fresh`       | `issue_id`, `expected_worker_id`                               |
+| `mark_done`         | `issue_id`, `reviewed_run_id` (nullable)                       |
 | `set_status`        | `issue_id`, `status`                                           |
 | `stop_run`          | `target_run_id`                                                |
 
@@ -37,6 +40,19 @@ be JSON objects. Unknown and duplicate keys are invalid. IDs are UUID strings.
   }
 }
 ```
+
+Use these actions when a decision depends on what the owner reviewed.
+
+- `save_department` requires all five original settings in `expected_settings`.
+- `start_fresh` retires only the worker named by `expected_worker_id`.
+- `mark_done` requires an issue still in review and the same latest finished
+  run. Send an explicit null when there has never been a run.
+
+A mismatch returns 409 `idempotency_conflict` with no changes. The server
+checks these conditions in the write transaction after checking for a
+matching receipt. A retry with the original payload and key still returns
+that receipt. The general `update_department`, `start_issue` and `set_status`
+actions do not check a previous snapshot.
 
 Updates replace all five settings. Send an existing override to keep it
 through a rename. A blank or null coordinator name follows the department

@@ -215,3 +215,150 @@ async fn a_thread_comment_after_stop_cannot_start_or_queue_work_but_remains_in_h
         Job::Idle {}
     ));
 }
+
+#[tokio::test]
+async fn stale_fresh_start_cannot_retire_a_replacement_and_replay_preserves_it() {
+    let (_dir, pool) = database().await;
+    let m = Machine::create(&pool).await;
+    let issue = m.issue().await;
+    let run = m.start(issue).await;
+    let first = m.next().await;
+    assert_eq!(m.ack(&first, 1).await, Ok(true));
+    m.send(run, 1, finish(Outcome::Failed)).await;
+    let fresh = |key| {
+        human(
+            &pool,
+            m.ws.identity,
+            m.ws.workspace_id,
+            key,
+            HumanAction::StartFresh {
+                issue_id: issue,
+                expected_worker_id: first.actor_id,
+            },
+        )
+    };
+    let key = Uuid::new_v4();
+    let saved = fresh(key).await.unwrap();
+    let replacement = m.next().await;
+    assert_ne!(replacement.actor_id, first.actor_id);
+    assert_eq!(m.ack(&replacement, 2).await, Ok(true));
+    m.send(replacement.run_id, 1, finish(Outcome::Failed)).await;
+    assert_eq!(fresh(key).await.unwrap(), saved);
+    assert_eq!(
+        fresh(Uuid::new_v4()).await,
+        Err(ErrorCode::IdempotencyConflict)
+    );
+    assert!(matches!(m.job(true, &[]).await, Job::Idle {}));
+    let worker: String =
+        sqlx::query_scalar("SELECT id FROM actor WHERE issue_id = ? AND retired_at IS NULL")
+            .bind(issue.to_string())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(worker, replacement.actor_id.to_string());
+}
+
+#[tokio::test]
+async fn mark_done_requires_the_same_review_and_latest_finished_run() {
+    use akaito_server::product::issues::IssueStatus::{InReview, Open};
+    let (_dir, pool) = database().await;
+    let m = Machine::create(&pool).await;
+    let issue = m.issue().await;
+    let status = |status| {
+        m.act(HumanAction::SetStatus {
+            issue_id: issue,
+            status,
+        })
+    };
+    let done = |reviewed: Option<Uuid>| {
+        human(
+            &pool,
+            m.ws.identity,
+            m.ws.workspace_id,
+            Uuid::new_v4(),
+            HumanAction::MarkDone {
+                issue_id: issue,
+                reviewed_run_id: reviewed,
+            },
+        )
+    };
+    let current = || {
+        sqlx::query_scalar::<_, String>("SELECT status FROM issue WHERE id = ?")
+            .bind(issue.to_string())
+            .fetch_one(&pool)
+    };
+    status(InReview).await;
+    done(None).await.unwrap();
+    assert_eq!(current().await.unwrap(), "done");
+    let first = m.start(issue).await;
+    let a = m.next().await;
+    assert_eq!(m.ack(&a, 1).await, Ok(true));
+    m.send(first, 1, finish(Outcome::Failed)).await;
+    status(InReview).await;
+    assert_eq!(done(None).await, Err(ErrorCode::IdempotencyConflict));
+    let next = m.start(issue).await;
+    let b = m.next().await;
+    assert_eq!(m.ack(&b, 2).await, Ok(true));
+    status(InReview).await;
+    assert_eq!(done(Some(first)).await, Err(ErrorCode::IdempotencyConflict));
+    assert_eq!(done(Some(next)).await, Err(ErrorCode::IdempotencyConflict));
+    m.send(next, 1, finish(Outcome::Failed)).await;
+    assert_eq!(done(Some(first)).await, Err(ErrorCode::IdempotencyConflict));
+    assert_eq!(current().await.unwrap(), "in_review");
+    status(Open).await;
+    assert_eq!(done(Some(next)).await, Err(ErrorCode::IdempotencyConflict));
+    assert_eq!(current().await.unwrap(), "open");
+    status(InReview).await;
+    done(Some(next)).await.unwrap();
+    assert_eq!(current().await.unwrap(), "done");
+}
+
+#[tokio::test]
+async fn stale_settings_cannot_restore_a_repository_or_change_the_limit() {
+    let (_dir, pool) = database().await;
+    let m = Machine::create(&pool).await;
+    let repo = Uuid::new_v4();
+    akaito_server::daemon::machines::register(&pool, m.link, repo, "other", None)
+        .await
+        .unwrap();
+    let save = |key, settings: DepartmentSettings| {
+        human(
+            &pool,
+            m.ws.identity,
+            m.ws.workspace_id,
+            key,
+            HumanAction::SaveDepartment {
+                department_id: m.department,
+                expected_settings: m.settings(),
+                settings,
+            },
+        )
+    };
+    let key = Uuid::new_v4();
+    let switch = || {
+        save(
+            key,
+            DepartmentSettings {
+                repository_id: repo,
+                ..m.settings()
+            },
+        )
+    };
+    let saved = switch().await.unwrap();
+    assert_eq!(switch().await.unwrap(), saved);
+    let changed = DepartmentSettings {
+        run_limit: 3.try_into().unwrap(),
+        ..m.settings()
+    };
+    assert_eq!(
+        save(Uuid::new_v4(), changed).await,
+        Err(ErrorCode::IdempotencyConflict)
+    );
+    let state: (String, i64) =
+        sqlx::query_as("SELECT repository_id, run_limit FROM department WHERE id = ?")
+            .bind(m.department.to_string())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(state, (repo.to_string(), 1));
+}
