@@ -53,6 +53,10 @@ is pending. No native client changes or live model checks.
   lock after replay lookup. General actions remain available.
   `cargo test --locked -p akaito-server --test daemon_queue --test product_contract --test product_issues --test product_scope --test product_departments`
   and `bun run test approvals.spec.ts client.spec.ts dialogs.spec.ts setup.spec.ts` passed.
+- #9 reproduced a lost draft and changed retry key on a temporary 503.
+  Hide and pause until the same membership is verified. Discard on
+  identity loss or malformed data. Format, lint, typecheck and
+  `bun run test entry.spec.ts workspace.spec.ts data.spec.ts threads.spec.ts` passed.
 
 ## Android motion · 2026-12-27 · partial
 

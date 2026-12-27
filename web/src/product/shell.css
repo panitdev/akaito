@@ -45,6 +45,8 @@
 }
 
 .workspace-check {
+  /* A modal can disable pointer events on the entire body. */
+  pointer-events: auto;
   position: fixed;
   inset: 0;
   display: grid;

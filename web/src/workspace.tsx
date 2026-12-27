@@ -17,7 +17,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { flushSync } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { unavailableScreen, validId } from "./auth";
 import { Loading, Problem } from "./feedback";
 import type { Account, Workspace } from "./product/model";
@@ -58,6 +58,7 @@ export default function WorkspaceEntry({
     Account | "loading" | "failed" | "unconfirmed"
   >("loading");
   const [checking, setChecking] = useState(false);
+  const [retryCheck, setRetryCheck] = useState(false);
   const [selected, setSelected] = useState("");
   const [draft, setDraft] = useState("");
   const [creating, setCreating] = useState(false);
@@ -83,6 +84,7 @@ export default function WorkspaceEntry({
         signal: AbortSignal.any([request.signal, AbortSignal.timeout(20_000)]),
       } as const;
 
+      let transient = false;
       async function fetchWorkspaces() {
         if (newName) {
           creation.current = "unconfirmed";
@@ -113,12 +115,21 @@ export default function WorkspaceEntry({
         }
 
         // The mutation response has no owner. Select only a verified membership.
+        // Only a transport failure can keep a previous membership suspended.
+        // Malformed account data must dispose of the private workspace.
+        transient = true;
         const response = await fetch("/api/session", options);
         options.signal.throwIfAborted();
         if (response.status === 401) return onSessionEnd(null);
-        if (response.status !== 200) throw new Error();
-        const data: Account = await response.json();
+        if (response.status !== 200) {
+          transient =
+            response.status >= 500 || [408, 429].includes(response.status);
+          throw new Error();
+        }
+        const body = await response.text();
         options.signal.throwIfAborted();
+        transient = false;
+        const data: Account = JSON.parse(body);
         if (!validId(data?.identity_id)) throw new Error();
         if (data.identity_id !== identityId) return onSessionEnd("changed");
         if (
@@ -158,12 +169,21 @@ export default function WorkspaceEntry({
           setDraft("");
           setInvalid(false);
         }
+        setRetryCheck(false);
         setAccount(data);
       }
       void fetchWorkspaces()
         .catch(() => {
-          if (!request.signal.aborted)
-            setAccount(creation.current ? "unconfirmed" : "failed");
+          if (request.signal.aborted) return;
+          if (transient && !creation.current) {
+            setRetryCheck(true);
+            setAccount((previous) =>
+              typeof previous !== "string" &&
+              previous.workspaces.some(({ id }) => id === workspaceId)
+                ? previous
+                : "failed",
+            );
+          } else setAccount(creation.current ? "unconfirmed" : "failed");
         })
         .finally(() => {
           if (request.signal.aborted) return;
@@ -215,45 +235,54 @@ export default function WorkspaceEntry({
     return loading;
   }
   if (account === "loading") return loading;
-  if (typeof account === "string") {
-    return (
-      <main className="auth">
-        <Problem>
-          {account === "unconfirmed"
-            ? text.createUnconfirmed
-            : text.workspaceError}
-        </Problem>
-        <div className="actions">
-          <Button
-            onClick={() => {
-              if (creation.current === "unconfirmed") creation.current = null;
-              setAccount("loading");
-              refresh();
-            }}
-          >
-            {text.retry}
-          </Button>
-          <Button variant="ghost" onClick={onSignOut}>
-            {text.signOut}
-          </Button>
-        </div>
-      </main>
-    );
-  }
+  const problem = (
+    <main className="auth">
+      <Problem>
+        {account === "unconfirmed"
+          ? text.createUnconfirmed
+          : text.workspaceError}
+      </Problem>
+      <div className="actions">
+        <Button
+          autoFocus={typeof account !== "string"}
+          onClick={() => {
+            if (creation.current === "unconfirmed") creation.current = null;
+            if (typeof account === "string") setAccount("loading");
+            else setChecking(true);
+            refresh();
+          }}
+        >
+          {text.retry}
+        </Button>
+        <Button variant="ghost" onClick={onSignOut}>
+          {text.signOut}
+        </Button>
+      </div>
+    </main>
+  );
+  if (typeof account === "string") return problem;
 
   const { workspaces } = account;
   const workspace = workspaces.find(({ id }) => id === workspaceId);
   if (target && workspace) {
+    const paused = checking || retryCheck;
     return (
       <Suspense fallback={loading}>
         <Product
           account={account}
           workspace={workspace}
           route={target.route}
-          paused={checking}
+          paused={paused}
           onSessionEnd={onSessionEnd}
           onSignOut={onSignOut}
         />
+        {paused &&
+          createPortal(
+            <div className="workspace-check" aria-live="polite">
+              {checking ? <Loading>{text.checking}</Loading> : problem}
+            </div>,
+            document.body,
+          )}
       </Suspense>
     );
   }
