@@ -2,6 +2,34 @@
 
 ## Android · stage one · 2026-12-27
 
+- Debug specimen (no account or server required) opens with
+  `~/Android/Sdk/platform-tools/adb -d shell am start -n dev.akaito/.SpecimenActivity`.
+  Optional extras are `--es language en` or `--es language ko`, `--ez dark true`,
+  and `--ei rows 0` or `--ei rows 500` for the list fixtures. Back exits.
+  Tap the status chip for choices, type to enable Send, hold controls for
+  press feedback and use the bottom bar for selection, counts and expansion.
+  Only src/debug registers or compiles this activity.
+- Compared Linear’s list, pressed row, detail, status choices, expanded bar
+  and edge swipe on the S10. Kept Akaito’s actor marks, worker/status line,
+  restrained red/amber roles and original icons. The extra metadata makes
+  the list taller than Linear’s. No borrowed assets or video.
+- Checked Korean on device, English in the specimen and Robolectric screens,
+  light and dark, long title, keyboard, drag dismissal, status and review
+  count, 1.6× system font and animator duration scale zero. Restored light,
+  font 1.0 and the unset duration scale. No Backend message or worker start.
+- Final debug APK installed with `adb -d install -r android/build/outputs/apk/debug/akaito-debug.apk`.
+  Reopened using MAIN and LAUNCHER, signed in, verified an immediate Back
+  during opening, then left the department issue list visible. Final
+  native-flow command below passed all eight tests, lint (warnings only)
+  and assembleDebug. `cd android && ./gradlew --stop` reported no daemons.
+- S10 debug, `adb -d shell dumpsys gfxinfo dev.akaito reset` before each
+  sample, then `adb -d shell dumpsys gfxinfo dev.akaito framestats`.
+  Two swipes over 500 local specimen rows gave 10/155 janky frames, median
+  13 ms, p95 38 ms. Opening the long issue on the server gave 5/19 janky,
+  median 9 ms, p95 77 ms. Reopening gave 4/20, median 10 ms, p95 93 ms.
+  Small samples. Opening still hitches more than Linear. No release timing,
+  large remote workspace or tactile assessment. Owner phone review pending.
+
 - Enabled Android 15 predictive callbacks explicitly after a mid-gesture
   screenshot showed only the system arrow. A second swipe showed both pages
   tracking the gesture. Kept a platform dialog for isolation, with shared

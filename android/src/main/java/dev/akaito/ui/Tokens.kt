@@ -104,7 +104,7 @@ object Motion {
     fun <T> travel() = spring<T>(.94f, 540f)
 
     fun <T> settle() = spring<T>(1f, 850f)
-
-    fun LazyItemScope.reorder(modifier: Modifier = Modifier) =
-        modifier.animateItem(settle(), travel(), settle())
 }
+
+fun Modifier.reorder(scope: LazyItemScope) =
+    with(scope) { animateItem(Motion.settle(), Motion.travel(), Motion.settle()) }

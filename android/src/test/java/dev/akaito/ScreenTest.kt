@@ -211,6 +211,11 @@ class ScreenTest {
         compose.runOnIdle { room.detail = detail }
         compose.onNodeWithText("Allow once").assertIsDisplayed()
         render("issue")
+        compose.onNodeWithText("In progress").performClick()
+        compose.onNodeWithText("Status").assertIsDisplayed()
+        compose.onNode(hasText("In progress") and isSelected()).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.onNodeWithText("Status").assertDoesNotExist()
         compose.runOnIdle {
             val decided = approval.copy(decision = "deny", decided_by = owner.id)
             room.progress = mapOf(wait.id to Progress(approvals = listOf(decided)))
@@ -223,6 +228,8 @@ class ScreenTest {
         compose.onNodeWithText("Retain this draft").assertExists()
         compose.onNodeWithContentDescription("Open navigation").performClick()
         compose.onNodeWithText("Switch workspace").assertIsDisplayed()
+        compose.onNodeWithText("Sign out").assertIsDisplayed()
+        compose.onNodeWithText("All issues").assertIsDisplayed()
         compose.onNodeWithContentDescription("Close").performClick()
         compose.onNodeWithContentDescription("Needs you").performClick()
         compose.onNodeWithText("Allow once").assertIsDisplayed()

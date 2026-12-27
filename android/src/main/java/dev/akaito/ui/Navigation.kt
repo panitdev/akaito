@@ -52,6 +52,18 @@ fun Pages(route: Route, previous: Route?, back: () -> Unit, content: @Composable
 val barHeight = 72.dp
 
 @Composable
+fun BoxScope.FloatingBar(visible: Boolean, content: @Composable () -> Unit) {
+    AnimatedVisibility(
+        visible,
+        Modifier.align(Alignment.BottomCenter),
+        enter = slideInVertically(Motion.travel()) { it } + fadeIn(Motion.settle()),
+        exit = slideOutVertically(Motion.travel()) { it } + fadeOut(Motion.settle()),
+    ) {
+        content()
+    }
+}
+
+@Composable
 fun BottomBar(
     screen: Screen,
     count: Int,

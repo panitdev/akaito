@@ -115,27 +115,28 @@ fun WorkspaceScreen(room: Room, leave: () -> Unit, logout: () -> Unit) {
                     Choice(t("Switch workspace", "작업 공간 전환"), false, onClick = leave)
                     Choice(t("Sign out", "로그아웃"), false, onClick = logout)
                 }
-                Box(Modifier.align(Alignment.BottomCenter)) {
-                    BottomBar(
-                        route.screen,
-                        (index?.approvals?.size ?: 0) +
-                            (index?.issues?.count { it.status == "in_review" } ?: 0),
-                        expanded,
-                        { screen ->
-                            when (screen) {
-                                Screen.Chat -> go(Route(department = current?.id))
-                                Screen.Board ->
-                                    go(
-                                        if (current == null || route.screen == Screen.All)
-                                            Route(Screen.All)
-                                        else Route(Screen.Board, current.id)
-                                    )
-                                else -> go(Route(screen))
-                            }
-                        },
-                    ) {
-                        expanded = !expanded
-                    }
+            }
+            FloatingBar(route.screen != Screen.Issue && !ime) {
+                BottomBar(
+                    if (route.screen == Screen.Issue) room.backTarget?.screen ?: Screen.Board
+                    else route.screen,
+                    (index?.approvals?.size ?: 0) +
+                        (index?.issues?.count { it.status == "in_review" } ?: 0),
+                    expanded,
+                    { screen ->
+                        when (screen) {
+                            Screen.Chat -> go(Route(department = current?.id))
+                            Screen.Board ->
+                                go(
+                                    if (current == null || route.screen == Screen.All)
+                                        Route(Screen.All)
+                                    else Route(Screen.Board, current.id)
+                                )
+                            else -> go(Route(screen))
+                        }
+                    },
+                ) {
+                    expanded = !expanded
                 }
             }
         }

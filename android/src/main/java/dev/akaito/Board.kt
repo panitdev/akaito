@@ -85,10 +85,7 @@ fun Board(room: Room, target: Route, dept: Department?) {
                     val requester = index.departments.find { it.id == approval.department_id }
                     if (requester != null && approval.actor_id == requester.coordinator.id) {
                         Column(
-                            (with(Motion) { reorder() }).padding(
-                                horizontal = Gap.xl,
-                                vertical = Gap.s,
-                            ),
+                            Modifier.reorder(this).padding(horizontal = Gap.xl, vertical = Gap.s),
                             verticalArrangement = Arrangement.spacedBy(Gap.s),
                         ) {
                             By(requester.coordinator)
@@ -107,7 +104,7 @@ fun Board(room: Room, target: Route, dept: Department?) {
                     item(key = "heading:$group") {
                         Ink(
                             headings[group],
-                            (with(Motion) { reorder() })
+                            Modifier.reorder(this)
                                 .padding(start = Gap.xl, top = Gap.l, bottom = Gap.xs)
                                 .semantics { heading() },
                             style = Type.label,
@@ -115,7 +112,7 @@ fun Board(room: Room, target: Route, dept: Department?) {
                         )
                     }
                 items(issues, key = { it.id }) { issue ->
-                    Column(with(Motion) { reorder() }) {
+                    Column(Modifier.reorder(this)) {
                         IssueCard(room, issue)
                         if (inbox) {
                             issue.latest_run?.let { run ->

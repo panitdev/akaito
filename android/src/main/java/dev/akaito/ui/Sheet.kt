@@ -9,7 +9,9 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.*
@@ -35,64 +37,73 @@ fun Sheet(
         position.animateTo(if (open) 0f else 1f, Motion.travel())
         if (!open) mounted = false
     }
+    val configuration = LocalConfiguration.current
     Dialog(
         close,
         DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-            Box(
-                Modifier.matchParentSize()
-                    .clickable(interactionSource = null, indication = null, onClick = close)
-                    .clearAndSetSemantics {}
-            )
-            Column(
-                Modifier.safeDrawingPadding()
-                    .padding(Gap.m)
-                    .widthIn(max = 520.dp)
-                    .fillMaxWidth()
-                    .onSizeChanged { height = it.height.coerceAtLeast(1) }
-                    .graphicsLayer {
-                        translationY = position.value * (height + Gap.xxl.toPx())
-                        alpha = (1f - position.value).coerceIn(0f, 1f)
-                    }
-                    .clip(Curve.large)
-                    .background(colors.surfaceContainerHigh)
-                    .semantics {
-                        paneTitle = title
-                        dismiss {
-                            close()
-                            true
-                        }
-                    }
-                    .draggable(
-                        rememberDraggableState { delta ->
-                            scope.launch {
-                                position.snapTo((position.value + delta / height).coerceIn(0f, 1f))
-                            }
-                        },
-                        Orientation.Vertical,
-                        enabled = open,
-                        onDragStarted = { position.stop() },
-                        onDragStopped = { speed ->
-                            if (speed > threshold || position.value > .35f && speed > -threshold)
-                                close()
-                            else position.animateTo(0f, Motion.travel(), speed / height)
-                        },
-                    )
-            ) {
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect { window?.setDimAmount(.24f) }
+        CompositionLocalProvider(LocalConfiguration provides configuration) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                 Box(
-                    Modifier.align(Alignment.CenterHorizontally)
-                        .padding(top = Gap.m)
-                        .size(32.dp, Gap.xs)
-                        .background(colors.outlineVariant, Curve.large)
+                    Modifier.matchParentSize()
+                        .clickable(interactionSource = null, indication = null, onClick = close)
+                        .clearAndSetSemantics {}
                 )
-                TopBar(title) { Tool(Glyph.Close, t("Close", "닫기"), onClick = close) }
                 Column(
-                    Modifier.fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(start = Gap.m, end = Gap.m, bottom = Gap.l),
-                    content = content,
-                )
+                    Modifier.safeDrawingPadding()
+                        .padding(Gap.m)
+                        .widthIn(max = 520.dp)
+                        .fillMaxWidth()
+                        .onSizeChanged { height = it.height.coerceAtLeast(1) }
+                        .graphicsLayer {
+                            translationY = position.value * (height + Gap.xxl.toPx())
+                            alpha = (1f - position.value).coerceIn(0f, 1f)
+                        }
+                        .clip(Curve.large)
+                        .background(colors.surfaceContainerHigh)
+                        .semantics {
+                            paneTitle = title
+                            dismiss {
+                                close()
+                                true
+                            }
+                        }
+                        .draggable(
+                            rememberDraggableState { delta ->
+                                scope.launch {
+                                    position.snapTo(
+                                        (position.value + delta / height).coerceIn(0f, 1f)
+                                    )
+                                }
+                            },
+                            Orientation.Vertical,
+                            enabled = open,
+                            onDragStarted = { position.stop() },
+                            onDragStopped = { speed ->
+                                if (
+                                    speed > threshold || position.value > .35f && speed > -threshold
+                                )
+                                    close()
+                                else position.animateTo(0f, Motion.travel(), speed / height)
+                            },
+                        )
+                ) {
+                    Box(
+                        Modifier.align(Alignment.CenterHorizontally)
+                            .padding(top = Gap.m)
+                            .size(32.dp, Gap.xs)
+                            .background(colors.outlineVariant, Curve.large)
+                    )
+                    TopBar(title) { Tool(Glyph.Close, t("Close", "닫기"), onClick = close) }
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(start = Gap.m, end = Gap.m, bottom = Gap.l),
+                        content = content,
+                    )
+                }
             }
         }
     }
