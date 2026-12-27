@@ -1,6 +1,16 @@
 # Akaito progress
 
-## Current milestone · v1 passed, CLI releases
+## Current milestone · native clients in progress
+
+Shared contract in docs/native.md, motion in design/DESIGN.md. The existing
+Pyratite password flow and cursor reads cover both clients. In-memory sessions
+avoid persisting secrets. Separate desktop Cargo package keeps the CLI and
+server build independent of window libraries. Native authors own desktop/
+and android/ respectively. A third author owns scripts/native-flow. Next
+merge proven branches, document both builds, verify clean builds and run
+./scripts/check. No emulator or device available.
+
+## Previous milestone · v1 passed, CLI releases
 
 M0–M5 and M7 passed. The owner removed M6. The Claude runtime is blocked:
 the official documents do not clearly permit using the existing login. See

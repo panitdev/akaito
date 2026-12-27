@@ -48,3 +48,25 @@ Empty chat, issue with no worker, queued, stopping, stopped, failed, unknown aft
 After M3, the owner reviews the UI by hand. Agents do only the short check in `PROMPT.md` and do not repeat the full comparison below.
 
 For M3 (passed on 2026-12-26): look at screenshots of every screen at 1440, 1000 and 390 px, in light and dark, in English and Korean, next to `layout.html`. Fix differences before passing M3. Nothing scrolls sideways, everything works by keyboard, touch targets are at least 44 px on small screens, and motion stops under reduced motion.
+
+## Native motion
+
+Use logical pixels (dp on Android). Ease out with cubic (0.2, 0, 0, 1).
+Start actions immediately and retarget from the displayed value on reversal.
+
+- **Feedback, 90 ms.** Fade press, hover and focus surfaces. Keep the focus
+  outline visible. Reveal streamed suffixes together, without a typing queue.
+- **Change, 160 ms.** Fade loading into content. Lift new messages and
+  activity 6 px into place. Crossfade glyph and label on status changes.
+  Pulse only the live running glyph on a gentle 1.2 s round trip.
+  Expand details from their heading. Fade menus and dialogs at their anchor.
+- **Navigation, 240 ms.** Carry a selected card's title and mark into the
+  issue header from the card position. Reverse on return. Slide chat and
+  list by 16 px in navigation order. Move drawers, sidebars and sheets from
+  their edge. Keep wide chat mounted. Bring approval cards in like activity,
+  then collapse controls into the attributed decision over 160 ms.
+
+Track seen IDs per workspace. Initial history, polling, scrolling back and
+reopening never replay arrivals. Follow only at the tail. Preserve scroll
+anchors and drafts by conversation. System reduced motion sets durations
+to zero and leaves a static running glyph. Keep red and amber rules intact.
