@@ -390,6 +390,7 @@ class MotionTest {
         step(96)
         val mid = bounds("End").top
         c.onNodeWithText("Allow once").assertExists()
+        c.onNodeWithText("Allow once").assertIsDisplayed()
         step(600)
         val end = bounds("End").top
         assertTrue("$before $mid $end", before > mid && mid > end)
@@ -426,5 +427,44 @@ class MotionTest {
             assertEquals(delta, initial - bounds("Body 4").bottom, 1f)
             assertEquals(delta, composer - field.fetchSemanticsNode().boundsInRoot.bottom, 1f)
         }
+    }
+
+    @Test
+    fun approvalArrival() {
+        val run = Run("r", actor, actor, "waiting_approval", 1)
+        val request =
+            Approval(
+                "p",
+                "r",
+                "i",
+                "d",
+                "a",
+                "command",
+                "Review",
+                System.currentTimeMillis() + 60000,
+                null,
+                null,
+                null,
+                null,
+            )
+        room.progress = mapOf("r" to Progress())
+        c.setContent {
+            AkaitoTheme {
+                Column {
+                    RunCard(room, run, detail, null)
+                    Ink("Tail")
+                }
+            }
+        }
+        c.waitForIdle()
+        c.mainClock.autoAdvance = false
+        val before = bounds("Tail").top
+        room.arrivals["p"] = System.nanoTime()
+        room.progress = mapOf("r" to Progress(approvals = listOf(request)))
+        step(64)
+        val middle = bounds("Tail").top
+        step(500)
+        val end = bounds("Tail").top
+        assertTrue("$before $middle $end", before < middle && middle < end)
     }
 }

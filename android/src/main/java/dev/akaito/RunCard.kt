@@ -14,6 +14,7 @@ import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.*
 import dev.akaito.ui.Action
+import dev.akaito.ui.Count
 import dev.akaito.ui.Glyph
 import dev.akaito.ui.Symbol
 import kotlinx.coroutines.delay
@@ -23,10 +24,11 @@ import kotlinx.coroutines.launch
 fun RunCard(room: Room, run: Run, target: Route, department: String?) {
     val progress = room.progress[run.id]
     val expanded = room.expanded[run.id] ?: run.active
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth()) {
         By(run.actor, run.initiated_by, department = department, time = run.created_at)
         Column(
             Modifier.fillMaxWidth()
+                .padding(top = 6.dp)
                 .feedback {
                     room.expanded[run.id] = !expanded
                     if (!expanded) room.refresh()
@@ -87,8 +89,10 @@ fun RunCard(room: Room, run: Run, target: Route, department: String?) {
             ?.filter { it.matches(run, target.department.orEmpty(), target.issue) }
             ?.forEach { request ->
                 key(request.id) {
-                    Arrival(room, request.id) {
-                        ApprovalCard(room, request, run.status == "waiting_approval")
+                    Arrival(room, request.id, tail = true) {
+                        Box(Modifier.padding(top = 6.dp)) {
+                            ApprovalCard(room, request, run.status == "waiting_approval")
+                        }
                     }
                 }
             }
@@ -168,16 +172,16 @@ fun ApprovalCard(room: Room, approval: Approval, waiting: Boolean) {
                     SizeTransform { _, _ -> change() }
                 )
             },
+            contentAlignment = Alignment.BottomStart,
             label = "request",
         ) { controls ->
             if (controls)
                 Column {
-                    Text(
-                        t("Automatically denied in ", "자동 거부까지 ") +
-                            ((remaining.coerceAtLeast(0) + 999) / 1000) +
-                            t(" s", "초"),
-                        style = small,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(t("Automatically denied in ", "자동 거부까지 "), style = small)
+                        Count(((remaining.coerceAtLeast(0) + 999) / 1000).toInt(), colors.onSurface)
+                        Text(t(" s", "초"), style = small)
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Action(
                             t("Allow once", "한 번 허용"),

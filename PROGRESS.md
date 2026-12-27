@@ -21,6 +21,12 @@
   a 48 px IME jump and approval growth from 147 to 154 before collapse.
   Independent S10 replay found the approval still clips controls early.
   Debug specimen --ez motion true uses synthetic events with writes disabled.
+- Independent review caught a 153 px approval insertion jump. Added a failing
+  arrival test, expanded the card in the tail, anchored outgoing controls at
+  the bottom and changed the countdown to roll. Menu now clips to an actual
+  rounded outline. ./gradlew testDebugUnitTest assembleDebug lintDebug
+  assembleBenchmark --continue passed (21 tests).
+
 
 
 ## Android · stage one · 2026-12-27

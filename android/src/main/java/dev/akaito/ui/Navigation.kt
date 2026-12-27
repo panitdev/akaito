@@ -9,10 +9,12 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import dev.akaito.*
+import kotlin.math.roundToInt
 
 val barHeight = 72.dp
 
@@ -26,7 +28,11 @@ fun barReserve(): Dp {
 
 @Composable
 fun BoxScope.FloatingBar(visible: Boolean, reserve: Dp, content: @Composable () -> Unit) {
-    Box(Modifier.align(Alignment.BottomCenter).height(reserve).clipToBounds()) {
+    Box(
+        Modifier.align(Alignment.BottomCenter)
+            .height(reserve)
+            .then(if (reserve == barHeight) Modifier else Modifier.clipToBounds())
+    ) {
         AnimatedVisibility(
             visible,
             enter = slideInVertically(Motion.travel()) { it },
@@ -40,7 +46,7 @@ fun BoxScope.FloatingBar(visible: Boolean, reserve: Dp, content: @Composable () 
 }
 
 @Composable
-fun Count(count: Int) {
+fun Count(count: Int, ink: Color = if (count > 0) colors.tertiary else muted) {
     AnimatedContent(
         count,
         transitionSpec = {
@@ -50,12 +56,7 @@ fun Count(count: Int) {
         },
         label = "count",
     ) { value ->
-        Ink(
-            value.toString(),
-            Modifier.padding(start = Gap.xs),
-            Type.meta,
-            if (value > 0) colors.tertiary else muted,
-        )
+        Ink(value.toString(), Modifier.padding(start = Gap.xs), Type.meta, ink)
     }
 }
 
@@ -151,15 +152,17 @@ fun BoxScope.ExpandedMenu(
             .padding(horizontal = Gap.l, vertical = Gap.s)
             .widthIn(max = 380.dp)
             .fillMaxWidth()
-            .graphicsLayer {
-                transformOrigin = TransformOrigin(.5f, 1f)
-                val startWidth = (272.dp.toPx() / size.width).coerceAtMost(1f)
-                val startHeight = (56.dp.toPx() / size.height).coerceAtMost(1f)
-                scaleX = startWidth + (1 - startWidth) * growth.value
-                scaleY = startHeight + (1 - startHeight) * growth.value
-            }
             .shadow(14.dp, Curve.large)
             .background(colors.surfaceContainerLow)
+            .layout { measurable, constraints ->
+                val child = measurable.measure(constraints)
+                val w = 272.dp.roundToPx().coerceAtMost(child.width)
+                val h = 56.dp.roundToPx().coerceAtMost(child.height)
+                val fraction = growth.value.coerceIn(0f, 1f)
+                val width = w + ((child.width - w) * fraction).roundToInt()
+                val height = h + ((child.height - h) * fraction).roundToInt()
+                layout(width, height) { child.place((width - child.width) / 2, 0) }
+            }
             .padding(bottom = barHeight)
             .verticalScroll(rememberScrollState())
             .graphicsLayer { alpha = growth.value }
