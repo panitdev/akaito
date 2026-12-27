@@ -1,4 +1,5 @@
-//! One ordered worker owns both the keyring and the non-secret workspace pointer.
+//! One ordered worker owns the keyring, the non-secret workspace pointer and
+//! the last server address, which outlives a sign-out.
 //! A queued deletion always follows any in-flight save, including during shutdown.
 use super::{Connection, Result, Session, expired, origin, valid_cookie};
 use serde::{Deserialize, Serialize};
@@ -62,12 +63,15 @@ struct Pointer {
 }
 
 pub enum Command {
+    Server(String),
     Save(Option<Saved>),
     Workspace(Uuid),
     Clear,
     Stop,
 }
 pub enum Event {
+    /// The last server signed in to. Always sent before `Loaded`.
+    Server(String),
     Loaded(Option<(Saved, Option<Uuid>)>),
     Unavailable,
 }
@@ -144,11 +148,11 @@ fn pointer_path() -> Option<PathBuf> {
         .map(|p| p.join("akaito/desktop.json"))
 }
 
-fn write_pointer(path: &Path, pointer: &Option<Pointer>) -> io::Result<()> {
+fn write(path: &Path, value: &impl Serialize) -> io::Result<()> {
     fs::create_dir_all(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
     let tmp = path.with_extension(Uuid::new_v4().to_string());
     let file = fs::File::create_new(&tmp)?;
-    let result = serde_json::to_writer(file, pointer)
+    let result = serde_json::to_writer(file, value)
         .map_err(io::Error::from)
         .and_then(|_| fs::rename(&tmp, path));
     if result.is_err() {
@@ -192,7 +196,7 @@ impl<F: FnMut(Operation<'_>) -> Option<Vec<u8>>> Store<F> {
         self.pointer = None;
         // Invalidate the lookup before contacting a potentially locked service.
         if let Some(path) = &self.path
-            && write_pointer(path, &None).is_err()
+            && write(path, &None::<Pointer>).is_err()
         {
             let _ = fs::remove_file(path);
         }
@@ -218,13 +222,13 @@ impl<F: FnMut(Operation<'_>) -> Option<Vec<u8>>> Store<F> {
             slot,
             workspace: None,
         });
-        write_pointer(path, &self.pointer)
+        write(path, &self.pointer)
     }
 
     fn workspace(&mut self, id: Uuid) -> io::Result<()> {
         if let Some(pointer) = &mut self.pointer {
             pointer.workspace = Some(id);
-            write_pointer(
+            write(
                 self.path.as_ref().ok_or(io::ErrorKind::NotFound)?,
                 &self.pointer,
             )?;
@@ -232,7 +236,19 @@ impl<F: FnMut(Operation<'_>) -> Option<Vec<u8>>> Store<F> {
         Ok(())
     }
 
+    fn server_path(&self) -> Option<PathBuf> {
+        Some(self.path.as_ref()?.with_extension("server"))
+    }
+
+    fn server(&self) -> Option<String> {
+        let file = fs::File::open(self.server_path()?).ok()?;
+        origin(&serde_json::from_reader::<_, String>(file).ok()?).ok()
+    }
+
     fn run(mut self, commands: mpsc::Receiver<Command>, events: mpsc::Sender<Event>) {
+        if let Some(server) = self.server() {
+            let _ = events.send(Event::Server(server));
+        }
         let loaded = self.load();
         let discard = loaded.is_err();
         let _ = events.send(Event::Loaded(loaded.unwrap_or_default()));
@@ -247,6 +263,13 @@ impl<F: FnMut(Operation<'_>) -> Option<Vec<u8>>> Store<F> {
             let result = match command {
                 Command::Stop => break,
                 Command::Clear => self.clear(),
+                // A convenience, kept even without a keyring. Losing it is harmless.
+                Command::Server(server) => {
+                    if let Some(path) = self.server_path() {
+                        let _ = write(&path, &server);
+                    }
+                    continue;
+                }
                 _ if unavailable => continue,
                 Command::Save(saved) => self.save(saved).inspect_err(|_| {
                     let _ = self.clear();
@@ -404,6 +427,40 @@ mod tests {
         assert!(!format!("{cookie:?}").contains(TOKEN));
         fake.run(&file, vec![Command::Clear]);
         assert!(!file.exists() && fake.item.is_none());
+    }
+
+    #[test]
+    fn server_address_survives_sign_out_and_a_missing_keyring() {
+        let file = path();
+        let server = file.with_extension("server");
+        let address = "https://example.org:8443";
+        let mut fake = Fake {
+            locked: true,
+            ..Fake::default()
+        };
+        fake.run(
+            &file,
+            vec![
+                Command::Save(Some(saved())),
+                Command::Server(address.into()),
+                Command::Clear,
+            ],
+        );
+        assert_eq!(
+            fs::read_to_string(&server).unwrap(),
+            format!("\"{address}\"")
+        );
+        fake.locked = false;
+        assert!(matches!(
+            &fake.run(&file, vec![])[..],
+            [Event::Server(s), Event::Loaded(None)] if s == address
+        ));
+        assert!(!file.exists() && fake.item.is_none());
+        for bad in ["\"http://example.org\"", "\"https://name@host\"", "{"] {
+            fs::write(&server, bad).unwrap();
+            assert!(matches!(fake.run(&file, vec![])[..], [Event::Loaded(None)]));
+        }
+        fs::remove_file(server).unwrap();
     }
 
     #[test]

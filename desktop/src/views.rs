@@ -426,14 +426,7 @@ impl Desktop {
                     id.to_string(),
                     workspace.name.clone(),
                     cx,
-                    move |a, _, cx| {
-                        if let Ok(owner) = a.auth.session.as_ref().unwrap().open(id) {
-                            a.reset();
-                            a.auth.persist(Command::Workspace(id));
-                            a.view.client = Some(owner);
-                            a.refresh(cx);
-                        }
-                    },
+                    move |a, _, cx| a.open(id, cx),
                 ));
             }
             form = form
@@ -466,14 +459,9 @@ impl Desktop {
                     }),
                 );
         } else {
+            let server = self.server.clone();
             form = form
-                .child(self.field(
-                    "server",
-                    self.tr("Server", "서버"),
-                    "http://localhost:3210",
-                    w,
-                    cx,
-                ))
+                .child(self.field("server", self.tr("Server", "서버"), &server, w, cx))
                 .child(self.field("user", self.tr("Username", "사용자 이름"), "", w, cx))
                 .child(self.field("password", self.tr("Password", "비밀번호"), "", w, cx))
                 .child(self.primary(self.keyed_button(
@@ -769,10 +757,12 @@ impl Render for Desktop {
         } else {
             self.error.or(self.poll_error)
         };
-        if self.storage_warning {
+        // Storage can fail before or during sign-in. Say so only once it is
+        // true that the person is signed in.
+        if self.storage_warning && self.auth.session.is_some() {
             let message = self.tr(
-                "Can’t save your sign-in securely. You’ll be signed out when you close Akaito.",
-                "로그인 정보를 안전하게 저장할 수 없습니다. Akaito를 닫으면 로그아웃됩니다.",
+                "You’re signed in. This computer can’t store sign-ins securely, so you’ll need to sign in again after closing Akaito.",
+                "로그인되었습니다. 이 컴퓨터에 로그인 정보를 안전하게 저장할 수 없어, Akaito를 닫으면 다시 로그인해야 합니다.",
             );
             root = root.child(
                 row()

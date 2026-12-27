@@ -1,11 +1,51 @@
 # Akaito progress
 
+## Reviewed run on completion · 2026-12-28
+
+- The web issue view, desktop and Android finished a review with `set_status`,
+  which skipped the server's check of the reviewed run. A result that arrived
+  meanwhile could be completed unseen. They now send `mark_done` with the run
+  on screen, and the server refuses it if a newer run exists. Other status
+  changes are unchanged.
+- Merged tree with `native/desktop-charlotte`: 413 Rust, 148 browser,
+  6 integration, 69 Android and 19 desktop tests passed, plus the desktop
+  `native_flow` example and Android `LiveTest` against the built server. The
+  desktop release and Android benchmark builds succeeded.
+
 ## Shared UX fixes · 2026-12-28
 
 - Message views preserve stored receipts and check position and text in acknowledged frozen history. Web and Android show one live issue card and link later updates using source-run status. Android labels the fake runtime Simulation.
 - Rename test failed 2/40 times. Deferred select focus restoration redirected Enter. Waiting for trigger focus passed 60/60 with `bunx playwright test setup.spec.ts -g 'retrying a rename' --repeat-each=60 --workers=4` in web.
 - `./scripts/check` completed once with 413 Rust, 147 browser and 6 integration tests passing. The outer zsh command failed afterward assigning its read-only status variable.
 - In android, `../scripts/native-flow ./gradlew --max-workers=1 testDebugUnitTest lintDebug lintBenchmark assembleBenchmark --continue` passed including 69 tests and live verification.
+
+## Desktop · first-use fixes · 2026-12-28
+
+From the notes of a first-time user. Two items wait on charlotte-gpui, see
+[QUESTIONS.md](QUESTIONS.md): the check mark in text fields and the caret
+after a chosen mention.
+
+- `included` and `missed` have words. An unknown value says the delivery
+  status is unknown.
+- The first mention of an issue in a chat keeps the live card. Later notices
+  are one line with their own `source_worker_name` and `source_status`.
+- `$XDG_STATE_HOME/akaito/desktop.server` keeps the last server signed in to,
+  also without a keyring. Sign-out still deletes the session. No user name or
+  password is stored.
+- Sign-in opens the only workspace. Switch workspace leads to the chooser.
+- The create department button is always shown, with the reason while
+  disabled. The runtime choice has a label.
+- A run that could not resume says what remains: worktree files (workers)
+  and messages. The agent's memory does not, and it gets recent messages only.
+- The storage warning first says that sign-in worked. It shows only while
+  signed in.
+
+**Passed:** formatting, Clippy with warnings denied and 18 tests, each with
+default and all features, and `scripts/native-flow` with the desktop
+`native_flow` example. The changed flows were tried once in a debug build
+under Xvfb against a disposable server, in Korean and partly in English.
+That server returned `missed` and `included`. A proxy supplied the unknown
+value. Not checked: a real keyring, a release build and motion.
 
 ## Desktop · session persistence · 2026-12-28
 

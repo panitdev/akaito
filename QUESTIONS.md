@@ -180,3 +180,21 @@ check them in packaging tests. The inventory is still open.
 Resolved upstream in 06f4962, which the client now pins: the first painted
 frame of a restored conversation is meant to show the saved position. The
 new-message row stays open until scripts/desktop-frames repeats that check.
+
+## Desktop · Charlotte GPUI input gaps · 2026-12-28 (open)
+
+Both need a change in charlotte-gpui (checked at 06f4962). Nothing in Akaito
+works around them.
+
+1. **The check mark looks like "connected".** `Input` draws a check for any
+   nonempty value without a validation error, and offers no way to hide it.
+   Proposed: an opt-out, or a check only when `validate` is set.
+2. **Text typed after choosing a name lands before the mention.** After
+   `TextareaState::set_value("@Juniper ")`, `selected_range` is `0..0`. The
+   same call on `InputState` gives `9..9`. The multi-line editor in gpui-base
+   resets the caret to the start, and `TextareaState` exposes neither a caret
+   setter nor an insert. Proposed: `insert(text, window, cx)`, which gpui-base
+   already has. Akaito would then insert the mention at the caret.
+
+May these change in charlotte-gpui, followed by a new pin here? Otherwise
+both stay as they are.
