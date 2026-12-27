@@ -122,7 +122,7 @@ fixture actions on subsequent checks without asking again. Keep each
 decision manual, limited to the verified disposable issue. The owner
 requests confirmation only for very high risks.
 
-## Q6 · Claude Code login permission (open)
+## Q6 · Claude Code login permission (checked, not clearly permitted)
 
 The first stretch goal requires clear permission to use the machine's
 existing login from Akaito. With an empty home and networking blocked,
@@ -138,3 +138,18 @@ clearly permitted? That check may consume account usage. Keep the normal
 sandbox and human approvals. Alternatively, supply the applicable
 permission and authorize the test, defer Claude and proceed to GPUI,
 or stop with v1. The ordered stretch goals are on hold.
+
+**Owner decision, 2026-12-27.** Consult the official documents. Test with
+the existing login only if that is clearly permitted.
+
+**Finding, 2026-12-27.** It is not clearly permitted, so no test was run.
+[Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)
+says developers building products should use API key authentication and may
+not route requests through subscription plan credentials on behalf of their
+users. The [Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview)
+says the same of offering claude.ai login unless previously approved. The
+legal page does not prevent an end user from signing in to the unmodified
+Claude Code binary, but does not say whether a third-party daemon may drive
+that binary. The Claude runtime stays blocked until the owner chooses API
+key authentication or gets confirmation from Anthropic. The desktop and
+Android apps do not depend on this.

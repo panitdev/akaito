@@ -2,13 +2,14 @@
 
 ## Current milestone · v1 passed, CLI releases
 
-M0–M5 and M7 passed. The owner removed M6. Offline `claude --help`
-confirms streaming but leaves login permission unclear. Resolve
-[Q6](QUESTIONS.md#q6--claude-code-login-permission-open) before Claude.
+M0–M5 and M7 passed. The owner removed M6. The Claude runtime is blocked:
+the official documents do not clearly permit using the existing login. See
+[Q6](QUESTIONS.md#q6--claude-code-login-permission-checked-not-clearly-permitted).
 No Claude login was used.
 
 On 2026-12-27 the owner chose Apache-2.0 and a public repository, and set
 the order to CLI releases, the Compose app for Android, then GPUI.
+Later that day the owner asked for both apps to be built side by side.
 A `v*` tag runs `.github/workflows/release.yml`, which tests the daemon and
 publishes static Linux binaries, Debian and Arch packages and an install
 script for x86-64 and ARM64. `scripts/test-install` runs the installer in

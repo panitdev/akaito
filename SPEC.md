@@ -162,7 +162,7 @@ M6 (OpenCode over ACP) was removed by the owner on 2026-12-26. M7 follows M5 and
 
 ### Stretch goals
 
-The owner set this order on 2026-12-27: CLI releases, the Compose app for Android, then the GPUI app. The Claude Code runtime waits for Q6. Each needs its own tests, and all earlier gates must keep passing.
+CLI releases are done. On 2026-12-27 the owner asked for the GPUI and Compose apps to be built now, side by side, with rich, purposeful animation in both. The Claude Code runtime is blocked by Q6. Each needs its own tests, and all earlier gates must keep passing.
 
 1. **Claude Code runtime**, through ACP or its supported programmatic interface, using the login already on the machine. If that use is not clearly permitted, treat it as a blocker.
 2. **GPUI desktop app** for chat, issues, approvals and pairing, using the same API and layout. It can install and start the daemon but does not contain it.
