@@ -5,10 +5,9 @@
 Shared contract in docs/native.md, motion in design/DESIGN.md. The existing
 Pyratite password flow and cursor reads cover both clients. In-memory sessions
 avoid persisting secrets. Separate desktop Cargo package keeps the CLI and
-server build independent of window libraries. Native authors own desktop/
-and android/ respectively. Next merge proven client branches,
-document both builds, verify clean builds and run ./scripts/check. No
-emulator or device available.
+server build independent of window libraries. Android merged. GPUI author
+is checking keyboard and pointer targets in desktop/. Next merge desktop,
+verify its clean build and run ./scripts/check. Both READMEs have commands.
 
 - Shared contract b1c2192. GPUI 0.3 and gpui-component 1.1 compile on Linux.
 - Native fixture f658b34 passed. From .worktrees/fixture before merging,
@@ -18,7 +17,19 @@ emulator or device available.
   intended. Both native API clients have now passed the flow.
 - Desktop 04dd8eb ran `scripts/native-flow cargo run --manifest-path desktop/Cargo.toml --locked --example native_flow`.
   Android ran `(cd android && ../scripts/native-flow ./gradlew testDebugUnitTest)`.
-  UI implementation and rendered checks are still in progress.
+- Android 50e78ca and 67598a4 merged. From android/ the final command
+  `../scripts/native-flow ./gradlew clean lintDebug testDebugUnitTest assembleDebug --continue`
+  passed all six JVM tests with zero skipped, including Robolectric renders,
+  navigation, drafts, approval expiry in Korean and the live API flow.
+  Inspected light and dark sign-in, chat, board, issue and inbox.
+  `(cd android && ./gradlew assembleDebug)` passed in a clean detached
+  worktree at 52e77a0 with cached dependencies. The debug APK under
+  android/build/outputs/apk/debug/ passed `apksigner verify --verbose` (v2).
+  SDK 36.1, Build Tools 36.1.0, JDK 21. No SDK changes. No device or emulator.
+
+### For the owner to check
+
+- On a phone, check the keyboard, system insets, Back and reduced motion.
 
 ## Previous milestone · v1 passed, CLI releases
 
