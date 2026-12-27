@@ -36,6 +36,29 @@ class BoardTest {
     @After fun close() = room.close()
 
     @Test
+    fun finishingAReviewNamesTheRunOnScreen() {
+        val run = Run("run", lead, lead, "succeeded", 0)
+        val review =
+            Issue("issue", team.id, team.name, 1, "제목", "in_review", lead, lead, null, lead, run)
+        assertEquals(
+            """{"action":"mark_done","issue_id":"issue","reviewed_run_id":"run"}""",
+            statusAction(review, "done").toString(),
+        )
+        assertEquals(
+            """{"action":"mark_done","issue_id":"issue","reviewed_run_id":null}""",
+            statusAction(review.copy(latest_run = null), "done").toString(),
+        )
+        assertEquals(
+            """{"action":"set_status","issue_id":"issue","status":"open"}""",
+            statusAction(review, "open").toString(),
+        )
+        assertEquals(
+            """{"action":"set_status","issue_id":"issue","status":"done"}""",
+            statusAction(review.copy(status = "open"), "done").toString(),
+        )
+    }
+
+    @Test
     fun largeKoreanBoardShowsLongTitlesAndNavigatesAfterScrolling() {
         val route = Route(Screen.All)
         room.route = route

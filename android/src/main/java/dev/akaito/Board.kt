@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import dev.akaito.ui.*
+import kotlinx.serialization.json.*
 
 @Composable
 fun Board(room: Room, target: Route, dept: Department?, frozen: Boolean = false) {
@@ -190,5 +191,12 @@ fun IssueCard(room: Room, issue: Issue) {
     }
 }
 
-fun Room.status(issue: Issue, status: String) =
-    act(payload("action" to "set_status", "issue_id" to issue.id, "status" to status))
+fun Room.status(issue: Issue, status: String) = act(statusAction(issue, status))
+
+// Finishing a review names the run on screen, so a newer result is refused.
+fun statusAction(issue: Issue, status: String) = buildJsonObject {
+    val reviewed = issue.status == "in_review" && status == "done"
+    put("action", if (reviewed) "mark_done" else "set_status")
+    put("issue_id", issue.id)
+    if (reviewed) put("reviewed_run_id", issue.latest_run?.id) else put("status", status)
+}

@@ -656,11 +656,20 @@ export function IssuePane({
                       disabled={action.busy}
                       onSelect={() => {
                         if (status !== issue.status)
-                          void action.submit({
-                            action: "set_status",
-                            issue_id: issue.id,
-                            status,
-                          });
+                          void action.submit(
+                            // Name the reviewed run so a newer result is refused.
+                            status === "done" && issue.status === "in_review"
+                              ? {
+                                  action: "mark_done",
+                                  issue_id: issue.id,
+                                  reviewed_run_id: issue.latest_run?.id ?? null,
+                                }
+                              : {
+                                  action: "set_status",
+                                  issue_id: issue.id,
+                                  status,
+                                },
+                          );
                       }}
                     >
                       <StatusGlyph status={status} decorative />

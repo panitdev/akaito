@@ -218,6 +218,41 @@ test("Mark done applies to the reviewed issue and leaves the approval pending", 
   expect(scene.posts).toHaveLength(1);
 });
 
+test("finishing a review from the issue names the run on screen", async ({
+  page,
+  scene,
+}) => {
+  const review = scene.data.issues.find(
+    ({ issue }) => issue.status === "in_review",
+  )!;
+  const reviewed = review.issue.latest_run!.id;
+  scene.onPost = async (_, route) => {
+    await route.fulfill({
+      status: 409,
+      json: { code: "idempotency_conflict" },
+    });
+  };
+  await scene.goto({
+    kind: "issue",
+    departmentId: review.issue.department_id,
+    issueId: review.issue.id,
+  });
+  const issue = page.getByRole("region", { name: /^Issue / });
+  await issue.getByRole("button", { name: "In review" }).click();
+  await page.getByRole("menuitemradio", { name: "Done" }).click();
+  await expect(
+    issue.getByText("This request has changed. Check its current status."),
+  ).toBeVisible();
+  await expect(issue.getByRole("button", { name: "In review" })).toBeVisible();
+  expect(scene.posts.map((post) => post.postDataJSON())).toEqual([
+    {
+      action: "mark_done",
+      issue_id: review.issue.id,
+      reviewed_run_id: reviewed,
+    },
+  ]);
+});
+
 test("a withdrawn grant leaves history and only the next request is actionable", async ({
   page,
   scene,
