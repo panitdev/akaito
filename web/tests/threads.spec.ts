@@ -3,6 +3,8 @@ import type { Message, Receipt } from "../src/product/model";
 import { expect, ids, now, test } from "./scene";
 
 function receipt(message: Message, issue_id: string | null): Receipt {
+  if (message.delivery === "included" || message.delivery === "missed")
+    throw Error("Derived delivery is only available in message views");
   return {
     department_id: ids.backend,
     issue_id,

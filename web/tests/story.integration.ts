@@ -179,7 +179,9 @@ test("chat stays available through worker approval, stop, continuation and revie
   });
   await expect(button("Continue")).toBeEnabled();
   await expect(summary).toContainText("Stopped");
-  await expect(pane.getByText("Delivery unconfirmed")).toBeVisible();
+  await expect(
+    pane.getByText("Not delivered. Continue the work to pass it on."),
+  ).toBeVisible();
   expect((await detail()).issue.latest_run?.status).toBe("canceled");
 
   const historyLoss = pane.getByText(/previous session couldn’t resume/);
@@ -187,6 +189,7 @@ test("chat stays available through worker approval, stop, continuation and revie
   await button("Continue").press("Enter");
   await expect(pane.getByText(result)).toBeVisible();
   await expect(historyLoss).toBeVisible();
+  await expect(pane.getByText("Passed on with the next run")).toBeVisible();
   await expect(button("In review")).toBeVisible();
   await expect(pane).toContainText(
     `${worker.name} changed status to In review`,
@@ -212,7 +215,12 @@ test("chat stays available through worker approval, stop, continuation and revie
   });
 
   await pane.getByRole("link", { name: "Close issue" }).click();
-  const notice = chat.getByRole("link", { name: /finished/ });
+  await expect(chat.locator("a.issue")).toHaveCount(1);
+  await expect(chat.locator(".home-notice")).toContainText([
+    `#1 · ${worker.name} · Stopped`,
+    `#1 · ${worker.name} · Succeeded`,
+  ]);
+  const notice = chat.getByRole("link", { name: /Succeeded/ });
   await expect(notice).toContainText(worker.name);
   await expect(notice).toContainText(title);
   await notice.click();
@@ -224,6 +232,7 @@ test("chat stays available through worker approval, stop, continuation and revie
   await expect(page).toHaveURL(new URL(target, page.url()).href);
   await expect(pane.getByText(result)).toBeVisible();
   await expect(historyLoss).toBeVisible();
+  await expect(pane.getByText("Passed on with the next run")).toBeVisible();
   await page.screenshot({ path: info.outputPath("review.png") });
 
   const { thread } = await home();

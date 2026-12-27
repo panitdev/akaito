@@ -109,7 +109,9 @@ export type Message = {
   body: string;
   linked_issue_id: string | null;
   source_run_id: string | null;
-  delivery: Delivery;
+  source_status?: RunStatus | null;
+  source_worker_name?: string | null;
+  delivery: Delivery | "missed" | "included";
   delivery_run_id: string | null;
   mentions: Mention[];
   created_at: number;

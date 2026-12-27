@@ -129,22 +129,15 @@
   padding-block: 1px;
 }
 .home .home-notice {
-  display: grid;
-  align-items: center;
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   justify-self: center;
+  align-content: center;
 }
-.home-notice .truncate {
-  white-space: normal;
-  overflow: visible;
-}
-.home-notice .mark {
-  vertical-align: middle;
-}
-.home-notice-link {
-  color: var(--foreground);
-  font-weight: 500;
-}
-.home-notice:hover .home-notice-link {
+.home-notice:hover {
   text-decoration: underline;
 }
 .home .home-compose {

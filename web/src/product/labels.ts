@@ -51,6 +51,19 @@ export function roleLabel(
   }[kind];
 }
 
+export function endedDelivery(
+  delivery: "missed" | "included",
+  lang = language,
+) {
+  if (delivery === "included")
+    return lang === "ko"
+      ? "다음 작업에 함께 전달됨"
+      : "Passed on with the next run";
+  return lang === "ko"
+    ? "전달되지 않았습니다. 작업을 계속하면 함께 전달됩니다."
+    : "Not delivered. Continue the work to pass it on.";
+}
+
 export function runtimeLabel(runtime: Runtime, lang = language) {
   return {
     codex: "Codex",

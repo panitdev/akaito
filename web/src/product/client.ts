@@ -222,7 +222,9 @@ function message(m: Message, departmentId: string, owner: string) {
     !["comment", "result", "notice"].includes(m.kind) ||
     !optionalId(m.linked_issue_id) ||
     !optionalId(m.source_run_id) ||
-    !deliveries.includes(m.delivery) ||
+    (m.source_status != null && !runStates.includes(m.source_status)) ||
+    (m.source_worker_name != null && !text(m.source_worker_name)) ||
+    ![...deliveries, "included", "missed"].includes(m.delivery) ||
     !optionalId(m.delivery_run_id) ||
     !Array.isArray(m.mentions) ||
     m.mentions.length > 64

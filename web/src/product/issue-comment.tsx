@@ -10,7 +10,7 @@ import {
 import { Problem } from "../feedback";
 import { language } from "../text";
 import { useAction } from "./data";
-import { roleLabel } from "./labels";
+import { endedDelivery, roleLabel } from "./labels";
 import type {
   Actor,
   Department,
@@ -31,6 +31,8 @@ export function deliveryLabel(
 ) {
   if (message.actor.kind !== "human") return null;
   if (message.delivery === "none") return t("Comment only", "댓글로만 저장됨");
+  if (message.delivery === "included" || message.delivery === "missed")
+    return endedDelivery(message.delivery);
   if (message.delivery === "delivered") return t("Delivered", "전달됨");
   if (
     !current ||

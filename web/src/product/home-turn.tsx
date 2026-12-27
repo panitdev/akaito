@@ -1,25 +1,21 @@
 import {
   AgentChatTurn,
-  AgentNotice,
   AgentReply,
   AgentUserMessage,
 } from "@charlotte-ui/labs/agent-chat";
-import { Info } from "lucide-react";
-import {
-  useLayoutEffect,
-  useRef,
-  useState,
-  type Dispatch,
-  type ReactNode,
-  type SetStateAction,
-} from "react";
+import { useState, type ReactNode } from "react";
 import { language } from "../text";
-import { useIssue, useRun, useWorkspace } from "./data";
-import { issueCardState, roleLabel, runState, statusLabel } from "./labels";
+import { useRun, useWorkspace } from "./data";
+import {
+  endedDelivery,
+  issueCardState,
+  roleLabel,
+  runState,
+  statusLabel,
+} from "./labels";
 import type {
   Department,
   Issue,
-  IssueDetail,
   Message,
   Run,
   RunEvent,
@@ -27,7 +23,7 @@ import type {
 } from "./model";
 import { href } from "./routes";
 import { RunProgress } from "./run";
-import { ActorMark, IssueCard, MentionText, StatusGlyph } from "./shared";
+import { IssueCard, MentionText } from "./shared";
 
 const ko = language === "ko";
 
@@ -42,6 +38,8 @@ export function isLive(run: Run) {
 }
 
 function delivery(message: Message, target?: Run) {
+  if (message.delivery === "included" || message.delivery === "missed")
+    return endedDelivery(message.delivery);
   if (message.delivery === "delivered") return ko ? "전달됨" : "Delivered";
   if (message.delivery === "none")
     return ko ? "기록만 됨" : "Saved without delivery";
@@ -52,133 +50,6 @@ function delivery(message: Message, target?: Run) {
   if (message.delivery === "steer")
     return ko ? "현재 턴에 전달 중" : "Sending to the current turn";
   return ko ? "전달 확인 대기 중" : "Awaiting delivery confirmation";
-}
-
-type Histories = Map<string, IssueDetail>;
-
-// Interleaved notices share a single snapshot per issue. A later
-// completion can postdate that snapshot and require another read.
-function NoticeHistory({
-  departmentId,
-  issueId,
-  source,
-  update,
-}: {
-  departmentId: string;
-  issueId: string;
-  source: string;
-  update: Dispatch<SetStateAction<Histories>>;
-}) {
-  const { data, refresh } = useIssue(departmentId, issueId, false);
-  const requested = useRef(source);
-  useLayoutEffect(() => {
-    if (requested.current === source) return;
-    requested.current = source;
-    if (
-      !data?.thread.attempts.items.some(
-        (r) => r.id === source && r.ended_at !== null,
-      )
-    )
-      refresh();
-  }, [data, refresh, source]);
-  useLayoutEffect(() => {
-    if (!data) return;
-    update((history) => new Map(history).set(issueId, data));
-    return () =>
-      update((history) => {
-        const next = new Map(history);
-        next.delete(issueId);
-        return next;
-      });
-  }, [data, issueId, update]);
-  return null;
-}
-
-function Notice({
-  message,
-  department,
-  issue,
-  history,
-}: {
-  message: Message;
-  department: Department;
-  issue?: Issue;
-  history?: IssueDetail;
-}) {
-  const { workspace } = useWorkspace();
-  const { linked_issue_id: id, source_run_id: source } = message;
-  const run =
-    issue?.latest_run?.id === source
-      ? issue.latest_run
-      : history?.thread.attempts.items.find((r) => r.id === source);
-  const worker = run?.ended_at != null ? run.actor : null;
-  const title = issue?.title ?? history?.issue.title;
-  const status = run && worker && runState(run.status);
-  const review =
-    status === "succeeded" &&
-    issue?.latest_run?.id === source &&
-    issue.status === "in_review";
-  const note = (
-    <AgentNotice
-      icon={
-        status ? (
-          <StatusGlyph status={review ? "in_review" : status} decorative />
-        ) : (
-          <Info size={16} />
-        )
-      }
-    >
-      <span className="sr-only">
-        {message.actor.name} · {roleLabel(message.actor.kind)}{" "}
-      </span>
-      {message.body && (
-        <span className="whitespace-pre-wrap">{message.body} </span>
-      )}
-      {worker && status ? (
-        <>
-          <ActorMark actor={worker} small /> <bdi>{worker.name}</bdi>
-          {status === "succeeded"
-            ? ko
-              ? "님이 완료함"
-              : " finished"
-            : " · " + statusLabel(status) + " ·"}
-        </>
-      ) : ko ? (
-        "이슈 업데이트"
-      ) : (
-        "Issue updated"
-      )}
-      {id && (
-        <>
-          {" "}
-          <bdi className="home-notice-link">
-            {title ?? (ko ? "이슈 열기" : "Open issue")}
-          </bdi>
-        </>
-      )}
-      {worker && (
-        <span className="sr-only">
-          {" "}
-          · {roleLabel(worker.kind, department.name)}
-          {review && " · " + statusLabel("in_review")}
-        </span>
-      )}
-    </AgentNotice>
-  );
-  return id ? (
-    <a
-      className="home-notice"
-      href={href(workspace.id, {
-        kind: "issue",
-        departmentId: department.id,
-        issueId: id,
-      })}
-    >
-      {note}
-    </a>
-  ) : (
-    note
-  );
 }
 
 // A follow-up can begin a new turn without changing the run. Never join
@@ -300,6 +171,9 @@ export function useTranscript(
         message.id,
     );
   }
+  // A card may be anchored by an attempt or its input/result on a separate page.
+  const visibleTurns = new Set([...runs.keys(), ...origins.values()]);
+  const mentioned = new Set<string>();
   const issues = new Map<string, Issue>();
   const cards = new Map<string, Issue[]>();
   for (const issue of [...index.issues].reverse()) {
@@ -308,40 +182,14 @@ export function useTranscript(
     const key =
       issue.run_id ??
       (issue.origin_message_id && origins.get(issue.origin_message_id));
-    if (key) {
+    if (key && visibleTurns.has(key)) {
+      mentioned.add(issue.id);
       const group = cards.get(key) ?? [];
       group.push(issue);
       cards.set(key, group);
     }
   }
-  // Prefer the eight most recently mentioned distinct historical issues.
-  // Unresolved notices still link through without borrowing a later worker.
-  const [history, updateHistory] = useState<Histories>(() => new Map());
-  const lookups = new Map<string, string>();
-  if (!index.loading) {
-    for (let i = messages.length - 1; i >= 0 && lookups.size < 8; i--) {
-      const { kind, linked_issue_id: id, source_run_id: source } = messages[i];
-      if (
-        kind === "notice" &&
-        id &&
-        source &&
-        !lookups.has(id) &&
-        issues.get(id)?.latest_run?.id !== source
-      )
-        lookups.set(id, source);
-    }
-  }
   const rows = [];
-  for (const [id, source] of lookups)
-    rows.push(
-      <NoticeHistory
-        key={"history-" + id}
-        departmentId={department.id}
-        issueId={id}
-        source={source}
-        update={updateHistory}
-      />,
-    );
 
   // Every completed run posts a result, even when its body is empty.
   // Unmatched completed attempts precede the retained message page.
@@ -365,14 +213,55 @@ export function useTranscript(
     const key = origins.get(message.id)!;
     const target = runs.get(key);
     if (message.kind === "notice") {
+      const id = message.linked_issue_id;
+      if (!id) continue;
+      const issue = issues.get(id);
+      if (issue && !mentioned.has(id)) {
+        mentioned.add(id);
+        rows.push(
+          <IssueCard
+            key={message.id}
+            issue={issue}
+            workspaceId={index.workspace.id}
+            current={id === issueId}
+            {...issueCardState(issue, index)}
+          />,
+        );
+        continue;
+      }
+      const source =
+        issue?.latest_run?.id === message.source_run_id
+          ? issue.latest_run
+          : null;
+      const worker = message.source_worker_name ?? source?.actor.name;
+      const status = message.source_status ?? source?.status;
       rows.push(
-        <Notice
+        <a
           key={message.id}
-          message={message}
-          department={department}
-          issue={issues.get(message.linked_issue_id ?? "")}
-          history={history.get(message.linked_issue_id ?? "")}
-        />,
+          className="home-notice mut sm"
+          href={href(index.workspace.id, {
+            kind: "issue",
+            departmentId: department.id,
+            issueId: id,
+          })}
+        >
+          <span className="sr-only">
+            {message.actor.name} · {roleLabel(message.actor.kind)}{" "}
+          </span>
+          {issue && `#${issue.number} · `}
+          {worker && (
+            <>
+              <bdi>{worker}</bdi>
+              {" · "}
+            </>
+          )}
+          {status
+            ? statusLabel(runState(status))
+            : ko
+              ? "이슈 업데이트"
+              : "Issue updated"}
+          <span className="sr-only"> {issue?.title}</span>
+        </a>,
       );
     } else if (message.actor.kind === "human") {
       const label = (

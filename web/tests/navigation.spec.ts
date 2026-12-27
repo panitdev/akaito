@@ -321,10 +321,18 @@ test("a clipped notice label and Tab to an offscreen issue scroll only their pan
   scene.data.issues[0].issue.title =
     "Index run events by issue and keep them in order when the daemon reconnects after a network outage";
   await page.setViewportSize({ width: 320, height: 568 });
+  const messages = scene.data.departments[0].thread.messages.items;
+  messages.push({
+    ...messages.at(-1)!,
+    id: crypto.randomUUID(),
+    source_status: "canceled",
+    source_worker_name: "Juniper",
+  });
   await scene.goto("home");
   const log = page.getByRole("log");
   const notice = log.locator(".home-notice");
   await expect(notice).toBeInViewport();
+  await expect(notice).toContainText("#9 · Juniper · Stopped");
   const frame = () =>
     page.getByRole("main").evaluate((main) => ({
       document: document.scrollingElement!.scrollTop,

@@ -24,8 +24,8 @@ async function openSample(
   if (screen === "home" || screen === "issue") {
     // The transcript and workspace index arrive separately. Wait for the
     // linked cards and resolved notice even when the chat is behind an issue.
-    await expect(main.locator(".home a.issue")).toHaveCount(3);
-    const notice = main.locator(".home-notice");
+    await expect(main.locator(".home a.issue")).toHaveCount(4);
+    const notice = main.locator(".home a.issue").last();
     await expect(notice).toContainText("Sorrel");
     if (screen === "home" || width > 1180)
       await expect(notice).toBeInViewport();
