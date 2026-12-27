@@ -1,5 +1,24 @@
 # Akaito progress
 
+## Hosted instance and CI · 2026-12-28
+
+- The owner approved deploying to Panit. `https://akaito.panit.dev` runs the
+  image that `.github/workflows/ci.yml` builds from `main` once the Rust and web
+  jobs pass. The infrastructure repository follows `latest`, so every push to
+  `main` that passes is deployed.
+- `AKAITO_TRUST_PROXY=1` makes sign-in limits use the visitor's address. Without
+  it one visitor could use up everyone's attempts.
+- CI passed on its first run (52141514285): Rust, web with integration, Android,
+  desktop and image.
+- A copy of `scripts/native/flow.js --self-test` passed against the public
+  address: sign-up, sign-in, workspace, pairing, a simulated run, approval, stop,
+  continuation and access checks between accounts. Its accounts were deleted.
+- The signed Android release build succeeds. It has not been used on a phone
+  against this address yet.
+- Open: no backup of `/opt/akaito`, and registration is open to anyone.
+- A push to `main` with a new wire version disconnects older daemons. The
+  published CLI v0.1.1 predates wire version 2 and cannot connect here.
+
 ## Reviewed run on completion · 2026-12-28
 
 - The web issue view, desktop and Android finished a review with `set_status`,
