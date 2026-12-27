@@ -10,8 +10,11 @@ import androidx.compose.ui.semantics.semantics
 import dev.akaito.ui.*
 
 @Composable
-fun Board(room: Room, target: Route, dept: Department?) {
-    val index = room.index ?: return
+fun Board(room: Room, target: Route, dept: Department?, frozen: Boolean = false) {
+    val live = room.index ?: return
+    var shown by remember { mutableStateOf(live) }
+    if (!frozen) SideEffect { shown = live }
+    val index = if (frozen) shown else live
     val inbox = target.screen == Screen.Inbox
     var newIssue by remember { mutableStateOf(false) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
@@ -168,6 +171,7 @@ fun IssueCard(room: Room, issue: Issue) {
         issue.displayStatus,
         issue.worker?.name ?: t("No worker", "작업자 없음"),
         "#${issue.number}",
+        issue.id,
     ) {
         room.navigate(Route(Screen.Issue, issue.department_id, issue.id))
     }

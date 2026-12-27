@@ -147,7 +147,14 @@ fun TopBar(
 }
 
 @Composable
-fun IssueRow(title: String, status: String, worker: String, number: String, onClick: () -> Unit) {
+fun IssueRow(
+    title: String,
+    status: String,
+    worker: String,
+    number: String,
+    id: String = number,
+    onClick: () -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth()
             .padding(horizontal = Gap.s)
@@ -157,7 +164,7 @@ fun IssueRow(title: String, status: String, worker: String, number: String, onCl
     ) {
         Box(Modifier.padding(top = Gap.xs)) { StatusIcon(status) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Gap.xs)) {
-            Ink(title, maxLines = 2)
+            IssueTitle(id, title, false)
             Row(horizontalArrangement = Arrangement.spacedBy(Gap.s)) {
                 Ink(worker, Modifier.weight(1f, fill = false), Type.meta, muted, 1)
                 Crossfade(status, animationSpec = Motion.settle(), label = "label") {

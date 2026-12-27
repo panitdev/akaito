@@ -1,6 +1,5 @@
 package dev.akaito.ui
 
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -13,41 +12,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import dev.akaito.*
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
-
-@Composable
-fun Pages(route: Route, previous: Route?, back: () -> Unit, content: @Composable (Route) -> Unit) {
-    val state = remember { SeekableTransitionState(route) }
-    val transition = rememberTransition(state, label = "navigation")
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(route) { state.animateTo(route) }
-    PredictiveBackHandler(enabled = previous != null) { events ->
-        try {
-            events.collect { event ->
-                if (
-                    previous != null &&
-                        kotlin.coroutines.coroutineContext[MotionDurationScale]?.scaleFactor != 0f
-                )
-                    state.seekTo(event.progress, previous)
-            }
-            back()
-        } catch (cancel: CancellationException) {
-            scope.launch { state.animateTo(route) }
-            throw cancel
-        }
-    }
-    transition.AnimatedContent(
-        modifier = Modifier.fillMaxSize(),
-        transitionSpec = {
-            val direction = if (targetState.screen.ordinal < initialState.screen.ordinal) -1 else 1
-            slideInHorizontally(Motion.travel()) { it * direction } togetherWith
-                slideOutHorizontally(Motion.travel()) { -it * direction }
-        },
-    ) { target ->
-        content(target)
-    }
-}
 
 val barHeight = 72.dp
 

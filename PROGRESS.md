@@ -10,6 +10,12 @@
   scripts/android-motion now uses plain gfxinfo for a single summary.
 - cd android && ./gradlew assembleBenchmark lintDebug testDebugUnitTest passed.
 
+- atrace gfx view input dalvik, main thread, warm #2. Opening frame 56.7 ms
+  (16.8 ms recompose, 31.5 ms measure/layout), Back 61.3 ms (41.8 ms
+  measure/layout). Keep a measured page pair and freeze board grouping until
+  the shared title returns. Frame tests initially found duplicate titles.
+  ./gradlew testDebugUnitTest lintDebug assembleBenchmark passed (11 tests).
+
 ## Android · stage one · 2026-12-27
 
 - Debug specimen (no account or server required) opens with

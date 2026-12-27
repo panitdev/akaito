@@ -44,7 +44,12 @@ fun WorkspaceScreen(room: Room, leave: () -> Unit, logout: () -> Unit) {
             if (index == null) {
                 if (room.error == null) Loading()
             } else
-                Pages(route, room.backTarget, room::back) { target ->
+                Pages(
+                    route,
+                    room.backTarget,
+                    room::back,
+                    { id -> index.issues.find { it.id == id }?.title },
+                ) { target, frozen ->
                     holder.SaveableStateProvider(target.toString()) {
                         val dept = index.departments.find { it.id == target.department }
                         Box(
@@ -69,7 +74,7 @@ fun WorkspaceScreen(room: Room, leave: () -> Unit, logout: () -> Unit) {
                                             )
                                         }
                                 Screen.Issue -> IssueScreen(room, target, dept, room.cached(target))
-                                else -> Board(room, target, dept)
+                                else -> Board(room, target, dept, frozen)
                             }
                         }
                     }

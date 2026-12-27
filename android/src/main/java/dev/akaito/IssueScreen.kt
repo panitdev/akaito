@@ -40,7 +40,7 @@ internal fun IssueScreen(room: Room, target: Route, dept: Department?, detail: D
         ) {
             item("facts") {
                 Column(verticalArrangement = Arrangement.spacedBy(Gap.m)) {
-                    Ink(issue.title, style = Type.title)
+                    IssueTitle(issue.id, issue.title, true)
                     Properties(room, issue, repo, detail?.branch)
                     MachineNotice(machine)
                     if (detail != null && detail.body.isNotBlank())
