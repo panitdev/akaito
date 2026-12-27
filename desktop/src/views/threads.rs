@@ -418,10 +418,17 @@ impl Desktop {
                     .child(self.small(self.tr("Showing recent steps.", "최근 단계만 표시됩니다.")));
             }
             if progress.history_lost {
-                view = view.child(self.small(self.tr(
-                    "Session history lost. Started from recent messages.",
-                    "세션 기록을 복구할 수 없어 최근 메시지로 다시 시작했습니다.",
-                )));
+                view = view.child(self.small(if run.actor.kind == "worker" {
+                    self.tr(
+                        "The agent couldn’t resume its earlier session. The files in the worktree and all messages are still here, but the agent no longer remembers that session. Of the conversation, it received only recent messages.",
+                        "에이전트가 이전 세션을 이어가지 못했습니다. 작업 트리의 파일과 메시지는 모두 남아 있지만, 에이전트는 이전 세션의 내용을 기억하지 못합니다. 대화는 최근 메시지만 전달받았습니다.",
+                    )
+                } else {
+                    self.tr(
+                        "The agent couldn’t resume its earlier session. All messages are still here, but the agent no longer remembers that session. Of the conversation, it received only recent messages.",
+                        "에이전트가 이전 세션을 이어가지 못했습니다. 메시지는 모두 남아 있지만, 에이전트는 이전 세션의 내용을 기억하지 못합니다. 대화는 최근 메시지만 전달받았습니다.",
+                    )
+                }));
             }
             let mut timeline = AgentRun::new("events", self.theme())
                 .node_size(26.)
