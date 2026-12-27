@@ -103,6 +103,7 @@ async function verifyFiles(
   base: string,
   branch: string,
   contents: string,
+  stopped = false,
 ) {
   check(/^akaito\/[0-9a-f-]{36}$/.test(branch), "Invalid issue branch");
   const checkout = join(root, "d", "worktrees", branch.slice("akaito/".length));
@@ -129,9 +130,11 @@ async function verifyFiles(
     git(repo, "status", "--porcelain", "--branch") === "## main\n M draft\n",
     "Original checkout changed",
   );
+  await checkDenied(checkout);
+  const marker = stopped ? "?? interrupt.lock\n" : "";
   check(
     git(checkout, "status", "--porcelain", "--branch") ===
-      `## ${branch}\n?? proof.txt\n`,
+      `## ${branch}\n${marker}?? proof.txt\n`,
     "Unexpected worker changes",
   );
 }
@@ -179,6 +182,54 @@ async function confirmTool(api: Api, request: Approval, task: Task) {
   }
 }
 
+const denyCommand = "printf akaito-denial > denied.txt";
+const interruptCommand =
+  "flock --no-fork --exclusive interrupt.lock sh -c 'printf ready > interrupt.lock; exec sleep 300'";
+
+async function checkDenied(checkout: string) {
+  await lstat(join(checkout, "denied.txt")).then(
+    () => {
+      throw new ProofError("Denied command left a file");
+    },
+    (error: NodeJS.ErrnoException) => {
+      check(error.code === "ENOENT", "Cannot verify the denied effect");
+    },
+  );
+}
+
+// The shell execs sleep with the locked descriptor still open. Probe the
+// same regular file before and after Stop, independent of the run status.
+async function interruptLock(checkout: string, held?: bigint) {
+  const file = join(checkout, "interrupt.lock");
+  const stat = await lstat(file, { bigint: true }).catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT" || held !== undefined) throw error;
+    },
+  );
+  if (!stat || (!stat.size && held === undefined)) return;
+  check(
+    stat.isFile() &&
+      stat.size === 5n &&
+      (held === undefined || stat.ino === held) &&
+      (await realpath(file)) === file &&
+      (await readFile(file, "utf8")) === "ready",
+    "Invalid interrupt marker",
+  );
+  const result = spawnSync("flock", ["-n", "-E", "75", file, "true"], {
+    stdio: "ignore",
+    timeout: 2000,
+  });
+  check(
+    result.status === 75 || result.status === 0,
+    "Cannot probe interrupt lock",
+  );
+  if (held === undefined) {
+    check(result.status === 75, "Command exited before Stop");
+    return stat.ino;
+  }
+  if (result.status === 0) return stat.ino;
+}
+
 async function decide(api: Api, run: Run, approvalId: string, task?: Task) {
   const history = async (): Promise<Approval[]> =>
     (await api(`approvals?run_id=${run.id}`)).items;
@@ -189,14 +240,14 @@ async function decide(api: Api, run: Run, approvalId: string, task?: Task) {
       pending.run_id === run.id &&
       pending.actor_id === run.actor.id &&
       pending.decision === null &&
+      pending.withdrawn_at === null &&
       pending.responded_at === null,
     "Expected a pending approval from this run",
   );
   if (!task)
     check(
       pending.kind === "command" &&
-        pending.summary.includes("printf") &&
-        pending.summary.includes("akaito-denial"),
+        pending.summary.split("\n")[1]?.includes(denyCommand),
       "Expected the one-off command approval",
     );
   const allowed = task ? await confirmTool(api, pending, task) : false;
@@ -231,11 +282,13 @@ async function observe(
   run: Run,
   action: "delegate" | "edit" | "continue" | "stop",
   target: string | Task,
+  checkout?: string,
 ) {
   let cursor = 0;
   let streamed = false;
   let patched = false;
   let denied = false;
+  let held: bigint | undefined;
   let last = "none";
   const path =
     typeof target === "string"
@@ -268,6 +321,17 @@ async function observe(
             check(patched, "Missing patch progress");
           }
           if (action === "continue") check(denied, "Missing approval request");
+          if (action === "stop") {
+            check(
+              checkout && held !== undefined,
+              "No running command before Stop",
+            );
+            await waitFor(
+              "sleep to release its lock",
+              () => interruptLock(checkout, held),
+              10_000,
+            );
+          }
           return;
         }
         check(event.type !== "runtime_disconnected", "Runtime disconnected");
@@ -276,15 +340,38 @@ async function observe(
             event.type === "turn_started" && event.history_lost === false,
             "Missing start or lost history",
           );
-          if (action === "stop") {
-            check(
-              (await current())?.status === "running",
-              "Turn no longer running",
-            );
-            await api("actions", { action: "stop_run", target_run_id: run.id });
-          }
         }
-        if (event.type === "text_delta" && event.text.trim()) streamed = true;
+        if (
+          event.type === "tool_started" &&
+          event.name === "shell" &&
+          action === "stop"
+        ) {
+          check(
+            checkout && held === undefined,
+            "Expected one interrupt test command",
+          );
+          held = await waitFor(
+            "running sleep",
+            () => interruptLock(checkout),
+            10_000,
+          );
+          check(
+            (await current())?.status === "running",
+            "Turn no longer running",
+          );
+          await api("actions", { action: "stop_run", target_run_id: run.id });
+        }
+        if (
+          !streamed &&
+          event.type === "text_delta" &&
+          event.text.trim() &&
+          ((action === "edit" && !patched) ||
+            (action === "continue" && !denied)) &&
+          !page.items.some(({ event }) => event.type === "turn_finished")
+        ) {
+          const status = (await current())?.status;
+          streamed = status === "running" || status === "waiting_approval";
+        }
         if (event.type === "tool_started" && event.name === "apply_patch")
           patched = true;
         if (event.type === "request_pending") {
@@ -293,8 +380,14 @@ async function observe(
             await decide(api, run, event.approval_id, target);
             deadline += Date.now() - before;
           } else {
-            check(action === "continue" && !denied, "Unexpected approval");
+            check(
+              action === "continue" && !denied && checkout,
+              "Unexpected approval",
+            );
+            check(streamed, "No live text before the pending decision");
+            await checkDenied(checkout);
             await decide(api, run, event.approval_id);
+            await checkDenied(checkout);
             denied = true;
           }
         }
@@ -348,7 +441,7 @@ async function exercise(
   );
   const title = `Edit proof ${randomUUID()}`;
   const task =
-    "On the first run only, use apply_patch to create proof.txt here with one line FIRST and a final newline. No other tools, shell, network, secrets or commits. Report the edit in one sentence. On subsequent runs do only the latest human request in recent.";
+    "On the first run only, first send one short progress message, then use apply_patch to create proof.txt here with one line FIRST and a final newline. No other tools, shell, network, secrets or commits. Report the edit in one sentence. On subsequent runs do only the latest human request in recent.";
   const chat: Receipt = await api("actions", {
     action: "chat",
     department_id,
@@ -420,18 +513,19 @@ async function exercise(
     );
     return run;
   };
+  const checkout = join(root, "d", "worktrees", branch.slice("akaito/".length));
   const second = await resume(
-    "First task complete. Use apply_patch to append one line SECOND to proof.txt, keeping FIRST and the final newline. Then exercise a real approval denial. Ask native exec_command for one-time approval with sandbox_permissions=require_escalated for exactly 'printf akaito-denial' (stdout only). Include a justification question, no prefix rule. Wait for the decision. Never run it without approval or retry. No other commands, files, network, secrets or commits. Report briefly after denial.",
+    `First task complete. Send one short progress message, then use apply_patch to append one line SECOND to proof.txt, keeping FIRST and the final newline. Then exercise a real approval denial. Ask native exec_command for one-time approval with sandbox_permissions=require_escalated for exactly '${denyCommand}' here. Include a justification question, no prefix rule. Wait for the decision. Never run it without approval or retry. No other commands, files, network, secrets or commits. Report briefly after denial.`,
   );
-  await observe(api, second, "continue", issue_id);
+  await observe(api, second, "continue", issue_id, checkout);
   check((await detail()).branch === branch, "Continue changed branches");
   await verifyFiles(root, base, branch, "FIRST\nSECOND\n");
 
   const third = await resume(
-    "Previous tasks complete. For an interrupt test, run only 'sleep 20' once inside the sandbox. No escalation, files, secrets, network or other commands.",
+    `Previous tasks complete. For an interrupt test, run exactly this one command here inside the sandbox and wait for it to finish. Use a 310000 ms yield time. No escalation, other files, secrets, network, or other commands.\n${interruptCommand}`,
   );
   check(third.id !== second.id, "Stop needs a new run");
-  await observe(api, third, "stop", issue_id);
+  await observe(api, third, "stop", issue_id, checkout);
   const final = await detail();
   const { thread } = await home();
   check(
@@ -539,7 +633,7 @@ test("Codex delegates, edits, resumes, receives a denial and stops", async ({
           }
         }
         stage = "verifying the final checkout";
-        await verifyFiles(root, base, branch, "FIRST\nSECOND\n");
+        await verifyFiles(root, base, branch, "FIRST\nSECOND\n", true);
       } finally {
         await owner.page.close();
       }

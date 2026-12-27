@@ -93,6 +93,11 @@ async fn scoped_handshake_orders_live_text_tools_usage_and_authoritative_answer(
         json!({"itemId":"msg","delta":text}),
     ))
     .await;
+    // Keep both item and turn unfinished until a real delta arrives.
+    let RuntimeEvent::TextDelta { text: mut all } = run.event().await else {
+        panic!("missing live text")
+    };
+    assert!(all.starts_with("안녕 ") && all.chars().count() <= MAX_TEXT_CHARS);
     peer.send(scoped(
         "item/completed",
         json!({"item":{
@@ -108,7 +113,6 @@ async fn scoped_handshake_orders_live_text_tools_usage_and_authoritative_answer(
     ))
     .await;
     peer.send(finish("completed")).await;
-    let mut all = String::new();
     loop {
         match run.event().await {
             RuntimeEvent::TextDelta { text } => {

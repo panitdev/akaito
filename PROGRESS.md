@@ -91,6 +91,12 @@ is pending. No native client changes or live model checks.
   passed. Independent review found no further blocker. Codex only
   supplies an ID, so a resolution first observable after the write
   remains indistinguishable from its confirmation.
+- Three scripted negative controls previously passed with buffered text,
+  a denied file write or cancellation before execution. All three now
+  fail. A disposable local sleep held and released the expected lock.
+  `cargo test --locked -p akaito-daemon --test codex` passed, including a
+  delta read before item completion. Web format, lint and typecheck
+  passed. The opt-in real Codex test was **not run** by instruction.
 
 ## Android motion · 2026-12-27 · partial
 
