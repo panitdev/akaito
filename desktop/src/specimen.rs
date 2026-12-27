@@ -89,6 +89,8 @@ pub fn install(mut app: Desktop, window: &mut Window, cx: &mut Cx) -> Desktop {
         delivery: "none".into(),
         mentions: vec![],
         linked_issue_id: None,
+        source_worker_name: None,
+        source_status: None,
     });
     let progress = view.data.progress.entry(RUN).or_default();
     for seq in 1..=12 {
@@ -140,6 +142,8 @@ pub fn send(app: &mut Desktop, issue: bool, text: &str) {
         delivery: "none".into(),
         mentions: vec![],
         linked_issue_id: None,
+        source_worker_name: None,
+        source_status: None,
     });
 }
 

@@ -78,6 +78,9 @@ pub struct Message {
     pub delivery: String,
     pub mentions: Vec<Mention>,
     pub linked_issue_id: Option<Uuid>,
+    /// The worker and outcome an issue notice reports, not the current ones.
+    pub source_worker_name: Option<String>,
+    pub source_status: Option<String>,
 }
 #[derive(Clone, Deserialize, PartialEq)]
 pub struct Mention {

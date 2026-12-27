@@ -222,6 +222,35 @@ impl Desktop {
             });
         })
     }
+    /// A later mention of an issue: its state when that attempt ended, not now.
+    fn update(&self, m: &Message, id: Uuid, cx: &Cx) -> Stateful<Div> {
+        let issue = self.view.data.index.issues.iter().find(|i| i.id == id);
+        let dep = self.view.route.department;
+        let mut parts: Vec<String> = issue.iter().map(|i| format!("#{}", i.number)).collect();
+        parts.extend(m.source_worker_name.clone());
+        parts.push(match &m.source_status {
+            Some(status) => self.status(status).into(),
+            None => self.tr("Issue update", "이슈 업데이트").into(),
+        });
+        let line = row()
+            .gap_2()
+            .px_2()
+            .rounded_md()
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .children(m.source_status.as_ref().map(|s| self.status_icon(s)))
+            .child(self.small(parts.join(" · ")).truncate());
+        self.hit(line, format!("update-{}", m.id), cx, move |a, _, w, cx| {
+            a.focus.focus(w, cx);
+            // There is no card here for the title to travel from.
+            a.view.motion.card = None;
+            a.navigate(Route {
+                department: dep,
+                issue: Some(id),
+                page: Page::Home,
+            });
+        })
+    }
     pub(super) fn board(&self, all: bool, cx: &Cx) -> Div {
         let r = self.view.route;
         let inbox = r.page == Page::Inbox;
@@ -623,6 +652,7 @@ impl Desktop {
         tail.read(cx).set(items.last().map(|item| item.1));
         // Count rendered rows, including headers, delivery labels and linked cards.
         let mut history = 0;
+        let mut mentioned = HashSet::new();
         for (_, key, entry) in items {
             let at_tail = Some(key) == previous;
             rows += 1;
@@ -637,6 +667,17 @@ impl Desktop {
                     continue;
                 }
             };
+            // The first mention keeps the live card. A notice about the same
+            // issue is one line with the outcome it reported.
+            if let Some(id) = m.linked_issue_id.filter(|id| {
+                !issue && m.actor.kind == "system" && m.body.is_empty() && mentioned.contains(id)
+            }) {
+                log = log.metadata(key, row().child(self.update(m, id, cx)));
+                if at_tail {
+                    history = rows;
+                }
+                continue;
+            }
             let text = if m.body.is_empty() && m.linked_issue_id.is_some() {
                 self.tr("Issue update", "이슈 업데이트").to_string()
             } else {
@@ -669,6 +710,9 @@ impl Desktop {
                 for linked in self.view.data.index.issues.iter().filter(|i| {
                     Some(i.id) == m.linked_issue_id || i.origin_message_id == Some(m.id)
                 }) {
+                    if !mentioned.insert(linked.id) {
+                        continue;
+                    }
                     rows += 1;
                     log = log.metadata(
                         SharedString::from(format!("{key}-{}", linked.id)),
@@ -991,5 +1035,20 @@ mod tests {
             words(&page[0].delivery),
             Some(["Delivery status unknown", "전달 상태를 알 수 없음"])
         );
+        // An older server leaves these out.
+        assert!(page[0].source_status.is_none() && page[0].source_worker_name.is_none());
+    }
+
+    #[test]
+    fn notice_carries_its_own_outcome() {
+        let notice: Message = serde_json::from_value(json!({
+            "id":Uuid::new_v4(),"body":"","created_at":1,"mentions":[],
+            "actor":{"id":Uuid::new_v4(),"kind":"system","name":"Akaito","department_id":null},
+            "linked_issue_id":Uuid::new_v4(),"source_run_id":Uuid::new_v4(),
+            "source_worker_name":"Juniper","source_status":"canceled","delivery":"none"
+        }))
+        .unwrap();
+        assert_eq!(notice.source_worker_name.as_deref(), Some("Juniper"));
+        assert_eq!(notice.source_status.as_deref(), Some("canceled"));
     }
 }
