@@ -171,9 +171,16 @@ cargo build --locked --manifest-path desktop/Cargo.toml
 desktop/target/debug/akaito-desktop
 ```
 
-데스크톱 앱에서 `$PWD/target/debug/akaito` 같은 절대 경로를 입력하면 CLI를
-`~/.local/bin/akaito`에 설치하고 머신을 연결한 뒤 데몬을 시작할 수 있습니다.
-`AKAITO_DAEMON_DIR` 설정이 적용됩니다. 저장소도 절대 경로로 등록하세요.
+새 머신을 연결하려면 **기기**에서 CLI 경로 입력란에
+`realpath target/debug/akaito`의 출력값을 붙여 넣으세요. **CLI 설치**를 누르면
+로컬 실행 파일을 `~/.local/bin/akaito`에 복사합니다. 기존 파일은 덮어쓰지
+않습니다. **연결 코드 발급**, **이 기기 연결**을 차례로 선택하고 신뢰하는
+저장소의 절대 경로를 입력한 다음 **저장소 등록**, **데몬 시작**을 누르세요.
+CLI에 `AKAITO_DAEMON_DIR` 설정이 적용됩니다. 데몬이 이미 실행 중이면 이 단계를
+건너뛰세요.
+
+시작할 때 GNOME 애니메이션 설정을 읽습니다. 다른 데스크톱 환경에서는 앱의
+**동작 줄이기**를 사용하세요.
 
 ### Android용 Jetpack Compose 앱
 

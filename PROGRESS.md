@@ -1,13 +1,19 @@
 # Akaito progress
 
-## Current milestone · native clients in progress
+## Current milestone · native clients · gates passed
 
 Shared contract in docs/native.md, motion in design/DESIGN.md. The existing
 Pyratite password flow and cursor reads cover both clients. In-memory sessions
 avoid persisting secrets. Separate desktop Cargo package keeps the CLI and
-server build independent of window libraries. Android merged. GPUI author
-is checking keyboard and pointer targets in desktop/. Next merge desktop,
-verify its clean build and run ./scripts/check. Both READMEs have commands.
+server build independent of window libraries. Both apps merged. Both READMEs
+have commands. No open native blocker. Q6 remains separate.
+
+- On merged 0a7a3dd the unchanged `RUST_TEST_THREADS=2 CARGO_BUILD_JOBS=4 ./scripts/check`
+  passed 385 Rust, 140 browser and six live integration tests with no skips,
+  using a fresh private TMPDIR under /tmp. The first run hit the existing
+  ten-second daemon steering flood test timeout. Reducing Rust test
+  concurrency for the full rerun kept every test and deadline intact.
+  The cause of the initial timeout is unconfirmed.
 
 - Shared contract b1c2192. GPUI 0.3 and gpui-component 1.1 compile on Linux.
 - Native fixture f658b34 passed. From .worktrees/fixture before merging,
@@ -27,8 +33,24 @@ verify its clean build and run ./scripts/check. Both READMEs have commands.
   android/build/outputs/apk/debug/ passed `apksigner verify --verbose` (v2).
   SDK 36.1, Build Tools 36.1.0, JDK 21. No SDK changes. No device or emulator.
 
+- Desktop 04dd8eb, 7cebb58 and dd4f757 merged. From desktop/ passed
+  `cargo fmt --all -- --check`, `cargo clippy --all-targets --locked -- -D warnings`,
+  `cargo test --locked` (seven) and `cargo build --locked`. The final
+  `scripts/native-flow cargo run --manifest-path desktop/Cargo.toml --locked --example native_flow`
+  also tested install, pairing, start and revocation of a separate CLI
+  using AKAITO_TEST_DAEMON pointing to the main build.
+  `cargo build --locked --manifest-path desktop/Cargo.toml` passed from
+  a clean worktree at 0a7a3dd with the shared Cargo target and
+  CARGO_PROFILE_DEV_DEBUG=0. Opened and closed on Wayland. Drove sign-in,
+  chat, opening the issue, approval, Stop and Continue through GPUI under
+  Xvfb. Fixed Enter handling and header targets. Inspected light and dark
+  chat, issues, approval and machines. GNOME motion preference is read at
+  startup. Other environments have an in-app toggle. Both apps use system
+  fonts for native text input and fallback.
+
 ### For the owner to check
 
+- On Linux, check Korean font fallback and long histories in narrow panes.
 - On a phone, check the keyboard, system insets, Back and reduced motion.
 
 ## Previous milestone · v1 passed, CLI releases

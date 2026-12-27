@@ -165,9 +165,16 @@ cargo build --locked --manifest-path desktop/Cargo.toml
 desktop/target/debug/akaito-desktop
 ```
 
-The desktop app can install the CLI from an absolute path such as
-`$PWD/target/debug/akaito` into `~/.local/bin/akaito`, pair it and start it.
-It respects `AKAITO_DAEMON_DIR`. Use absolute paths to register repositories.
+To set up another machine, open **Machines**. Paste the output of
+`realpath target/debug/akaito` into the CLI field. **Install CLI** copies
+the local binary to `~/.local/bin/akaito` without replacing existing files.
+Choose **Generate code** and **Pair this machine**, then enter the absolute
+path to a trusted checkout, **Register repository** and **Start daemon**.
+The CLI respects `AKAITO_DAEMON_DIR`. Skip setup for an already running
+daemon.
+
+The app reads GNOME's animation preference at launch. Use **Reduce motion**
+in the app on other desktops.
 
 ### Jetpack Compose for Android
 
