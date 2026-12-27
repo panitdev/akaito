@@ -1,5 +1,12 @@
 # Akaito progress
 
+## Shared UX fixes · 2026-12-28
+
+- Message views preserve stored receipts and check position and text in acknowledged frozen history. Web and Android show one live issue card and link later updates using source-run status. Android labels the fake runtime Simulation.
+- Rename test failed 2/40 times. Deferred select focus restoration redirected Enter. Waiting for trigger focus passed 60/60 with `bunx playwright test setup.spec.ts -g 'retrying a rename' --repeat-each=60 --workers=4` in web.
+- `./scripts/check` completed once with 413 Rust, 147 browser and 6 integration tests passing. The outer zsh command failed afterward assigning its read-only status variable.
+- In android, `../scripts/native-flow ./gradlew --max-workers=1 testDebugUnitTest lintDebug lintBenchmark assembleBenchmark --continue` passed including 69 tests and live verification.
+
 ## Desktop · session persistence · 2026-12-28
 
 Owner approved remembering desktop sessions. The desktop uses the encrypted
