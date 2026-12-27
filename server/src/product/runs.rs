@@ -34,6 +34,8 @@ pub enum Delivery {
     Queued,
     Steer,
     Delivered,
+    Included,
+    Missed,
 }
 
 impl Scope {

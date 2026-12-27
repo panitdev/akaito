@@ -512,6 +512,7 @@ async fn owner_and_live_tools_share_attributed_history_without_mention_loops() {
     assert_eq!(notice["actor"]["kind"], "system");
     assert_eq!(notice["linked_issue_id"], issue);
     assert_eq!(notice["source_run_id"], started["run_id"]);
+    assert_eq!(notice["source_status"], "succeeded");
     assert_eq!(notice["delivery"], "none");
     assert!(
         reserve_start(&pool, ws.workspace_id, ws.daemon_id)

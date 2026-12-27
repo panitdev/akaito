@@ -56,12 +56,38 @@ impl Scope {
             None => None,
         };
         let range = if seq.is_some() { "AND m.seq < ?3" } else { "" };
+        // Frozen recent entries have no IDs. Locate this message by its reverse
+        // position at admission (history::initial), then verify the actual
+        // payload at that position. Equal text alone cannot prove inclusion.
         let rows = sqlx::query(&format!(
             "SELECT m.id, m.actor_id, a.name AS actor_name, a.kind AS actor_kind,
                     a.department_id AS actor_department_id, m.initiated_by, h.name AS initiator_name,
                     m.run_id, m.kind, m.body, m.linked_issue_id, m.source_run_id,
-                    m.delivery, m.delivery_run_id, m.created_at
+                    worker.name AS source_worker_name, source.status AS source_status,
+                    CASE WHEN target.ended_at IS NULL OR m.delivery NOT IN ('prompt','queued','steer')
+                         THEN m.delivery
+                         WHEN EXISTS (
+                           SELECT 1 FROM run later
+                           JOIN runtime_session s ON s.workspace_id = later.workspace_id AND s.id = later.session_id
+                           JOIN command c ON c.workspace_id = later.workspace_id AND c.run_id = later.id
+                             AND c.kind = 'start' AND c.acked_at IS NOT NULL
+                           JOIN json_each(c.payload, '$.recent') entry
+                           WHERE later.workspace_id = m.workspace_id AND later.seq > target.seq
+                             AND s.conversation_id = m.conversation_id AND m.id IS NOT later.origin_message_id
+                             AND entry.value ->> '$.role' = 'human' AND entry.value ->> '$.text' = m.body
+                             AND json_array_length(c.payload, '$.recent') - entry.key = (
+                               SELECT count(*) FROM message h
+                               WHERE h.workspace_id = m.workspace_id AND h.conversation_id = m.conversation_id
+                                 AND h.seq >= m.seq AND h.created_at <= later.started_at
+                                 AND h.id IS NOT later.origin_message_id AND h.delivery_run_id IS NOT later.id
+                                 AND (h.kind = 'notice' OR h.body <> '')
+                             )
+                         ) THEN 'included' ELSE 'missed' END AS delivery,
+                    m.delivery_run_id, m.created_at
              FROM message m
+             LEFT JOIN run target ON target.workspace_id = m.workspace_id AND target.id = m.delivery_run_id
+             LEFT JOIN run source ON source.workspace_id = m.workspace_id AND source.id = m.source_run_id
+             LEFT JOIN actor worker ON worker.workspace_id = source.workspace_id AND worker.id = source.actor_id
              JOIN actor a ON a.workspace_id = m.workspace_id AND a.id = m.actor_id
              JOIN actor h ON h.workspace_id = m.workspace_id AND h.id = m.initiated_by
              WHERE m.workspace_id = ?1 AND m.conversation_id = ?2 {range}
@@ -212,6 +238,8 @@ fn message(row: &SqliteRow) -> sqlx::Result<MessageView> {
         body: row.try_get("body")?,
         linked_issue_id: row.try_get("linked_issue_id")?,
         source_run_id: row.try_get("source_run_id")?,
+        source_worker_name: row.try_get("source_worker_name")?,
+        source_status: row.try_get("source_status")?,
         delivery: row.try_get("delivery")?,
         delivery_run_id: row.try_get("delivery_run_id")?,
         mentions: Vec::new(),

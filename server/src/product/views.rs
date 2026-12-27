@@ -153,6 +153,8 @@ pub struct MessageView {
     pub body: String,
     pub linked_issue_id: Option<String>,
     pub source_run_id: Option<String>,
+    pub source_worker_name: Option<String>,
+    pub source_status: Option<RunStatus>,
     pub delivery: Delivery,
     pub delivery_run_id: Option<String>,
     pub mentions: Vec<MentionView>,

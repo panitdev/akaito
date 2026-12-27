@@ -362,3 +362,74 @@ async fn stale_settings_cannot_restore_a_repository_or_change_the_limit() {
             .unwrap();
     assert_eq!(state, (repo.to_string(), 1));
 }
+
+#[tokio::test]
+async fn only_acknowledged_recent_comments_are_passed_on_after_stop() {
+    use akaito_server::product::{runs::Delivery, scope::Scope, views::ThreadQuery};
+    let (_dir, pool) = database().await;
+    let machine = Machine::create(&pool).await;
+    let issue = machine.issue().await;
+    let run = machine.start(issue).await;
+    let start = machine.next().await;
+    assert_eq!(machine.ack(&start, 1).await, Ok(true));
+    machine.send(run, 1, turn(&start, true)).await;
+    // Identical text on both sides of the window must not match by value.
+    for _ in 0..MAX_RECENT {
+        machine
+            .act(HumanAction::Comment {
+                issue_id: issue,
+                body: "correction".into(),
+            })
+            .await;
+    }
+    machine.stop(run).await;
+    machine.send(run, 2, finish(Outcome::Canceled)).await;
+    let deliveries = || async {
+        Scope::owner_read(&pool, machine.ws.identity, machine.ws.workspace_id)
+            .await
+            .unwrap()
+            .issue_detail(
+                issue,
+                ThreadQuery {
+                    messages_before: None,
+                    attempts_before: None,
+                    activity_before: None,
+                },
+            )
+            .await
+            .unwrap()
+            .thread
+            .messages
+            .items
+            .into_iter()
+            .filter(|m| m.delivery_run_id.is_some())
+            .map(|m| m.delivery)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(deliveries().await, vec![Delivery::Missed; MAX_RECENT]);
+    let next = machine.start(issue).await;
+    let retry = machine.next().await;
+    assert_eq!(retry.recent.len(), MAX_RECENT);
+    assert_eq!(deliveries().await, vec![Delivery::Missed; MAX_RECENT]);
+    assert_eq!(machine.ack(&retry, 2).await, Ok(true));
+    let mut expected = vec![Delivery::Included; MAX_RECENT];
+    expected[0] = Delivery::Missed;
+    assert_eq!(deliveries().await, expected);
+    machine.send(next, 1, turn(&retry, true)).await;
+    let comment = machine
+        .act(HumanAction::Comment {
+            issue_id: issue,
+            body: "received".into(),
+        })
+        .await;
+    assert!(matches!(
+        machine.job(false, &[next]).await,
+        Job::Input { .. }
+    ));
+    input_ack(&pool, machine.link, next, id(comment.message_id))
+        .await
+        .unwrap();
+    machine.send(next, 2, finish(Outcome::Succeeded)).await;
+    expected.push(Delivery::Delivered);
+    assert_eq!(deliveries().await, expected);
+}

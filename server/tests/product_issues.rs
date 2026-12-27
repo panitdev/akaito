@@ -258,7 +258,14 @@ async fn home_and_issue_have_separate_turns_with_attributed_messages_statuses_an
         assert_eq!(&message.run_id, caller);
         assert_eq!(message.initiated_by.id, owner_id);
         assert_eq!(Some(&message.id), response.message_id.as_ref());
-        assert_eq!(Some(message.delivery), response.delivery);
+        assert_eq!(
+            message.delivery,
+            if author == &owner_id {
+                Delivery::Missed
+            } else {
+                Delivery::None
+            }
+        );
         assert_eq!(message.delivery_run_id, response.run_id);
     }
     assert_eq!(comments[1].mentions[0].kind, MentionKind::Department);
@@ -329,8 +336,8 @@ async fn home_and_issue_have_separate_turns_with_attributed_messages_statuses_an
     assert_eq!(messages.len(), 4);
     assert_eq!(messages[0].body, "  @개발 연결을 고쳐 주세요.\n");
     assert_eq!(messages[0].mentions[0].actor_id, coordinator_id);
-    assert_eq!(messages[0].delivery, Delivery::Prompt);
-    assert_eq!(messages[1].delivery, Delivery::Queued);
+    assert_eq!(messages[0].delivery, Delivery::Missed);
+    assert_eq!(messages[1].delivery, Delivery::Missed);
     for message in &messages[..2] {
         assert_eq!(message.actor.id, owner_id);
         assert!(message.run_id.is_none());
