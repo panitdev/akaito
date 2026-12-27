@@ -72,6 +72,11 @@ is pending. No native client changes or live model checks.
   counts above the JS safe range as canonical decimal strings. Reject
   malformed and out-of-range values. `cargo test --locked -p akaito-server --test daemon_convert --test daemon_contract --test http` and
   `bun run test data.spec.ts client.spec.ts setup.spec.ts` passed.
+- Worker attribution failed on an intentionally wrong author and run
+  trailer. The fake worker now follows the actual prompt in a disposable
+  worktree. Check the commit object against the local identity and all
+  three UUIDs. `cargo test --locked -p akaito-daemon --lib --test runner --test runtime_contract`
+  passed. This does not establish live model behavior.
 
 ## Android motion · 2026-12-27 · partial
 

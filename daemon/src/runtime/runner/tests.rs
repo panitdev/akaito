@@ -14,12 +14,15 @@ use super::*;
 use crate as daemon;
 use crate::runtime::{Capabilities, EVENT_CAPACITY};
 
+mod attribution;
+
 #[path = "../../../tests/runner/fixture.rs"]
 mod fixture;
 use fixture::Fixture;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Behavior {
+    Commit,
     Seed,
     Resume,
     CannotResume,
@@ -142,6 +145,10 @@ impl Adapter for Probe {
         let started = ctx.turn_started(resumed, Some("local-test".into()), true);
         ctx.emit(started.clone()).await?;
         match self.behavior {
+            Behavior::Commit => {
+                attribution::commit(ctx.cwd(), text);
+                ctx.emit(done()).await?;
+            }
             Behavior::StartTwice => ctx.emit(started).await?,
             Behavior::Loss => {
                 self.context = None;
