@@ -272,7 +272,14 @@ test("a hidden preview and completed run resume outstanding work and stop at the
       const items = Array.from({ length: after === 0 ? 50 : 1 }, (_, i) => ({
         seq: after + i + 1,
         created_at: i,
-        event: { type: "text_delta", text: "step" },
+        event:
+          i === 49
+            ? {
+                type: "usage",
+                input_tokens: Number.MAX_SAFE_INTEGER,
+                output_tokens: "9007199254740992",
+              }
+            : { type: "text_delta", text: "step" },
       }));
       return route.fulfill({
         json: { items, next_after: after + items.length },
@@ -295,6 +302,18 @@ test("a hidden preview and completed run resume outstanding work and stop at the
   expect(events).toEqual([0]);
   await hidden(page, false);
   await until(page, () => window.probe.run.events.length === 51);
+  expect(
+    await page.evaluate(() =>
+      window.probe.run.events.slice(-2).map((e) => e.event),
+    ),
+  ).toEqual([
+    {
+      type: "usage",
+      input_tokens: Number.MAX_SAFE_INTEGER,
+      output_tokens: "9007199254740992",
+    },
+    { type: "text_delta", text: "step" },
+  ]);
   await hidden(page, true);
   await hidden(page, false);
   await page.clock.runFor(2000);

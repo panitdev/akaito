@@ -250,6 +250,10 @@ export type ProgressEvent =
       expires_at: number;
     }
   | { type: "request_withdrawn"; approval_id: string }
-  | { type: "usage"; input_tokens: number; output_tokens: number }
+  | {
+      type: "usage";
+      input_tokens: number | string;
+      output_tokens: number | string;
+    }
   | { type: "turn_finished"; outcome: Outcome }
   | { type: "runtime_disconnected"; proven_stopped: boolean };

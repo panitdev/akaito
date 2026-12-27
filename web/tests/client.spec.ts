@@ -267,6 +267,23 @@ test("rejects malformed pages, wrong runs and missing or duplicate event sequenc
     event: { type: "turn_started", history_lost: false, can_steer: true },
   };
   const invalid = [
+    ...[
+      -1,
+      9007199254740992,
+      "9007199254740991",
+      "09007199254740992",
+      "9223372036854775808",
+      "9007199254740992a",
+    ].map((input_tokens) => ({
+      items: [
+        {
+          ...row,
+          seq: 1,
+          event: { type: "usage", input_tokens, output_tokens: 0 },
+        },
+      ],
+      next_after: 1,
+    })),
     { items: [row], next_after: 2 },
     { items: [], next_after: 1 },
     {

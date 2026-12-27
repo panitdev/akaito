@@ -68,6 +68,10 @@ is pending. No native client changes or live model checks.
 - #13 inactive workspaces retained expired codes. Index expiry and
   unused codes and remove up to 64 oldest expired rows per issuance.
   Preserve unexpired digests. `cargo test --locked -p akaito-server --test http --test daemon_schema --test daemon_machines` passed.
+- #14 reproduced numeric overflow and a stuck progress cursor. Send
+  counts above the JS safe range as canonical decimal strings. Reject
+  malformed and out-of-range values. `cargo test --locked -p akaito-server --test daemon_convert --test daemon_contract --test http` and
+  `bun run test data.spec.ts client.spec.ts setup.spec.ts` passed.
 
 ## Android motion · 2026-12-27 · partial
 

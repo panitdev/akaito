@@ -189,6 +189,15 @@ pub struct EventView {
     pub event: ProgressEvent,
 }
 
+// Keep ordinary totals numeric and preserve every digit above JS safe range.
+fn usage_count<S: serde::Serializer>(count: &i64, serializer: S) -> Result<S::Ok, S::Error> {
+    if *count > 9_007_199_254_740_991 {
+        serializer.collect_str(count)
+    } else {
+        serializer.serialize_i64(*count)
+    }
+}
+
 /// Expose only display fields. Native IDs, checkout metadata, stop
 /// reasons and raw event payloads stay on the server.
 #[derive(Debug, Serialize)]
@@ -221,7 +230,9 @@ pub enum ProgressEvent {
         approval_id: String,
     },
     Usage {
+        #[serde(serialize_with = "usage_count")]
         input_tokens: i64,
+        #[serde(serialize_with = "usage_count")]
         output_tokens: i64,
     },
     TurnFinished {

@@ -67,6 +67,15 @@ function pathId(value: string) {
 
 const optionalId = (value: string | null) => value === null || id(value);
 const integer = (value: number) => Number.isSafeInteger(value) && value >= 0;
+function usage(value: number | string) {
+  if (typeof value === "number") return integer(value);
+  if (typeof value !== "string" || !/^[1-9][0-9]{15,18}$/.test(value))
+    return false;
+  const count = BigInt(value);
+  return (
+    count > BigInt(Number.MAX_SAFE_INTEGER) && count <= 9223372036854775807n
+  );
+}
 const time = (value: number | null) => value === null || integer(value);
 const string = (value: string) => typeof value === "string";
 const label = (value: string) =>
@@ -330,7 +339,7 @@ function progress(e: ProgressEvent) {
     case "request_withdrawn":
       return id(e.approval_id);
     case "usage":
-      return integer(e.input_tokens) && integer(e.output_tokens);
+      return usage(e.input_tokens) && usage(e.output_tokens);
     case "turn_finished":
       return outcomes.includes(e.outcome);
     case "runtime_disconnected":

@@ -99,9 +99,13 @@ when the page is empty.
 | `tool_updated`, `tool_finished` | `summary`                                                                  |
 | `request_pending`               | `approval_id`, `kind`, `summary` and `expires_at`                          |
 | `request_withdrawn`             | `approval_id` of the request withdrawn by the runtime                      |
-| `usage`                         | Nonnegative integer `input_tokens` and `output_tokens`                     |
+| `usage`                         | `input_tokens` and `output_tokens` (see below)                            |
 | `turn_finished`                 | `outcome` of `succeeded`, `failed`, `canceled`, `interrupted` or `unknown` |
 | `runtime_disconnected`          | Boolean `proven_stopped`                                                   |
+
+Token totals through 9,007,199,254,740,991 are nonnegative JSON integers.
+Larger totals are decimal strings without leading zeros through
+`"9223372036854775807"`. The daemon wire format still uses integers.
 
 Names and approval kinds are nonblank single lines of at most 120 Unicode
 scalar values without control characters. Text and summaries have at most

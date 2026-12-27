@@ -192,6 +192,13 @@ fn progress_preserves_display_text_usage_and_approval_id_without_native_ids() {
             input_tokens: i64::MAX,
             output_tokens: 0,
         },
-        json!({"type":"usage","input_tokens":i64::MAX,"output_tokens":0}),
+        json!({"type":"usage","input_tokens":"9223372036854775807","output_tokens":0}),
+    );
+    assert_progress(
+        RuntimeEvent::Usage {
+            input_tokens: 9_007_199_254_740_991,
+            output_tokens: 9_007_199_254_740_992,
+        },
+        json!({"type":"usage","input_tokens":9_007_199_254_740_991_i64,"output_tokens":"9007199254740992"}),
     );
 }
