@@ -8,10 +8,13 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.*
+import dev.akaito.ui.Glyph
+import dev.akaito.ui.Symbol
 import kotlinx.coroutines.delay
 
 @Composable
@@ -32,11 +35,11 @@ fun RunCard(room: Room, run: Run, target: Route, department: String?) {
                 Status(if (run.status == "canceled") "stopped" else run.status)
                 Spacer(Modifier.weight(1f))
                 Text(
-                    if (expanded) t("Hide steps  ▴", "단계 접기  ▴")
-                    else t("Show steps  ▾", "단계 보기  ▾"),
+                    if (expanded) t("Hide steps", "단계 접기") else t("Show steps", "단계 보기"),
                     color = muted,
                     style = small,
                 )
+                Box(Modifier.rotate(if (expanded) 180f else 0f)) { Symbol(Glyph.Down) }
             }
             if (progress?.lost == true)
                 Text(

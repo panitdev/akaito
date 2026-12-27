@@ -58,8 +58,6 @@ val easing = CubicBezierEasing(.2f, 0f, 0f, 1f)
 
 fun <T> change() = Motion.settle<T>()
 
-fun <T> move() = Motion.travel<T>()
-
 val light = palette(false)
 val dark = palette(true)
 val colors

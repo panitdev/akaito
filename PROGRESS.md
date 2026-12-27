@@ -2,6 +2,14 @@
 
 ## Android · stage one · 2026-12-27
 
+- Board, inbox and issue now use shared parts. Navigation exposes the existing
+  back target for predictive back. Account and workspace actions, departments
+  and All issues are under the bottom bar’s expand control. No protocol changes.
+- Rebuilt screens passed `cd android && ./gradlew lintDebug testDebugUnitTest assembleDebug --continue`
+  including Korean 1.8× text and empty to 500 rows. S10 opened the new issue,
+  showed its full title, changed status to review and kept the field above the IME.
+- `./scripts/check-android-ui` runs from `./scripts/check` on the three migrated files.
+
 - Shared controls, original stroked vectors, five text styles, six spacing steps,
   three radii and light/dark roles in dev.akaito.ui. Compose springs retarget
   on press and placement. No new app dependencies.

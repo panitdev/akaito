@@ -1,0 +1,104 @@
+package dev.akaito
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.Density
+import kotlinx.coroutines.MainScope
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "ko-w360dp-h760dp-mdpi")
+class BoardTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private val lead = Actor("lead", "coordinator", "민아", "team")
+    private val team =
+        Department("team", "개발", lead, Repository("api", "machine", "desktop"), "fake", 0)
+    private val room =
+        Room(
+            Api("https://example.com"),
+            Workspace("studio", "Studio", "owner"),
+            "Owner",
+            MainScope(),
+        ) {
+            error("Unexpected sign out")
+        }
+    private val empty = Index(listOf(team), emptyList(), emptyList(), emptyList())
+
+    @After fun close() = room.close()
+
+    @Test
+    fun largeKoreanBoardShowsLongTitlesAndNavigatesAfterScrolling() {
+        val route = Route(Screen.All)
+        room.route = route
+        room.index = empty
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(LocalDensity.current.density, 1.8f)
+            ) {
+                AkaitoTheme(night = true) { Board(room, route, null) }
+            }
+        }
+        compose.onNodeWithText("아직 이슈가 없습니다.").assertIsDisplayed()
+        val issues =
+            List(500) { number ->
+                Issue(
+                    "issue-$number",
+                    team.id,
+                    team.name,
+                    number,
+                    if (number == 0) "연결이 끊겼다가 복구되었을 때 실행 중인 모든 작업을 다시 확인합니다".repeat(5)
+                    else "작업 $number",
+                    if (number == 499) "done" else "open",
+                    lead,
+                    lead,
+                    null,
+                    null,
+                    null,
+                )
+            }
+        compose.runOnIdle { room.index = empty.copy(issues = issues) }
+        compose.onNodeWithText("아직 이슈가 없습니다.").assertDoesNotExist()
+        compose.onNodeWithText(issues.first().title).assertIsDisplayed()
+        compose.onNodeWithText("작업 499").assertDoesNotExist()
+        compose.onNode(hasScrollToIndexAction()).performScrollToKey(issues.last().id)
+        compose.onNodeWithText("작업 499").assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertEquals(Route(Screen.Issue, team.id, issues.last().id), room.route)
+        }
+    }
+
+    @Test
+    fun reviewMovesOutOfInboxWhenDone() {
+        val route = Route(Screen.Inbox)
+        val review =
+            Issue(
+                "review",
+                team.id,
+                team.name,
+                1,
+                "검토할 변경 사항",
+                "in_review",
+                lead,
+                lead,
+                null,
+                null,
+                null,
+            )
+        room.index = empty.copy(issues = listOf(review))
+        compose.setContent { AkaitoTheme { Board(room, route, null) } }
+        compose.onNodeWithText(review.title).assertIsDisplayed()
+        compose.onNodeWithText("완료로 표시").assertIsDisplayed()
+        compose.runOnIdle { room.index = empty.copy(issues = listOf(review.copy(status = "done"))) }
+        compose.onNodeWithText("완료로 표시").assertDoesNotExist()
+        compose.onNodeWithText("확인할 항목이 없습니다.").assertIsDisplayed()
+    }
+}

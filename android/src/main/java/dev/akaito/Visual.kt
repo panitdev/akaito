@@ -13,7 +13,6 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.*
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import dev.akaito.ui.*
 import java.text.DateFormat
@@ -148,77 +147,5 @@ fun Arrival(room: Room, id: String, content: @Composable () -> Unit) {
         }
     ) {
         content()
-    }
-}
-
-val LocalShared = staticCompositionLocalOf<SharedTransitionScope> { error("Missing transition") }
-val LocalScene = staticCompositionLocalOf<AnimatedVisibilityScope> { error("Missing scene") }
-
-@Composable
-fun IssueTitle(issue: Issue, large: Boolean = false) {
-    val modifier =
-        with(LocalShared.current) {
-            Modifier.sharedBounds(
-                rememberSharedContentState(issue.id),
-                LocalScene.current,
-                enter = fadeIn(change()),
-                exit = fadeOut(change()),
-                boundsTransform = { _, _ -> move() },
-            )
-        }
-    Row(
-        modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        issue.worker?.let { Mark(it) }
-        Text(
-            issue.title,
-            fontWeight = FontWeight.SemiBold,
-            style =
-                if (large) MaterialTheme.typography.titleLarge
-                else MaterialTheme.typography.bodyMedium,
-        )
-    }
-}
-
-@Composable
-fun IssueCard(room: Room, issue: Issue) {
-    Column(
-        Modifier.fillMaxWidth()
-            .feedback { room.navigate(Route(Screen.Issue, issue.department_id, issue.id)) }
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        IssueTitle(issue)
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                "#" + issue.number,
-                style = small,
-                color = muted,
-                fontFamily = FontFamily.Monospace,
-            )
-            Status(issue.displayStatus)
-            Text(
-                issue.worker?.name ?: t("No worker", "작업자 없음"),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = small,
-                color = muted,
-            )
-        }
-        Text(
-            issue.department_name +
-                " · " +
-                t("Opened by ", "등록자 ") +
-                issue.opened_by.name +
-                " · " +
-                label(issue.opened_by.kind),
-            color = muted,
-            style = small,
-        )
     }
 }

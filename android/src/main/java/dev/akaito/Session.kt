@@ -138,6 +138,9 @@ class Room(
 
     fun cached(target: Route) = if (target == route) detail else details[target]
 
+    val backTarget
+        get() = previous.lastOrNull()
+
     val canGoBack
         get() = previous.isNotEmpty()
 

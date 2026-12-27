@@ -199,13 +199,13 @@ class ScreenTest {
         compose.onNodeWithText("Sign in").assertIsNotEnabled()
         render("login")
         compose.runOnIdle { login = false }
-        compose.onNodeWithText("Issues").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Issues").assertIsDisplayed()
         render("chat")
         compose
             .onNodeWithContentDescription("Message Backend")
             .performTextInput("Retain this draft")
-        compose.onNodeWithText("Issues").performClick()
-        compose.onNodeWithText("+ New issue").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Issues").performClick()
+        compose.onNodeWithContentDescription("New issue").assertIsDisplayed()
         render("board")
         compose.onNodeWithText(issue.title).performClick()
         compose.runOnIdle { room.detail = detail }
@@ -222,7 +222,9 @@ class ScreenTest {
         compose.runOnIdle { room.detail = home }
         compose.onNodeWithText("Retain this draft").assertExists()
         compose.onNodeWithContentDescription("Open navigation").performClick()
-        compose.onNodeWithText("Needs you").performClick()
+        compose.onNodeWithText("Switch workspace").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.onNodeWithContentDescription("Needs you").performClick()
         compose.onNodeWithText("Allow once").assertIsDisplayed()
         render("inbox")
         room.close()
