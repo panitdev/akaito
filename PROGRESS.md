@@ -65,6 +65,9 @@ is pending. No native client changes or live model checks.
   Keep positional support for compatibility. `cargo test --locked -p akaito-daemon --test cli`,
   `bun run test setup.spec.ts -g 'welcome|pairing'` and six fake
   integrations passed. The live harness was typechecked only.
+- #13 inactive workspaces retained expired codes. Index expiry and
+  unused codes and remove up to 64 oldest expired rows per issuance.
+  Preserve unexpired digests. `cargo test --locked -p akaito-server --test http --test daemon_schema --test daemon_machines` passed.
 
 ## Android motion · 2026-12-27 · partial
 
