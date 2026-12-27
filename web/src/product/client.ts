@@ -349,6 +349,9 @@ function receipt(r: Receipt, action: HumanAction) {
     ("issue_id" in action && r.issue_id !== action.issue_id)
   )
     return false;
+  if (action.action === "thread_comment") {
+    return r.message_id !== null && r.delivery === "none" && r.run_id === null;
+  }
   if (action.action === "chat" || action.action === "comment") {
     return (
       (action.action === "comment" || r.issue_id === null) &&
@@ -435,6 +438,7 @@ function actionBody(input: HumanAction) {
         origin_message_id: input.origin_message_id ?? null,
       });
     case "comment":
+    case "thread_comment":
       return JSON.stringify({
         action,
         issue_id: input.issue_id,
@@ -671,6 +675,16 @@ export function createClient({
       if (!retries.size || !id(departmentId) || !text(body)) return false;
       return retries.has(
         actionBody({ action: "chat", department_id: departmentId, body }),
+      );
+    },
+    isThreadCommentRetry(issueId: string, body: string) {
+      return (
+        retries.size > 0 &&
+        id(issueId) &&
+        text(body) &&
+        retries.has(
+          actionBody({ action: "thread_comment", issue_id: issueId, body }),
+        )
       );
     },
     async submit(action: HumanAction, signal?: AbortSignal) {

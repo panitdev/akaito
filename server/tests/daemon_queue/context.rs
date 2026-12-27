@@ -170,3 +170,48 @@ async fn retry_after_prelaunch_stop_recovers_the_mention_and_correction_without_
             .unwrap();
     assert_eq!(deliveries, ["prompt", "queued"]);
 }
+
+#[tokio::test]
+async fn a_thread_comment_after_stop_cannot_start_or_queue_work_but_remains_in_history() {
+    use akaito_server::product::runs::Delivery;
+
+    let (_dir, pool) = database().await;
+    let machine = Machine::create(&pool).await;
+    let issue = machine.issue().await;
+    let run = machine.start(issue).await;
+    machine.stop(run).await;
+    // The browser submitted this mention while Stop was still pending.
+    let comment = || HumanAction::ThreadComment {
+        issue_id: issue,
+        body: "@Lead still here".into(),
+    };
+    machine.send(run, 1, finish(Outcome::Canceled)).await;
+    let key = Uuid::new_v4();
+    let post = || {
+        human(
+            &pool,
+            machine.ws.identity,
+            machine.ws.workspace_id,
+            key,
+            comment(),
+        )
+    };
+    let saved = post().await.unwrap();
+    assert_eq!(saved.delivery, Some(Delivery::None));
+    assert!(saved.run_id.is_none());
+    assert!(matches!(machine.job(true, &[]).await, Job::Idle {}));
+
+    machine.start(issue).await;
+    let next = machine.next().await;
+    assert!(next.recent.iter().any(|m| m.text == "@Lead still here"));
+    assert_eq!(post().await.unwrap(), saved);
+    assert_eq!(machine.ack(&next, 8).await, Ok(true));
+    machine.send(next.run_id, 1, turn(&next, true)).await;
+    let late = machine.act(comment()).await;
+    assert_eq!(late.delivery, Some(Delivery::None));
+    assert!(late.run_id.is_none());
+    assert!(matches!(
+        machine.job(true, &[next.run_id]).await,
+        Job::Idle {}
+    ));
+}

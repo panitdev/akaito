@@ -120,6 +120,11 @@ object_input! {
             #[serde(deserialize_with = "message_body")]
             body: String,
         },
+        ThreadComment {
+            issue_id: Uuid,
+            #[serde(deserialize_with = "message_body")]
+            body: String,
+        },
         StartIssue {
             issue_id: Uuid,
             #[serde(default)]

@@ -159,7 +159,7 @@ export type HumanAction =
       body: string;
       origin_message_id?: string | null;
     }
-  | { action: "comment"; issue_id: string; body: string }
+  | { action: "comment" | "thread_comment"; issue_id: string; body: string }
   | { action: "start_issue"; issue_id: string; fresh?: boolean }
   | { action: "set_status"; issue_id: string; status: IssueStatus }
   | { action: "stop_run"; target_run_id: string };

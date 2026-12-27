@@ -130,16 +130,22 @@ impl Scope {
                 .bind(&department_id)
                 .fetch_one(&mut *self.tx)
                 .await?;
-        self.post(&department_id, &home, None, body).await
+        self.post(&department_id, &home, None, body, false).await
     }
 
-    pub async fn comment(&mut self, issue_id: Uuid, body: &str) -> Result<Receipt, ErrorCode> {
+    pub async fn comment(
+        &mut self,
+        issue_id: Uuid,
+        body: &str,
+        thread_only: bool,
+    ) -> Result<Receipt, ErrorCode> {
         let issue = self.issue_target(issue_id).await?;
         self.post(
             &issue.department_id,
             &issue.conversation_id,
             Some(&issue),
             body,
+            thread_only,
         )
         .await
     }
@@ -150,6 +156,7 @@ impl Scope {
         conversation_id: &str,
         issue: Option<&Issue>,
         body: &str,
+        thread_only: bool,
     ) -> Result<Receipt, ErrorCode> {
         let issue_id = issue.map(|i| i.id.as_str());
         let message_id = Uuid::new_v4().to_string();
@@ -181,7 +188,8 @@ impl Scope {
 
         // A delivery target differs from the run that authored a comment.
         // Only human input can be a prompt or a queued follow-up.
-        let (delivery, run_id) = if self.kind == ActorKind::Human {
+        // Honor a thread-only post even if Stop finished or a new run began.
+        let (delivery, run_id) = if self.kind == ActorKind::Human && !thread_only {
             match self.active_run(department_id, issue_id).await? {
                 Some((id, RunStatus::Unknown)) => {
                     if issue.is_none() || mentioned {

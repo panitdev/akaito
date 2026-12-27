@@ -40,6 +40,7 @@ fn human_actions_have_explicit_targets_and_safe_defaults() {
         json!({"action":"chat","department_id":ID,"body":"  🚀 @개발\r\n\t확인해 주세요. "}),
         json!({"action":"create_issue","department_id":ID,"title":"Test","body":"","origin_message_id":OTHER}),
         json!({"action":"comment","issue_id":ID,"body":"@Tansy 진행해 주세요."}),
+        json!({"action":"thread_comment","issue_id":ID,"body":"@Tansy 확인용"}),
         json!({"action":"start_issue","issue_id":ID,"fresh":true}),
         json!({"action":"set_status","issue_id":ID,"status":"in_review"}),
         json!({"action":"stop_run","target_run_id":ID}),

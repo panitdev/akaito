@@ -41,7 +41,10 @@ pub async fn human(
                 .create_issue(Some(department_id), &title, &body)
                 .await?
         }
-        HumanAction::Comment { issue_id, body } => scope.comment(issue_id, &body).await?,
+        HumanAction::ThreadComment { issue_id, body } => {
+            scope.comment(issue_id, &body, true).await?
+        }
+        HumanAction::Comment { issue_id, body } => scope.comment(issue_id, &body, false).await?,
         HumanAction::StartIssue { issue_id, fresh } => scope.start_issue(issue_id, fresh).await?,
         HumanAction::SetStatus { issue_id, status } => scope.set_status(issue_id, status).await?,
         HumanAction::StopRun { target_run_id } => scope.stop_run(target_run_id).await?,
@@ -95,7 +98,7 @@ pub async fn agent(
         }
         Tool::CreateIssue { title, body } => scope.create_issue(None, &title, &body).await?,
         Tool::StartIssue { issue_id } => scope.start_issue(issue_id, false).await?,
-        Tool::Comment { issue_id, body } => scope.comment(issue_id, &body).await?,
+        Tool::Comment { issue_id, body } => scope.comment(issue_id, &body, false).await?,
         Tool::SetStatus { issue_id, status } => scope.set_status(issue_id, status).await?,
         Tool::StopRun { target_run_id } => scope.stop_run(target_run_id).await?,
         Tool::RequestReview { issue_id } => scope.request_review(issue_id).await?,

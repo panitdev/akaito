@@ -40,6 +40,11 @@ is pending. No native client changes or live model checks.
   checkouts have no proof that creation never started, so the upgrade
   treats them as claimed. `cargo test --locked -p akaito-daemon --test git
   --test store --test runner` passed, including missing and partial work.
+- #7 reproduced a mention starting a worker after Stop. Thread comments
+  keep their no-start and no-delivery intent through polling and retries.
+  Explain that later turns may see the history. Server tests daemon_queue,
+  product_contract, product_issues and product_scope passed along with
+  `bun run test threads.spec.ts client.spec.ts data.spec.ts`.
 
 ## Android motion · 2026-12-27 · partial
 

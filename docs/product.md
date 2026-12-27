@@ -19,6 +19,7 @@ be JSON objects. Unknown and duplicate keys are invalid. IDs are UUID strings.
 | `chat`              | `department_id`, `body`                                        |
 | `create_issue`      | `department_id`, `title`, `body`, optional `origin_message_id` |
 | `comment`           | `issue_id`, `body`                                             |
+| `thread_comment`    | `issue_id`, `body`                                             |
 | `start_issue`       | `issue_id`, optional `fresh` (defaults to `false`)             |
 | `set_status`        | `issue_id`, `status`                                           |
 | `stop_run`          | `target_run_id`                                                |
@@ -59,6 +60,11 @@ delivery. Retry a lost response with the same key and typed payload.
 Receipts are scoped by workspace, actor, caller run (null for humans) and
 request UUID. Check authority before replay. Reusing a key with a different
 payload fails. Receipts contain no credentials.
+
+Use `thread_comment` for drafts written while a run is stopping or its
+state is unknown. It records the message and mentions with delivery
+`none`, even if a new run starts before the post arrives. It never starts
+or queues work. A later run may see the comment in its recent history.
 
 ## Agent tools
 

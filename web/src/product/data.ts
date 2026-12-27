@@ -471,6 +471,7 @@ export function useAction() {
     error,
     clearError: useCallback(() => setError(null), []),
     isChatRetry: source.client.isChatRetry,
+    isThreadCommentRetry: source.client.isThreadCommentRetry,
     submit: (action: HumanAction) =>
       write((signal) => source.client.submit(action, signal)),
     decide: (approval: Approval, decision: Decision) =>

@@ -156,6 +156,7 @@ impl Scope {
                 scope.check_origin(&department_id.to_string()).await?;
             }
             HumanAction::Comment { issue_id, .. }
+            | HumanAction::ThreadComment { issue_id, .. }
             | HumanAction::StartIssue { issue_id, .. }
             | HumanAction::SetStatus { issue_id, .. } => scope.issue(*issue_id).await?,
             HumanAction::StopRun { target_run_id } => scope.target_run(*target_run_id).await?,
