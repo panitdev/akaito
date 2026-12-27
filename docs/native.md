@@ -41,3 +41,12 @@ and one department. Sign in, send chat, wait for the coordinator to open and
 start one issue, read worker events, allow the fake request once, wait for
 running, stop, await canceled, start again and await succeeded. Check actor
 attribution. The fixture owns cleanup. Use only the fake runtime.
+
+Build the web app and both CLI binaries using the clean clone commands
+in the README. The harness uses web/dist, target/debug/akaito-server
+and target/debug/akaito by default. Override these with AKAITO_WEB_DIR,
+AKAITO_TEST_SERVER and AKAITO_TEST_DAEMON if needed. The client command
+runs in the caller's directory. Use `scripts/native-flow --self-test`
+to check the fixture alone, including invalid credentials and access from
+a second account. Every invocation checks the resulting server records
+after the client exits, including both attempts and the approving actor.

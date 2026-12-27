@@ -6,9 +6,16 @@ Shared contract in docs/native.md, motion in design/DESIGN.md. The existing
 Pyratite password flow and cursor reads cover both clients. In-memory sessions
 avoid persisting secrets. Separate desktop Cargo package keeps the CLI and
 server build independent of window libraries. Native authors own desktop/
-and android/ respectively. A third author owns scripts/native-flow. Next
-merge proven branches, document both builds, verify clean builds and run
-./scripts/check. No emulator or device available.
+and android/ respectively. Next merge proven client branches,
+document both builds, verify clean builds and run ./scripts/check. No
+emulator or device available.
+
+- Shared contract b1c2192. GPUI 0.3 and gpui-component 1.1 compile on Linux.
+- Native fixture f658b34 passed. From .worktrees/fixture before merging,
+  `AKAITO_TEST_SERVER=../../target/debug/akaito-server AKAITO_TEST_DAEMON=../../target/debug/akaito AKAITO_WEB_DIR=../../web/dist scripts/native-flow --self-test`
+  checked password rejection, account isolation, a scripted fake run,
+  approval, stop, continuation and attribution. A no-op client failed as
+  intended. Both client flows remain to be proved.
 
 ## Previous milestone · v1 passed, CLI releases
 
