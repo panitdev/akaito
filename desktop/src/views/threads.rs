@@ -22,6 +22,23 @@ fn group(issue: &Issue) -> usize {
     }
 }
 
+/// English and Korean words for a message's delivery state.
+fn delivery(value: &str) -> Option<(&'static str, &'static str)> {
+    Some(match value {
+        "none" => return None,
+        "delivered" => ("Delivered", "전달됨"),
+        "queued" => ("Queued", "대기 중"),
+        "prompt" | "steer" => ("Awaiting delivery", "전달 확인 중"),
+        "included" => ("Passed on with the next run", "다음 작업에 함께 전달됨"),
+        "missed" => (
+            "Not delivered. Continue the work to pass it on.",
+            "전달되지 않았습니다. 작업을 계속하면 함께 전달됩니다.",
+        ),
+        // A newer server. Never guess whether the message arrived.
+        _ => ("Delivery status unknown", "전달 상태를 알 수 없음"),
+    })
+}
+
 impl Desktop {
     pub(super) fn mark(&self, actor: &Actor) -> Div {
         let hue = tint(actor.department_id.unwrap_or_default());
@@ -634,15 +651,11 @@ impl Desktop {
                     )
                     .reply(key.clone(), Some(text.into()), false);
             }
-            if m.delivery != "none" {
+            if let Some((en, ko)) = delivery(&m.delivery) {
                 rows += 1;
                 log = log.metadata(
                     (ElementId::from(key.clone()), "delivery"),
-                    self.small(match m.delivery.as_str() {
-                        "delivered" => self.tr("Delivered", "전달됨"),
-                        "queued" => self.tr("Queued", "대기 중"),
-                        _ => self.tr("Awaiting delivery", "전달 확인 중"),
-                    }),
+                    self.small(self.tr(en, ko)),
                 );
             }
             if !issue {
@@ -940,4 +953,36 @@ fn fit_log(log: AgentChat) -> impl IntoElement {
     .flex_1()
     .min_h_0()
     .w_full()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Message, Uuid, delivery, json};
+
+    #[test]
+    fn delivery_never_claims_more_than_the_server_said() {
+        let words = |value| delivery(value).map(|(en, ko)| [en, ko]);
+        assert_eq!(words("none"), None);
+        assert_eq!(
+            words("included"),
+            Some(["Passed on with the next run", "다음 작업에 함께 전달됨"])
+        );
+        assert_eq!(
+            words("missed"),
+            Some([
+                "Not delivered. Continue the work to pass it on.",
+                "전달되지 않았습니다. 작업을 계속하면 함께 전달됩니다."
+            ])
+        );
+        let page: Vec<Message> = serde_json::from_value(json!([{
+            "id":Uuid::new_v4(),"body":"Add a test","created_at":1,"mentions":[],
+            "actor":{"id":Uuid::new_v4(),"kind":"human","name":"Mina","department_id":null},
+            "linked_issue_id":null,"delivery":"from_a_newer_server"
+        }]))
+        .unwrap();
+        assert_eq!(
+            words(&page[0].delivery),
+            Some(["Delivery status unknown", "전달 상태를 알 수 없음"])
+        );
+    }
 }
