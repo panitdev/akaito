@@ -1,5 +1,211 @@
 # Akaito progress
 
+## Android · shared screens and S10 retest · 2026-12-27 to 28 KST
+
+Part 1 landed first in `7a943cd`. The trace, both sets of five benchmark
+restarts after the rebuild, missed attempts and earlier recordings
+are below. The keyboard and global audit are still incomplete.
+No forced package compilation. The owner waived the review wait.
+The network, authentication, approval transport, polling and session
+code are unchanged. No messages sent to Backend.
+
+- Chat groups messages by author and initiator, shows local time on a new
+  group or minute, wraps selectable code and URLs, and uses compact issue
+  rows. A URL is selectable, never launched automatically. The composer
+  has no separate bar above the floating navigation. The first "Latest message" button
+  covered the final line of history. A failing bounds test caught that
+  overlap. Its own space above the reversed list leaves the tail anchored.
+- Steps expand below their status. Approval shows the requester, uncut
+  selectable command and countdown. Separate allow and deny actions each
+  open a sheet with the same full command, a specific confirmation and a
+  cancel action. Expiry, changed requests and resolved decisions invalidate
+  confirmation. The receipt retains the decision and actor. Existing
+  authority and pending-request checks remain in force.
+- New issue opens on the title with the IME, description and department
+  selector below and Create in the header. Title, body and destination
+  remain in the originating board's in-memory drafts until success.
+- Login and picker use shared fields, actions, errors, notices and rows.
+  Store only the validated origin in private preferences on successful
+  login. No app persistence of a password, username or cookie. The fields
+  expose Android username and password autofill semantics and request
+  commit on success. No third-party password manager exercised on this phone.
+- `scripts/check-android-ui` scans every top-level Kotlin file in the
+  screen package. Its clean disposable copy passed, then rejected 36
+  deliberate Material, unit, color and motion violations across five
+  screen files and an extra file. The debug preview is opened with
+  `adb -d shell am start -W --activity-clear-top -n dev.akaito/.SpecimenActivity --es review chat --es language ko --ez dark true --ef font 1.6`.
+  Synthetic rooms are closed. They cannot write or fetch. In particular,
+  `chatmotion` lost its example conversation on Back. Use the local
+  network fixture to test real navigation and cache retention.
+- Independent first pass reviewed 136 S10 captures. Fixed local time,
+  a split time marker, dark tab contrast, a bar edge and command wrapping.
+  A fresh independent pass reviewed 144/144 (18 views per combination
+  of en/ko, day/night, 1.0/1.6), including empty, offline, revoked,
+  unassigned, queued, stopping, stopped, failed, interrupted, unknown,
+  lost history and expired states. No important layout findings. Removed
+  the conflicting empty-chat prompt on revoked machines. Linear still
+  has a lighter shadow, fewer metadata lines, and less boxed content.
+
+### Clock, phone and reviewer evidence
+
+The time-stepped tests run under Robolectric SDK 35. The S10 clips use
+`adb -d shell screenrecord` and FFmpeg extraction in ignored
+`.akaito/dec27`. The numbers use presentation timestamps. A sample pixel
+is 4 phone pixels, **not** 1 dp. Video times from first visible tint
+exclude the unrecorded dispatch interval. Debug recordings use synthetic
+data. The comparison and motion reviewers wrote no product code.
+
+- `timestampedBackReleasesWithoutAStationaryFrame`: seven 16 px moves
+  16 ms apart end at 112 px. Commit x136.859/171.157 and cancel
+  x117.105/108.127 at 16/32 ms infer 999.9986/1000.000 and
+  999.9987/999.9995 px/s from 1000. Invert the spring at both
+  times to account for acceleration. Comparing raw displacement per
+  frame to the previous finger speed would conflate the two.
+- `SheetMotionTest` uses the configured slop and stamped MOVE events.
+  From 500 px/s, settle measures 499.997/499.995. At 1000 px/s,
+  dismissal measures 1000.043/1000.046. At 1500, 1500.052/1500.049,
+  caught and held four frames then returned at −1000.023/−1000.026
+  from −1000. Maximum error 0.0046%. No extra slop on catch.
+- `interruptedControls` reverses both tab and menu after 48 ms of travel.
+  At 16/32 ms the 192 px selection measured 1659/1713 of 1702 px/s,
+  and 288 px menu 2578/2538 of 2554 px/s. Max error 2.54%.
+  `buttonPressHasNoUnanimatedScaleStep` failed at 1.44 dp. Keep the
+  immediate tint separate from spring scale. Wide-button edge now
+  starts within 1 dp. Full rows never scale.
+- `FormTest`, `RunTest` and `ChatTest` step through focus, draft
+  persistence, field error, picker press, history, command wrapping,
+  confirmation withdrawal and step height. The long command assertion
+  needs native text layout in Robolectric. The initial non-native
+  attempt failed. Both copies must reach the last character.
+- Debug `draft` 15 title caret and 27 keyboard, both fields preserved
+  through 64–75 close and 103–120 reopen. `department` 34–44 y509→455,
+  within 5 px at 237 ms. Mobile retained at 105–120. `error` 55–68
+  opens inline without hiding the active field. `decisions` 3–18 and
+  29 onward collapse and expand steps. Frames 70–93 and 150–171 show
+  the entire four-line command with distinct confirmation actions.
+- Independent follow-up checked all 26 revised stills, including the
+  large Korean password view, new destination, history, revoked state
+  and latest action. The first history revision still let an avatar
+  draw outside the moving viewport (`latest3` 6). Clip the list as
+  well as the button. Check the two bounds for twelve moving frames.
+- `short3` debug second row took 171 ms to first movement. It failed
+  100 ms. Its loader followed a 191 ms fetch. The benchmark evidence
+  below is separate. The 500-row debug specimen measured 4/254 (1.57%,
+  p95 31 ms), then 3/252 (1.19%, p95 34 ms).
+
+- `reducedFinal` showed an extra 48 physical px of platform window
+  zoom on entry, 20 on exit, with animator scale zero. The window
+  test failed with animation resource 16974602. After removing it,
+  `reduced2` kept y395 fixed but the system dim continued for 218 ms.
+  The window test failed again with FLAG_DIM_BEHIND (2). Use a drawn
+  scrim driven directly by the sheet fraction instead. System animator
+  scale restored to its original unset value. Font scale restored to 1.0.
+- A loopback fixture at 127.0.0.1 with a selectable detail delay and
+  synthetic credentials exercised the real cache and network path.
+  `livechat` returned directly to its chat. It took 100.9 ms from
+  visible tint to first movement (fail). The linked issue clock test
+  expected a 360 px premeasured page and got zero. Measure one visible
+  linked chat issue at rest as on the board, without fetching it.
+  `loadFinal` (112.7/1017.2 ms from index request to sending detail):
+  no fast loader, slow loader at 57–66, data at 67. Title y73, chips
+  y108 unchanged. First motion at 19.0/81.5 ms. The 500-row fixture
+  measured 4/129 (3.10%, p95 27 ms) on benchmark. Two 420 ms swipes
+  from (530,1880) to (530,480), gfxinfo reset before, framestats after.
+- `testback`: swipe x564/592/615/638/679/738/801 across seven
+  consecutive frames with no hold. Eight injected moves tracked
+  80–640 px exactly. 640→685 took 31 ms, with 31.05 ms between
+  last MOVE and UP. CANCEL followed MOVE by 51.06 ms. 360→361 after
+  a further 13.6 ms, then 326. These timing differences include
+  separate shell invocations. Velocity comes from the clock tests.
+- Each cold issue sample used `adb -d shell am force-stop dev.akaito`,
+  MAIN/LAUNCHER, login, verified Backend list, `input tap 400 430`
+  and key Back. No warm-ups. A separate setup attempt entered an
+  invalid server address, stopped at login and produced no issue sample.
+  Clip columns are ms from tint to first movement, its displacement
+  in sample px, ms from tint to 95%, and ms from first Back movement
+  to 95%. The first five below preceded the final scrim and chat changes.
+
+| Process | First movement | Travel / 270 | Open 95% | Back 95% |
+|---|---:|---:|---:|---:|
+| final1 | 41 | 15 | 196 | 183 |
+| final2 | 39 | 15 | 196 | 205 |
+| final3 | 38 | 15 | 189 | 175 |
+| final4 | 32 | 15 | 177 | 193 |
+| final5 | 35 | 15 | 172 | 168 |
+| gate1 | 37 | 15 | 179 | 205 |
+| gate2 | 16 | 15 | 172 | 183 |
+| gate3 | 33 | 15 | 202 | 188 |
+| gate4 | 44 | 15 | 199 | 197 |
+| gate5 | 33 | 15 | 180 | 181 |
+
+The final build series also had setup failures. A board tap during
+sign-in left chat visible. Later, two sign-ins returned a generic
+request error before opening the board. None produced an issue tap.
+Ten sign-ins within the 900 s authentication window are consistent
+with the default Pyratite limit, though the phone did not show an HTTP
+status. Waited for the next window without changing limits or server.
+For the last two tests the saved local address was checked and reused.
+
+### Android motion acceptance
+
+Pass requires both a clock test and independent review of consecutive
+S10 frames. Percentages for inferred velocity below are from the test
+clock. Real video alone does not supply that precision.
+
+| Interaction | Result | Clock and phone measurements |
+|---|---|---|
+| Open and close issue | Pass | sharedTitle, firstOpeningHasAnEarlySmallStep, shortTitleKeepsBothWords, openingAnotherRowKeepsOneTitle, linkedIssueIsMeasuredBeforeFirstTap. Cold series above. All first steps 15/270 vs 161/270 before. Linked chat issue 23.6 ms from first tint, 212.8 ms to 95%, 220.4 ms back. Single title, chat restored. Cadence still uneven. gate2 f4→5 jumps 47→159. gate3 has a 52 ms gap and gate4 advances 85→208 after 42 ms. |
+| Back gesture | Pass | backTracksDistance, timestampedBackReleasesWithoutAStationaryFrame. 16–112 px within 1 px, speed error ≤0.00014% both directions. gateback 50–55 continuous swipe x609/633/657/696/754/814, no hold. Spaced MOVE steps 80–640 exact. One repeated frame on both sparse UP and CANCEL. 61.6/45.9 ms last pose to new pose includes 38.44/29.87 ms before release dispatch. App doFrame began 3.2/7.7 ms after dispatch. Cancel 360→370→339→284. |
+| Press | Pass | rowTint and ContinuityTest.pressed. Tint by frame 2, unchanged row width. Pickerpress 1–8 red 253→233 in 99 ms, returns 13–18 in 80 ms. Press spring t95 112 ms. |
+| Sheet | Pass | sheetTracksAndCanBeCaught and SheetMotionTest. 21 px slop. First 200 px travel gave 179 px, fresh MOVEs after a catch have no new slop. Inferred speed error ≤0.0046%. gatesheet 24–28 y1347→1376/1426/1476/1526. Settle to 1354 in 252 ms. Fling to 1840, hold for 186 ms, pull back to 1366 in 185 ms and rest within 1 px. part1cross full dismissal in 245 ms. Scrim now follows. The content below remains visible through the moving sheet. |
+| Bottom bar | Pass | selectionAndMenu, interruptedControls. countsAfter 14–23 and 43–52 one selection x95→53→95. Menu 73–88 expands in 281 ms, 102–118 retracts in 310 ms, selection x95→179→95. |
+| Row after status change | Pass | regroup and movingIssueOccludesOtherInkInBothDirections. Zero foreign ink in the tested line. part1cross 118–135 y98→161 in 299 ms, part1reverse 88–105 y161→99 in 295 ms. Once each, no visible ink conflict. |
+| New message | Pass | arrival, approvalArrival. eventsAfter 21–33 y469→444 in 217 ms, one push. 291–295 avatar y120 and text y153 unmoved across arrival in history. Latest4 5–25 action clears the viewport, returned by 27. Debug gap 102 ms at 13–14. |
+| Streaming | Pass | stream samples at 64 and 32 ms. eventsAfter 72–77 finished prefix red 33, new suffix 255→182→129→104→94→91 over 89 ms. |
+| Run and approval | Pass | approval, approvalArrival, approvalGlyphsKeepTheirNaturalHeight, RunTest, ContinuityTest. eventsAfter 233–243 in 251 ms, command y443→475, no squeezed lettering. Button surfaces shrink to within 1 sample px of settlement. Labels fade away before the surfaces. actions3 12–24 and 65–78 confirmation title y485/488→395 and uncut commands. |
+| Counts, status and icons | Pass | digits both directions at 64 ms, stepsExpandFromTheirHeadingAndCollapseBack. countsAfter 14–23 and 43–52 roll 3→0→3. eventsAfter 218–229 rolls 53→52, eventsFinal 256–267 status swap and chevron turn. |
+| Loading | Pass | loading and delayedIssueKeepsItsHeaderAndReceivesBodyInPlace. Absent at 96 ms, present by 224 ms. loads 21.7 ms no loader, first movement 22 ms, t95 198 ms. 1007.3 ms first movement 83.1 ms, t95 274.9 ms. Loader 55–65, body 66, title y73 and chips y109 unchanged. |
+| Keyboard | Not verified | keyboard uses nine inset values, list and composer within 1 px. keyboard1 and ime.trace below show only one callback per direction, no intermediate device insets. draft 27 and 120 also one step. active2 2–8 and 14–26 large Korean password above IME. |
+| Reduced motion | Pass for sampled paths | SheetMotionTest checks zero platform animation and no system dim. reduced3 15→16 immediate y395 and red 254→193, 20→21 both gone in one frame. Run steps and digits switch in place. |
+| Interruptions, overshoot, unanimated motion | Not verified globally | SpringTest t95 112/192/176 ms, peak 1.000 and reversal error ≤0.00164%. Sampled components below. No complete per-frame audit of every rendered shared part, in particular interrupted lazy placement, digit swaps and IME motion. |
+| S10 six cycles × three | Pass | `./scripts/android-motion 400 430` on the installed benchmark. 15/250 (6.00%, 31 ms), 12/252 (4.76%, 26 ms), 13/252 (5.16%, 26 ms). Median **5.16%, p95 26 ms** against limits 12% and 73 ms. Missed the 5% aim by 0.16 percentage points. |
+| 500-row scroll | Pass | Benchmark loopback 3.10% janky, 27 ms p95. Debug specimen 1.57% then 1.19%. |
+
+`ContinuityTest` measures actual control positions at 16 ms intervals
+and reverses at 48 ms. It checks the 2% bounds and compares with
+the spring path within 1 dp (0.01 dp for scale). The first comparison
+rounded the three approval areas together and applied the Float stop
+threshold in the wrong units for a button. Compare each separately
+rounded area and a subpixel reference. The 10% limit applies to
+the velocity inferred from frames 1 and 2 after reversal.
+
+| Part | Expected px/s | Measured at 16 / 32 ms | Largest error |
+|---|---:|---:|---:|
+| Button edge | 50.734 | 50.733 / 50.733 | 0.002% |
+| Run steps | 3020.1 | 3031.9 / 3013.3 | 0.40% |
+| Error notice | 2879.1 | 2957.5 / 2881.7 | 2.73% |
+| Approval | −2748.3 | −2746.1 / −2725.4 | 0.84% |
+
+### Checks
+
+- `cd android && ../scripts/native-flow ./gradlew --max-workers=1 testDebugUnitTest lintDebug lintBenchmark assembleDebug assembleBenchmark --continue`
+  with a private short TMPDIR passed. 52 tests including LiveTest,
+  0 failed and 0 skipped. An earlier build passed 48 before adding
+  the four extra continuity tests.
+- `NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost AKAITO_TEST_PORT=43176 RUST_TEST_THREADS=2 CARGO_BUILD_JOBS=2 ./scripts/check`
+  with a short temporary directory passed. 385 Rust, 140 Playwright
+  and 6 integration tests. A first attempt encountered an occupied
+  test port. A separate native flow start coincided with web/dist
+  rebuilding and was retried after the web build finished.
+- `java -jar .akaito/ktfmt.jar --kotlinlang-style` on changed Kotlin
+  files, `./scripts/check-android-ui`, `git diff --check` passed.
+  `adb -d install -r android/build/outputs/apk/benchmark/akaito-benchmark.apk`
+  passed. `dumpsys package dev.akaito` shows no DEBUGGABLE flag.
+  Checked the foreground MainActivity and the signed-in Backend list
+  after measurements. Removed the temporary delay fixture and its
+  adb reverse. Kept the owner's disposable connection. No recording
+  staged. Stopped Gradle with `cd android && ./gradlew --stop`.
+
 ## Android · motion follow-up · 2026-12-27
 
 S10, Android 15, 420 dpi, benchmark unless marked debug. No package
