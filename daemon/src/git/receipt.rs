@@ -63,7 +63,13 @@ pub(super) fn identities(paths: &[&Path]) -> Result<String> {
     Ok(proof)
 }
 
-pub(super) fn open(parent: &Path, id: &str, fresh: bool) -> Result<File> {
+pub(super) enum Mode {
+    Create,
+    ResumePin,
+    Verify,
+}
+
+pub(super) fn open(parent: &Path, id: &str, mode: Mode) -> Result<File> {
     let path = parent.join(format!("{id}.receipt"));
     let mut options = OpenOptions::new();
     #[cfg(unix)]
@@ -75,8 +81,9 @@ pub(super) fn open(parent: &Path, id: &str, fresh: bool) -> Result<File> {
     }
     let receipt = options
         .read(true)
-        .write(fresh)
-        .create_new(fresh)
+        .write(!matches!(mode, Mode::Verify))
+        .create_new(matches!(mode, Mode::Create))
+        .create(matches!(mode, Mode::ResumePin))
         .open(path)?;
     let meta = receipt.metadata()?;
     if !meta.is_file() {
@@ -108,6 +115,6 @@ pub(super) fn confirm(file: &mut File, dir: &Path, proof: &str, fresh: bool) -> 
 }
 
 pub(super) fn verify_registration(dir: &Path, id: Uuid, proof: &str) -> Result<()> {
-    let mut file = open(dir, &id.to_string(), false).map_err(|_| Error::Repository)?;
+    let mut file = open(dir, &id.to_string(), Mode::Verify).map_err(|_| Error::Repository)?;
     confirm(&mut file, dir, proof, false).map_err(|_| Error::Repository)
 }

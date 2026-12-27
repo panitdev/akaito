@@ -34,6 +34,12 @@ is pending. No native client changes or live model checks.
   upgraded sockets. Same-port and alternate-port launches now fail
   without interrupting polling. `cargo test --locked -p akaito-server
   --lib --test daemon_link --test http` passed.
+- #6 reproduced failure after pinning with no receipt and with an empty
+  private receipt. On explicit Continue, reuse that base only before the
+  one-way Git creation claim and after checking all paths. Older pinned
+  checkouts have no proof that creation never started, so the upgrade
+  treats them as claimed. `cargo test --locked -p akaito-daemon --test git
+  --test store --test runner` passed, including missing and partial work.
 
 ## Android motion · 2026-12-27 · partial
 

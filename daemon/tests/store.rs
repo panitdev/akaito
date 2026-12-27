@@ -67,7 +67,7 @@ async fn private_pairing_survives_restart_and_excludes_a_second_daemon() {
         .fetch_one(connection)
         .await
         .unwrap();
-        assert_eq!(settings, (true, true, "wal".to_owned(), 2, 4));
+        assert_eq!(settings, (true, true, "wal".to_owned(), 2, 5));
     }
 }
 

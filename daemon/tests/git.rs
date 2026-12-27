@@ -820,3 +820,85 @@ async fn ignores_inherited_git_configuration_and_path() {
     assert_eq!(path, f.target(&job));
     assert!(f.admin(&job).is_dir());
 }
+
+#[tokio::test]
+async fn explicit_continue_recovers_a_pin_before_git_started_without_rebasing() {
+    use std::os::unix::fs::DirBuilderExt;
+    let f = Fixture::new().await;
+    let mut job = f.start(Role::Worker).await;
+    let target = f.target(&job);
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .create(target.parent().unwrap())
+        .unwrap();
+    let base = git(&f.root, &["rev-parse", "HEAD"]);
+    // Durable state immediately after committing the pin. No Git mutation,
+    // no receipt and no live owner survive this simulated daemon death.
+    sqlx::query("UPDATE checkout SET branch=?,base_revision=?")
+        .bind(format!("akaito/{}", checkout_id(&job)))
+        .bind(&base)
+        .execute(f.store.pool())
+        .await
+        .unwrap();
+    git(&f.root, &["commit", "--allow-empty", "-qm", "later"]);
+    f.restart(&mut job, false).await;
+    let reopened = Store::open(f.store.dir()).await.unwrap();
+    let (path, checkout) = prepare(&reopened, &job).await.unwrap();
+    assert_eq!(path, target);
+    assert_eq!(checkout.unwrap().base_revision, base);
+    assert_eq!(git(&path, &["rev-parse", "HEAD"]), base);
+    assert!(path.with_extension("receipt").is_file());
+}
+
+#[tokio::test]
+async fn pin_can_resume_with_an_empty_private_receipt_before_the_add_claim() {
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    let f = Fixture::new().await;
+    let mut job = f.start(Role::Worker).await;
+    let path = f.target(&job);
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .create(path.parent().unwrap())
+        .unwrap();
+    sqlx::query("UPDATE checkout SET branch=?,base_revision=?")
+        .bind(format!("akaito/{}", checkout_id(&job)))
+        .bind(git(&f.root, &["rev-parse", "HEAD"]))
+        .execute(f.store.pool())
+        .await
+        .unwrap();
+    OpenOptions::new()
+        .mode(0o600)
+        .create_new(true)
+        .write(true)
+        .open(path.with_extension("receipt"))
+        .unwrap();
+    f.restart(&mut job, true).await;
+    assert_eq!(prepare(&f.store, &job).await.unwrap().0, path);
+}
+
+#[tokio::test]
+async fn a_claimed_add_with_no_artifacts_is_still_ambiguous() {
+    use std::os::unix::fs::DirBuilderExt;
+    let f = Fixture::new().await;
+    let mut job = f.start(Role::Worker).await;
+    let path = f.target(&job);
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .create(path.parent().unwrap())
+        .unwrap();
+    sqlx::query("UPDATE checkout SET branch=?,base_revision=?,add_claimed=1")
+        .bind(format!("akaito/{}", checkout_id(&job)))
+        .bind(git(&f.root, &["rev-parse", "HEAD"]))
+        .execute(f.store.pool())
+        .await
+        .unwrap();
+    f.restart(&mut job, false).await;
+    assert!(
+        sqlx::query("UPDATE checkout SET add_claimed=0")
+            .execute(f.store.pool())
+            .await
+            .is_err()
+    );
+    assert_eq!(prepare(&f.store, &job).await, Err(Error::Checkout));
+    assert!(!path.exists() && !path.with_extension("receipt").exists());
+}
