@@ -13,6 +13,7 @@ use tokio::{
 use uuid::Uuid;
 
 use super::{IO_TIMEOUT, Session, ToolCall, tools};
+use crate::runtime::privacy;
 
 pub(super) const PROTOCOL: &str = "2025-11-25";
 pub(super) const MAX_REQUEST: usize = MAX_TOOL_BYTES + 4096;
@@ -270,6 +271,21 @@ fn request(
                     return Some(response);
                 }
             };
+            // Keep the original tool arguments byte-for-byte or reject
+            // locally. Do not post a redacted action on the agent's behalf.
+            if ["body", "title"].iter().any(|key| {
+                params["arguments"][key]
+                    .as_str()
+                    .is_some_and(|text| !privacy::safe(text))
+            }) {
+                let mut response = error(
+                    id,
+                    -32602,
+                    "Remove credentials and hidden characters and use relative paths, then retry. 인증 정보와 숨은 문자를 제거하고 상대 경로를 사용해 다시 시도하세요.",
+                );
+                response["error"]["data"] = json!({"code":ErrorCode::InvalidInput});
+                return Some(response);
+            }
             if pending.is_some() {
                 return Some(tool_response(id, Err(ErrorCode::Busy)));
             }

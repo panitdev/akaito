@@ -48,12 +48,6 @@ fn reviewable_argument(value: &str) -> bool {
         return false;
     }
     ![
-        "api-key:",
-        "api_key:",
-        "bearer:",
-        "access_token",
-        "refresh_token",
-        "client_secret",
         "private key",
         "www.",
         "mailto:",

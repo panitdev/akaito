@@ -19,10 +19,17 @@ is pending. No native client changes or live model checks.
   `cargo test --locked -p akaito-protocol`, daemon driver, journal, runner,
   Codex, link and store tests, server daemon suites and HTTP tests and
   `bun run test approvals.spec.ts client.spec.ts data.spec.ts labels.spec.ts threads.spec.ts`
-  cover replay, the next approval, input and start, and stale controls.- #4 reproduced a false unknown on a lost continuation reply. Capture
+  cover replay, the next approval, input and start, and stale controls.
+- #4 reproduced a false unknown on a lost continuation reply. Capture
   idle readiness before revocation on the same sync page. An owner lost
   on restart still reserves the checkout. Both cases passed with
   `cargo test --locked -p akaito-daemon --test driver --test journal`.
+- #3 confirmed that direct MCP comments reached dispatch unchanged.
+  One filter handles agent text, summaries and local tool checks. Unsafe
+  commands are declined and unsafe comments get a bilingual retry hint.
+  `cargo test --locked -p akaito-daemon --test codex --test mcp --test fake`
+  passed 60 tests. One earlier elicitation timeout passed 12 repeats.
+
 ## Android motion · 2026-12-27 · partial
 
 - S10 benchmark (release settings, debug signature, same ID), Backend #2.

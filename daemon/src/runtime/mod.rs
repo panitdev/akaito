@@ -3,6 +3,7 @@
 pub mod codex;
 pub mod fake;
 pub mod mcp;
+mod privacy;
 pub mod runner;
 
 use std::{

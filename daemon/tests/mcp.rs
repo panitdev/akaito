@@ -860,3 +860,37 @@ async fn stdio_relay_closes_on_either_eof_and_rejects_bad_handshakes_without_lea
         }
     }
 }
+
+#[tokio::test]
+async fn credential_fields_and_local_paths_get_actionable_rejections_before_dispatch() {
+    let mut run = Run::new(Role::Worker);
+    let mut peer = Peer::ready(run.mcp()).await;
+    for body in [
+        "See /home/fixture/src/main.rs",
+        r#"{"access_token":"fixture-value"}"#,
+        "api_key = fixture-value",
+    ] {
+        peer.send(invoke(1, "comment", json!({"issue_id":ISSUE,"body":body})))
+            .await;
+        let response = tokio::select! {
+            reply = peer.read() => reply,
+            _ = run.calls.recv() => panic!("unsafe comment reached dispatch"),
+        };
+        assert_eq!(response["error"]["code"], -32602);
+        let hint = response["error"]["message"].as_str().unwrap();
+        assert!(
+            hint.contains("credentials")
+                && hint.contains("relative paths")
+                && hint.contains("상대 경로")
+        );
+        assert!(!response.to_string().contains("fixture"));
+    }
+    let body = "Token count. if token == token::Kind { read(token); } See src/main.rs";
+    peer.send(invoke(2, "comment", json!({"issue_id":ISSUE,"body":body})))
+        .await;
+    let call = run.accepted().await;
+    assert_eq!(
+        serde_json::from_str::<Value>(&call.payload).unwrap()["body"],
+        body
+    );
+}

@@ -318,3 +318,24 @@ async fn stop_fences_an_enqueued_grant_but_preserves_a_written_one() {
         run.adapter.close().await.unwrap();
     }
 }
+
+#[tokio::test]
+async fn credential_fields_decline_commands_and_never_appear_in_review_reasons() {
+    let (mut run, mut peer) = Fixture::running().await;
+    let mut request = command(&run, json!(1));
+    request["params"]["command"] = json!(r#"printf '{"access_token":"fixture-cmd"}'"#);
+    peer.send(request).await;
+    tokio::select! {
+        reply = peer.next() => assert_eq!(reply,json!({"id":1,"result":{"decision":"decline"}})),
+        _ = run.event() => panic!("unsafe command reached the human reviewer"),
+    }
+    let mut request = command(&run, json!(2));
+    request["params"]["reason"] = json!(r#"{"client_secret" : "fixture-reason"}"#);
+    peer.send(request).await;
+    let (_, summary) = pending(&mut run, "command").await;
+    assert!(
+        summary.ends_with("sh -lc 'printf akaito-denial'"),
+        "{summary}"
+    );
+    run.adapter.close().await.unwrap();
+}
