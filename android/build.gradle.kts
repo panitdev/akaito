@@ -40,7 +40,7 @@ dependencies {
 
 tasks.withType<Test>().configureEach {
     maxHeapSize = "1536m"
-    systemProperty("user.home", gradle.gradleUserHomeDir.resolve("akaito-test-home").path)
+    systemProperty("user.home", gradle.gradleUserHomeDir.path)
     systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
     if (System.getenv("AKAITO_NATIVE_URL") != null) {
         outputs.upToDateWhen { false }
