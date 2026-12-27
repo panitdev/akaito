@@ -70,3 +70,36 @@ Track seen IDs per workspace. Initial history, polling, scrolling back and
 reopening never replay arrivals. Follow only at the tail. Preserve scroll
 anchors and drafts by conversation. System reduced motion sets durations
 to zero and leaves a static running glyph. Keep red and amber rules intact.
+
+## Android
+
+Approved by the owner on 2026-12-27. On Android this section replaces the
+drawer, the phone layout in the table above and the values in "Native motion".
+The rules for red, amber, actor shapes, status labels, wording and reduced
+motion still apply. The web and desktop apps do not change.
+
+Charlotte sets how it looks: color meaning, type hierarchy, corner softness,
+density and status glyphs. Android sets how it feels: bottom navigation,
+sheets, predictive back, springs, press response, light haptics, insets, 48 dp
+targets and the system font size. This is not a port of Charlotte.
+
+- **One small set of parts** in the `dev.akaito.ui` package: icon, button, icon
+  button, list row, property chip, sheet, text field, top bar, bottom bar and
+  notice. Add a part or an option only when a screen uses it. Screens use these
+  parts, not Material components. A part may wrap Material where gestures or
+  accessibility are easy to get wrong, as in sheets.
+- **Few values.** Five text styles, six spacing steps and three corner radii.
+  Define every color role that is used, in light and dark. No literal sizes,
+  colors or animation specs in screens.
+- **Vector icons** of one stroke width and optical size. Never font glyphs.
+- **Navigation.** A floating bottom bar holds chat, issues and "Needs you",
+  with its count. It expands to departments, workspace and account.
+- **Lists.** Issues are borderless rows: status icon, title, then at most one
+  quiet line. Always show the worker and whether approval is needed.
+- **Issue.** Large title, then chips for status, worker and repository, then
+  the body and activity joined by a thin line. The composer stays at the bottom.
+- **Choices** open in a sheet with a check at the current value.
+- **Motion** uses one shared set of springs for press, navigation, sheets and
+  reordering. It keeps velocity, can be reversed midway and never delays input.
+  Screens travel the full width and follow the back gesture. Rows move to their
+  new place when a status changes. Reduced motion removes the travel.
