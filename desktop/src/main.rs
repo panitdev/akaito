@@ -531,6 +531,8 @@ fn main() {
                     ..Default::default()
                 }),
                 app_id: Some("Akaito".into()),
+                // GPUI otherwise drops transitions below 30 fps in power-saver mode.
+                low_power_frame_interval: None,
                 ..Default::default()
             },
             |window, cx| {
