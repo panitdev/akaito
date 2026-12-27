@@ -101,4 +101,22 @@ class BoardTest {
         compose.onNodeWithText("완료로 표시").assertDoesNotExist()
         compose.onNodeWithText("확인할 항목이 없습니다.").assertIsDisplayed()
     }
+
+    @Test
+    fun backClosesTheMenuBeforeLeavingTheScreen() {
+        val chat = Route(department = team.id)
+        val board = Route(Screen.Board, team.id)
+        room.route = chat
+        compose.setContent { AkaitoTheme { WorkspaceScreen(room, {}, {}) } }
+        // The workspace loads after the screen first appears.
+        compose.runOnIdle { room.index = empty }
+        compose.onNodeWithContentDescription("이슈").performClick()
+        compose.onNodeWithContentDescription("탐색 열기").performClick()
+        compose.onNodeWithText("모든 이슈").assertIsDisplayed()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("모든 이슈").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(board, room.route) }
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.runOnIdle { assertEquals(chat, room.route) }
+    }
 }

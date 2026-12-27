@@ -74,7 +74,8 @@ fun WorkspaceScreen(room: Room, leave: () -> Unit, logout: () -> Unit) {
                         }
                     }
                 }
-            BackHandler(expanded) { expanded = false }
+            // Register on opening so this runs before the page's Back handler.
+            if (expanded) BackHandler { expanded = false }
             if (route.screen != Screen.Issue && !ime) {
                 ExpandedMenu(expanded, { expanded = false }) {
                     Ink(room.workspace.name, style = Type.heading)
