@@ -365,25 +365,32 @@ impl Session {
                     .calls
                     .get(&request.item)
                     .is_some_and(|call| !call.ambiguous));
-        let result = if request.mcp {
-            if allowed {
-                // Empty form, one invocation. Never echo persistence metadata.
+        let allowed = if allowed {
+            let result = if request.mcp {
                 json!({"action":"accept","content":{}})
             } else {
-                json!({"action":"decline"})
-            }
-        } else {
-            json!({"decision":if allowed { "accept" } else { "decline" }})
-        };
-        let write = self.pipe.write(json!({"id":request.id,"result":result}));
-        if allowed {
-            // A blocked pipe must not extend the grant window. On timeout a
-            // partial write is ambiguous, so never retry or issue a receipt.
-            timeout(Duration::from_millis(remaining as u64), write)
+                json!({"decision":"accept"})
+            };
+            let grant = self.pipe.grant(
+                json!({"id":request.id,"result":result}),
+                &self.context,
+                request.expires_at,
+            );
+            timeout(Duration::from_millis(remaining as u64), grant)
                 .await
-                .map_err(|_| LOST)??;
+                .unwrap_or(Ok(false))?
         } else {
-            write.await?;
+            false
+        };
+        if !allowed {
+            let result = if request.mcp {
+                json!({"action":"decline"})
+            } else {
+                json!({"decision":"decline"})
+            };
+            self.pipe
+                .write(json!({"id":request.id,"result":result}))
+                .await?;
         }
         loop {
             let (frame, _) = self.pipe.read().await?;

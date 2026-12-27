@@ -1,5 +1,17 @@
 # Akaito progress
 
+## Pre-release review fixes · fix/review
+
+Using scripted peers and fake runs only. Each Rust change runs Cargo fmt,
+Clippy with warnings denied and the affected locked tests. The full gate
+is pending. No native client changes or live model checks.
+
+- #1 reproduced an accept after cancellation with the adapter queue held.
+  Fence Stop before journaling it and serialize revocation with each
+  nonblocking, atomic grant write. Keep the result of an earlier write.
+  `cargo test --locked -p akaito-daemon --lib --test codex --test runner --test driver`
+  passed, including both orders.
+
 ## Android motion · 2026-12-27 · partial
 
 - S10 benchmark (release settings, debug signature, same ID), Backend #2.

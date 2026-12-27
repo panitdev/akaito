@@ -94,6 +94,33 @@ pub(super) struct Pipe {
 }
 
 impl Pipe {
+    /// Native IDs are bounded ASCII. Keep the entire grant (including its
+    /// delimiter) within POSIX PIPE_BUF. Serialize only a nonblocking write
+    /// attempt with Stop, releasing the lock whenever the pipe is full.
+    pub async fn grant(
+        &mut self,
+        message: Value,
+        context: &super::Context,
+        expires_at: i64,
+    ) -> Result<bool, Error> {
+        use std::{future::poll_fn, pin::Pin, task::Poll};
+        use tokio::io::AsyncWrite;
+        let mut packet = mcp::json::encode(&message, 511).map_err(|_| LOST)?;
+        packet.push(b'\n');
+        poll_fn(|cx| {
+            let fenced = context.fenced.lock().unwrap();
+            if *fenced || crate::now_ms() >= expires_at {
+                return Poll::Ready(Ok(false));
+            }
+            match Pin::new(&mut self.input).poll_write(cx, &packet) {
+                Poll::Pending => Poll::Pending,
+                Poll::Ready(Ok(n)) if n == packet.len() => Poll::Ready(Ok(true)),
+                Poll::Ready(_) => Poll::Ready(Err(LOST)),
+            }
+        })
+        .await
+    }
+
     pub async fn write(&mut self, message: Value) -> Result<(), Error> {
         let mut packet = mcp::json::encode(&message, MAX_FRAME_BYTES).map_err(|_| LOST)?;
         packet.push(b'\n');

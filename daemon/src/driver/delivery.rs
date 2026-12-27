@@ -44,6 +44,9 @@ impl Driver {
                 id
             }
             Job::Stop { run_id, command_id } => {
+                if let Some(owner) = self.owners.get(&run_id) {
+                    owner.fence_approvals();
+                }
                 match journal::stop(&self.store, run_id, command_id).await {
                     Ok(_) => {}
                     Err(Error::JournalFull) => return Ok(false),
