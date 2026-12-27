@@ -15,6 +15,17 @@ fun Board(room: Room, target: Route, dept: Department?, frozen: Boolean = false)
     var shown by remember { mutableStateOf(live) }
     if (!frozen) SideEffect { shown = live }
     val index = if (frozen) shown else live
+    // Keep this set stable while the placement spring runs, including a return from detail.
+    val regrouping =
+        remember(index.issues) {
+            if (index.issues === shown.issues) emptySet()
+            else {
+                val previous = shown.issues.associate { it.id to it.displayStatus }
+                index.issues.mapNotNullTo(mutableSetOf()) { issue ->
+                    issue.id.takeIf { it in previous && previous[it] != issue.displayStatus }
+                }
+            }
+        }
     val inbox = target.screen == Screen.Inbox
     var newIssue by remember { mutableStateOf(false) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
@@ -115,7 +126,7 @@ fun Board(room: Room, target: Route, dept: Department?, frozen: Boolean = false)
                         )
                     }
                 items(issues, key = { it.id }) { issue ->
-                    Column(Modifier.reorder(this)) {
+                    Column(Modifier.reorder(this, issue.id in regrouping)) {
                         IssueCard(room, issue)
                         if (inbox) {
                             issue.latest_run?.let { run ->

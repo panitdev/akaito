@@ -45,10 +45,17 @@ fun BoxScope.FloatingBar(visible: Boolean, content: @Composable () -> Unit) {
             }
         }
     ) {
-        AnimatedVisibility(
-            visible,
-            enter = slideInVertically(Motion.travel()) { it },
-            exit = slideOutVertically(Motion.travel()) { it },
+        // Keep the measured bar through a back gesture. Composing all four
+        // tabs on the release frame used to stall the outgoing page.
+        val hidden by
+            animateFloatAsState(
+                if (visible) 0f else 1f,
+                Motion.travel(.0005f),
+                label = "navigation",
+            )
+        Box(
+            Modifier.graphicsLayer { translationY = hidden * size.height }
+                .then(if (visible) Modifier else Modifier.clearAndSetSemantics {})
         ) {
             content()
         }
@@ -61,8 +68,9 @@ fun Count(count: Int, ink: Color = if (count > 0) colors.tertiary else muted) {
         count,
         transitionSpec = {
             val direction = if (targetState > initialState) 1 else -1
-            slideInVertically(Motion.settle()) { direction * it } togetherWith
-                slideOutVertically(Motion.settle()) { -direction * it }
+            (slideInVertically(Motion.settle()) { direction * it } togetherWith
+                    slideOutVertically(Motion.settle()) { -direction * it })
+                .using(SizeTransform { _, _ -> Motion.settle() })
         },
         label = "count",
     ) { value ->
@@ -149,7 +157,8 @@ fun BoxScope.ExpandedMenu(
     close: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val growth = animateFloatAsState(if (expanded) 1f else 0f, Motion.travel(), label = "menu")
+    val growth =
+        animateFloatAsState(if (expanded) 1f else 0f, Motion.travel(.0005f), label = "menu")
     if (!expanded && growth.value <= 0f) return
     Box(
         Modifier.matchParentSize()

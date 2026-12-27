@@ -1,5 +1,111 @@
 # Akaito progress
 
+## Android · motion follow-up · 2026-12-27
+
+S10, Android 15, 420 dpi, benchmark unless marked debug. No package
+compile. All recordings stay in ignored `.akaito/dec27`, with timing
+from MP4 PTS, numbered JPEGs at 270 × 570, four physical pixels per
+sample pixel. Removed device copies. Linear comparison in `linear` and
+`choices`, navigation only. The review used consecutive frames, not
+just the rendered end states.
+
+- `adb -d shell atrace --async_start -b 16384 -a dev.akaito gfx view input dalvik`
+  through `--async_stop` around the first tap after force-stop and sign-in.
+  In `initial.trace`, main-thread frames were 25.61, 66.66, 11.97 and
+  42.19 ms. The 66.66 ms frame starts the spring then spends 30.72 ms
+  recomposing and 29.85 ms measuring/laying out the first issue. One 1.72 ms
+  TextLayout section, JIT on background threads, no comparable class-load
+  stall on main. The later 42 ms frame includes 27.54 ms measuring the
+  fetched data. The board now measures one visible issue shell offscreen
+  at rest, without a request. Other issues still open on demand. The
+  shared page/sheet spring advances at the first frame after handoff,
+  independent of time spent composing before it.
+- Five cold opens of Backend #2. Each used `adb -d shell am force-stop dev.akaito`,
+  MAIN/LAUNCHER, fresh sign-in, issue tab, `input tap 400 430` then key
+  Back. Each first moving frame travelled **15/270** (5.6%, previously
+  161/270). Timings below start at first visible press, not input dispatch.
+  Key Back duration is first movement to 95%. A fifth attempt (`cold5`)
+  missed the board during sign-in and returned from chat. It supplied no
+  issue measurement. Repeated after verifying the list. No Backend chat sent.
+
+| Clip | Tint → movement | Tint → 95% | Back → 95% |
+|---|---:|---:|---:|
+| cold1 | 36 ms | 199 ms | 187 ms |
+| cold2 | 34 ms | 198 ms | 184 ms |
+| cold3 | 35 ms | 212 ms | 181 ms |
+| cold4 | 16 ms | 205 ms | 182 ms |
+| cold5b | 24 ms | 172 ms | 192 ms |
+
+- Independent review found a 52.5 ms gap later in cold4 and cropped
+  lettering in these clips. The short-title test then failed at frame 4
+  (two lines instead of one). Use the available widths for both anchors
+  and reveal additional lines without clipping through glyphs.
+- Back commit previously rebuilt four tabs at release. In `swipe.trace`
+  that frame cost 35.63 ms, including 18.27 ms recomposing and 11.46 ms
+  measuring. Retain the measured bar. The timestamped test initially got
+  a stationary 112 px frame. Now it injects 16 px per 16 ms for commit
+  and cancel, and infers initial speed from the displayed positions at
+  16 and 32 ms accounting for spring acceleration. Android repeats
+  positions during dispatch and can leave over 40 ms between MOVE events.
+- Sheet tracking initially lagged by a MOVE on each drag. Measuring input
+  on the stationary parent avoids discarding a MOVE when the local finger
+  and translated sheet moved together. `SheetMotionTest` measures configured
+  slop and inverts the spring at 16 and 32 ms for +500 px/s settle,
+  +1000 and +1500 px/s dismiss and −1000 px/s return after catching.
+  `part1sheet` 25–29, full resolution, y1347 → 1376/1426/1476/1526 for
+  50/100/150/200 px finger travel, **21 px slop**. Within 5 px of rest by
+  frame 40 (278 ms). Fling y1709 → 1893, then caught and pulled back
+  60 px followed by six 80 px steps, exactly. Opening 95% by 274 ms.
+- `SpringTest.frameBudgetsAndReversal` sampled press/travel/settle at
+  16 ms intervals. t95 112/192/176 ms, peak 1.0 and maximum relative
+  error 0.00164% in inferred velocity after reversal. Sampled on the scalar springs. The
+  tests alone do not certify every rendered component.
+- `load2` used a local loopback fixture with 15 and 900 ms controlled
+  delays. 94.0 and 993.3 ms from index request to detail sent. Frames
+  1–25 no loader, body at 11. Loader 62–71, delayed body at 72. Header,
+  chips and field stable. `keyboard1` 38–39 and 45–46 move the tail and
+  composer 190 and 191 sample pixels together with bar and IME. Atrace
+  `gfx view wm input` in `ime.trace` shows only one app insets_animation
+  callback per InsetsAnimation: ime span. Show 14.620 ms, hide 22.316 ms.
+  No intermediate IME positions supplied. The clock test injects nine
+  intermediate and end insets and checks the list and field within 1 px.
+
+- The independent replay confirmed `part1cross` 3–16 dismissal in 245 ms,
+  118–135 title y98→161 in 299 ms and `part1reverse` 88–105 y161→99
+  in 295 ms. No overlapping ink between crossing rows. Protected the
+  travelling title from property chips on longer paths. `events1` 22–36
+  pushes y453→393 once, 335–339 holds all seven anchors. 68–77 fixed
+  prefix red 40, suffix 254→92. 221–226 rolls 53→52. Approval glyphs
+  kept their proportions, but the disabled controls faded 3 sample pixels
+  before settlement. Preserve pill shapes longer and fade only their
+  lettering before clipping. Needs another recording with rebuilt cards.
+- #2 went from review to Done and back for crossing evidence (two activity
+  entries). No run started. `part1back` used explicit DOWN, eight 80 px
+  MOVE steps and UP. Frames 95–109 tracked 80–640 exactly but a 48 ms
+  gap at commit and 87 ms on cancel remained. The brief's controlled-time
+  velocity test passes, real callbacks and recording still need rechecking.
+- `cd android && ./gradlew --max-workers=1 assembleBenchmark testDebugUnitTest lintDebug lintBenchmark assembleDebug --continue`
+  passed after the title-width change. A prior Gradle run terminated with
+  status 143, reran serially. Formatting with ktfmt Kotlin style, the
+  Android UI guard and `git diff --check` passed.
+- Updated `improvedback` 46–51 continuous edge swipe x534/594/633/673/742/805
+  physical px, frame gaps 14.4–19.1 ms. Separate injected MOVE steps hit
+  80–640 px exactly. Last MOVE → movement 50 ms on commit, 70 ms on cancel
+  including separate input command latency. Nonzero velocity in both
+  directions. Real input-to-photon speed error not measured.
+- `titles` another fresh process, 15/270 px at 47 ms, 95% by 179 ms,
+  third line intact. `short2` showed the first short title intact but
+  15→188 px on the uncached second issue. A new test reproduced two
+  copies on the second row. Start the spring from the composition that
+  lays out the new pair, never from the composition it replaces.
+- `cd android && ./gradlew --max-workers=1 testDebugUnitTest lintDebug assembleDebug --continue`
+  rerun after the second-row and approval changes. 33 tests. The first
+  second-row fix removed the duplicate but did not start the animation.
+  Reading the pair in composition fixed the missed invalidation. Initial
+  repository check reached Playwright and reported port 43276 occupied.
+  Retrying with 43176. The full final gate and table supersede this
+  intermediate checkpoint. Global rendered limits remain unverified.
+
 ## Android motion · 2026-12-27 · partial
 
 - S10 benchmark (release settings, debug signature, same ID), Backend #2.

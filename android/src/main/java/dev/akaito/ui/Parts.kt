@@ -111,6 +111,7 @@ fun Action(
     enabled: Boolean = true,
     solid: Boolean = false,
     icon: Glyph? = null,
+    labelAlpha: Float = 1f,
     onClick: () -> Unit,
 ) {
     val ink = if (solid) colors.onPrimary else colors.primary
@@ -125,7 +126,7 @@ fun Action(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (icon != null) Symbol(icon, ink, 18.dp)
-            Ink(text, style = Type.label, color = ink)
+            Ink(text, style = Type.label, color = ink.copy(alpha = labelAlpha))
         }
     }
 }

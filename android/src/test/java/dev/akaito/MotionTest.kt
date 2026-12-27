@@ -2,6 +2,8 @@ package dev.akaito
 
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
+import androidx.compose.animation.core.TargetBasedAnimation
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -497,5 +499,112 @@ class MotionTest {
             val now = title()
             assertTrue("lost title $now", now.width > 0 && now.left <= start.left + 1)
         }
+    }
+
+    @Test
+    fun firstOpeningHasAnEarlySmallStep() {
+        setup()
+        val start = title()
+        c.runOnUiThread {
+            room.navigate(detail)
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        }
+        step(32)
+        val distance = start.left - title().left
+        assertTrue("first displacement $distance", distance in .5f..8f)
+        step(240)
+        val end = title()
+        assertTrue(end.left < start.left - 20)
+    }
+
+    @Test
+    fun timestampedBackReleasesWithoutAStationaryFrame() {
+        setup()
+        c.runOnUiThread { room.navigate(detail) }
+        step(700)
+        val dispatcher = c.activity.onBackPressedDispatcher
+        val start = bounds("#1 · Backend").left
+        fun offset() = bounds("#1 · Backend").left - start
+        fun event(i: Int) =
+            BackEventCompat(16f * i, 300f, i / 20f, BackEventCompat.EDGE_LEFT, 1000L + 16L * i)
+        for (commit in listOf(false, true)) {
+            c.runOnUiThread { dispatcher.dispatchOnBackStarted(event(0)) }
+            step()
+            for (i in 1..7) {
+                c.runOnUiThread { dispatcher.dispatchOnBackProgressed(event(i)) }
+                step()
+                assertEquals(i * 16f, offset(), 1f)
+            }
+            c.runOnUiThread {
+                if (commit) dispatcher.onBackPressed() else dispatcher.dispatchOnBackCancelled()
+            }
+            repeat(2) { i ->
+                step()
+                fun at(v: Float) =
+                    TargetBasedAnimation(
+                            Motion.travel(),
+                            Float.VectorConverter,
+                            112f,
+                            if (commit) 360f else 0f,
+                            v,
+                        )
+                        .getValueFromNanos((i + 1) * 16_000_000L)
+                val x = offset()
+                val v = 1000f * (x - at(0f)) / (at(1000f) - at(0f))
+                assertEquals("commit $commit frame $i x=$x", 1000f, v, 100f)
+            }
+            step(600)
+        }
+    }
+
+    @Test
+    fun delayedIssueKeepsItsHeaderAndReceivesBodyInPlace() {
+        setup()
+        c.runOnUiThread { room.navigate(detail) }
+        step(112)
+        c.onNodeWithText("Loading…").assertDoesNotExist()
+        step(480)
+        c.onNodeWithText("Loading…").assertIsDisplayed()
+        val top = title()
+        val field = c.onNodeWithContentDescription("Comment, or @ someone")
+        val bottom = field.fetchSemanticsNode().boundsInRoot
+        room.detail = home(10).copy(issue = issue, body = "Late body")
+        repeat(12) {
+            step()
+            assertEquals(top, title())
+            assertEquals(bottom, field.fetchSemanticsNode().boundsInRoot)
+        }
+        c.onNodeWithText("Late body").assertIsDisplayed()
+    }
+
+    @Test
+    fun shortTitleKeepsBothWords() {
+        setup()
+        room.index = room.index!!.copy(issues = listOf(issue.copy(title = "Fast response")))
+        step(96)
+        c.runOnUiThread { room.navigate(detail) }
+        repeat(24) {
+            step()
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            c.onNodeWithText("Fast response", useUnmergedTree = true).performSemanticsAction(
+                androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult
+            ) {
+                it(layouts)
+            }
+            assertEquals("frame $it", 1, layouts.single().lineCount)
+        }
+    }
+
+    @Test
+    fun openingAnotherRowKeepsOneTitle() {
+        setup()
+        val before = bounds("Other")
+        c.runOnUiThread { room.navigate(detail.copy(issue = "j")) }
+        repeat(9) {
+            step()
+            val title = bounds("Other")
+            assertTrue("frame $it: $title", title.width > 0f && title.left <= before.left + 1)
+        }
+        assertTrue(bounds("Other").top < before.top)
     }
 }

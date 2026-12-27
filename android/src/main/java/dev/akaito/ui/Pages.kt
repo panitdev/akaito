@@ -1,15 +1,14 @@
 package dev.akaito.ui
 
+import android.os.SystemClock
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
@@ -17,13 +16,13 @@ import androidx.compose.ui.unit.*
 import dev.akaito.*
 import kotlin.math.roundToInt
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 
 private class Slide(route: Route) {
     var left by mutableStateOf(route)
     var right by mutableStateOf<Route?>(null)
-    val position = Animatable(0f, visibilityThreshold = .0005f)
+    val position = Kinetic(0f)
     var spring: Job? = null
-    var speed = 0f
     var dragging by mutableStateOf(false)
     var width = 1
     val anchors = mutableStateMapOf<Pair<Route, String>, Rect>()
@@ -35,13 +34,7 @@ private class Slide(route: Route) {
         if (target == to && spring?.isActive == true) return
         target = to
         spring?.cancel()
-        spring =
-            scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                position.animateTo(to, Motion.travel(), initialVelocity = speed) {
-                    speed = velocity
-                }
-                speed = 0f
-            }
+        spring = scope.launch(start = CoroutineStart.UNDISPATCHED) { position.animateTo(to) }
     }
 }
 
@@ -54,7 +47,7 @@ fun IssueTitle(id: String, title: String, large: Boolean) {
     val slide = LocalSlide.current
     val route = LocalPage.current
     val origin = LocalOrigin.current
-    var modifier: Modifier = Modifier
+    var modifier: Modifier = Modifier.fillMaxWidth()
     if (slide != null && route != null && origin != null) {
         val key = route to id
         DisposableEffect(key) { onDispose { slide.anchors.remove(key) } }
@@ -93,14 +86,30 @@ private fun FlyingTitle(slide: Slide, title: String) {
     val p = slide.position.value.coerceIn(0f, 1f)
     val rect = androidx.compose.ui.geometry.lerp(a, b, p)
     val density = LocalDensity.current
+    val style = androidx.compose.ui.text.lerp(Type.body, Type.title, p)
+    val paper = colors.surface
     Ink(
         title,
         Modifier.offset { IntOffset(rect.left.roundToInt(), rect.top.roundToInt()) }
             .width(with(density) { rect.width.toDp() })
-            .height(with(density) { rect.height.toDp() })
-            .clipToBounds()
-            .wrapContentHeight(Alignment.Top, unbounded = true),
-        androidx.compose.ui.text.lerp(Type.body, Type.title, p),
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawRect(paper)
+                drawContent()
+                // A row has at most two lines. Reveal the rest as whole lines
+                // once the metadata underneath has moved out of the way.
+                val bound = 2 * style.lineHeight.toPx()
+                if (size.height > bound) {
+                    drawRect(
+                        Color.Black,
+                        Offset(0f, bound),
+                        Size(size.width, size.height - bound),
+                        alpha = ((p - .45f) / .55f).coerceIn(0f, 1f),
+                        blendMode = BlendMode.DstIn,
+                    )
+                }
+            },
+        style,
     )
 }
 
@@ -110,6 +119,7 @@ fun Pages(
     previous: Route?,
     back: () -> Unit,
     title: (String) -> String?,
+    preview: (String) -> Route? = { null },
     content: @Composable (Route, Boolean) -> Unit,
 ) {
     val slide = remember { Slide(route) }
@@ -126,14 +136,15 @@ fun Pages(
             slide.left = from
             slide.right = target
         }
-        slide.speed = 0f
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            slide.position.snapTo(if (reverse) 1f else 0f)
-        }
+        slide.position.hold(if (reverse) 1f else 0f)
     }
+    val needsLayout = route.screen == Screen.Issue && route != slide.right && route != slide.left
     SideEffect {
         if (!slide.dragging) {
             prepare(route, route.screen.ordinal < slide.left.screen.ordinal)
+            // For an unmeasured issue the new page pair must first supply the
+            // destination bounds. Its own composition starts the spring.
+            if (needsLayout && !reduced) return@SideEffect
             val end = if (route == slide.right) 1f else 0f
             if (
                 slide.target != end || slide.spring?.isActive != true && slide.position.value != end
@@ -141,11 +152,33 @@ fun Pages(
                 slide.settle(scope, end)
         }
     }
+    // Measure one visible row's issue shell at rest. This never requests detail
+    // or changes navigation history. Any other row can still open immediately.
+    LaunchedEffect(route) {
+        if (route.screen == Screen.Chat || route.screen == Screen.Issue) return@LaunchedEffect
+        val id =
+            snapshotFlow {
+                    if (slide.moving || slide.position.running) null
+                    else
+                        slide.anchors
+                            .filterKeys { it.first == route }
+                            .minByOrNull { it.value.top }
+                            ?.key
+                            ?.second
+                }
+                .first { it != null } ?: return@LaunchedEffect
+        val next = preview(id) ?: return@LaunchedEffect
+        if (!slide.moving && slide.right?.issue == null) {
+            prepare(next, false)
+            slide.target = 0f
+        }
+    }
     PredictiveBackHandler(enabled = previous != null) { events ->
-        val tracker = VelocityTracker()
+        val samples = ArrayDeque<Pair<Long, Float>>()
         var start = 0f
         var sign = 1f
-        var time = 0L
+        var lastMove = 0L
+
         try {
             events.collect { event ->
                 if (!reduced && previous != null) {
@@ -161,10 +194,24 @@ fun Pages(
                             slide.width - event.touchX
                         else event.touchX
                     val value = (start + sign * distance / slide.width).coerceIn(0f, 1f)
-                    slide.position.snapTo(value)
-                    time = event.frameTimeMillis.takeIf { it > 0 } ?: (time + 16)
-                    tracker.addPosition(time, Offset(value * slide.width, 0f))
-                    slide.speed = tracker.calculateVelocity().x / slide.width
+                    val time = event.frameTimeMillis.takeIf { it > 0 } ?: SystemClock.uptimeMillis()
+                    // Android may repeat the final position before commit. Do not
+                    // add a fictitious braking sample to a moving finger.
+                    if (lastMove == 0L || value != slide.position.value) {
+                        // The platform can coalesce progress callbacks more than
+                        // 40 ms apart. Fit the last few distinct samples in event time.
+                        while (samples.isNotEmpty() && time - samples.first().first > 100L) samples
+                            .removeFirst()
+                        val (then, from) = samples.firstOrNull() ?: (time to value)
+                        val speed =
+                            if (time > then) (value - from) * 1000f / (time - then)
+                            else slide.position.velocity
+                        if (time > lastMove) samples.addLast(time to value)
+                        slide.position.hold(value, speed)
+                        lastMove = time
+                    } else if (time - lastMove > 100L) {
+                        slide.position.hold(value)
+                    }
                 }
             }
             if (slide.dragging) slide.settle(scope, if (route == slide.right) 0f else 1f)

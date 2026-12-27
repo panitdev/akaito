@@ -54,7 +54,7 @@ internal fun IssueScreen(room: Room, target: Route, dept: Department?, detail: D
                 }
             }
             if (thread == null) {
-                if (room.error == null) item { Loading() }
+                if (room.error == null && room.route == target) item { Loading() }
             } else {
                 item("opened") {
                     TimelineItem(data.isEmpty()) {

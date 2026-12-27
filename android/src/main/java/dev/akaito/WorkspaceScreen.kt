@@ -50,6 +50,11 @@ fun WorkspaceScreen(room: Room, leave: () -> Unit, logout: () -> Unit) {
                     room.backTarget,
                     room::back,
                     { id -> index.issues.find { it.id == id }?.title },
+                    { id ->
+                        index.issues
+                            .find { it.id == id }
+                            ?.let { Route(Screen.Issue, it.department_id, id) }
+                    },
                 ) { target, frozen ->
                     holder.SaveableStateProvider(target.toString()) {
                         val dept = index.departments.find { it.id == target.department }

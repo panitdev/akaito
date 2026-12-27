@@ -1,6 +1,7 @@
 package dev.akaito.ui
 
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -10,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
+import androidx.compose.ui.zIndex
 
 object Gap {
     val xs = 4.dp
@@ -101,10 +103,13 @@ fun palette(dark: Boolean): ColorScheme {
 object Motion {
     fun <T> press() = spring<T>(1f, 1800f)
 
-    fun <T> travel() = spring<T>(.94f, 540f)
+    fun <T> travel(threshold: T? = null) = spring<T>(.94f, 540f, threshold)
 
     fun <T> settle() = spring<T>(1f, 850f)
 }
 
-fun Modifier.reorder(scope: LazyItemScope) =
-    with(scope) { animateItem(Motion.settle(), Motion.travel(), Motion.settle()) }
+@Composable
+fun Modifier.reorder(scope: LazyItemScope, inFront: Boolean = false): Modifier {
+    val moving = with(scope) { animateItem(Motion.settle(), Motion.travel(), Motion.settle()) }
+    return if (inFront) moving.zIndex(1f).background(MaterialTheme.colorScheme.surface) else moving
+}
