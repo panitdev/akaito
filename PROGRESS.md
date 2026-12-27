@@ -15,6 +15,13 @@
   measure/layout). Keep a measured page pair and freeze board grouping until
   the shared title returns. Frame tests initially found duplicate titles.
   ./gradlew testDebugUnitTest lintDebug assembleBenchmark passed (11 tests).
+- ./gradlew testDebugUnitTest lintDebug assembleBenchmark --continue passed
+  (20 tests). New clock tests first caught a 54.3 px sheet response to 50 px,
+  a 90 px chat jump, restarted suffix opacity, instant digits and loader,
+  a 48 px IME jump and approval growth from 147 to 154 before collapse.
+  Independent S10 replay found the approval still clips controls early.
+  Debug specimen --ez motion true uses synthetic events with writes disabled.
+
 
 ## Android · stage one · 2026-12-27
 

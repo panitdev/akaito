@@ -11,12 +11,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.*
 import dev.akaito.ui.*
 import java.text.DateFormat
 import java.util.Date
+import kotlin.math.roundToInt
 
 @Composable
 fun label(status: String): String =
@@ -130,7 +132,7 @@ fun Modifier.feedback(onClick: () -> Unit): Modifier {
 }
 
 @Composable
-fun Arrival(room: Room, id: String, content: @Composable () -> Unit) {
+fun Arrival(room: Room, id: String, tail: Boolean = false, content: @Composable () -> Unit) {
     val initial =
         remember(id) { room.arrivals[id]?.let { System.nanoTime() - it < 160_000_000L } == true }
     val value = remember(id) { Animatable(if (initial) 0f else 1f) }
@@ -141,10 +143,20 @@ fun Arrival(room: Room, id: String, content: @Composable () -> Unit) {
         }
     }
     Box(
-        Modifier.graphicsLayer {
-            alpha = value.value
-            translationY = (1f - value.value) * 6.dp.toPx()
-        }
+        Modifier.then(
+                if (tail && initial)
+                    Modifier.clipToBounds().layout { measurable, constraints ->
+                        val child = measurable.measure(constraints)
+                        layout(child.width, (child.height * value.value).roundToInt()) {
+                            child.place(0, 0)
+                        }
+                    }
+                else Modifier
+            )
+            .graphicsLayer {
+                alpha = value.value
+                translationY = if (tail) 0f else (1f - value.value) * 6.dp.toPx()
+            }
     ) {
         content()
     }

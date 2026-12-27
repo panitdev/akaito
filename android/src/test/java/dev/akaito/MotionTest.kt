@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.*
@@ -142,5 +143,288 @@ class MotionTest {
         assertTrue(bounds(header).left - start in 1f..107f)
         step(600)
         assertEquals(start, bounds(header).left, 1f)
+    }
+
+    @Test
+    fun sheetTracksAndCanBeCaught() {
+        var open by mutableStateOf(true)
+        c.setContent {
+            AkaitoTheme {
+                Sheet(open, "Sheet", { open = false }) {
+                    repeat(4) { Choice("Item $it", false) {} }
+                }
+            }
+        }
+        c.waitForIdle()
+        c.mainClock.autoAdvance = false
+        val handle = c.onNodeWithText("Sheet")
+        handle.performTouchInput {
+            down(center)
+            moveBy(androidx.compose.ui.geometry.Offset(0f, 30f))
+        }
+        step()
+        val start = bounds("Sheet").top
+        handle.performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(0f, 50f)) }
+        step()
+        assertEquals(50f, bounds("Sheet").top - start, 1f)
+        handle.performTouchInput { up() }
+        step(48)
+        val released = bounds("Sheet").top
+        assertTrue(released > start + 50)
+        handle.performTouchInput { down(center) }
+        step(48)
+        assertEquals(released, bounds("Sheet").top, 1f)
+        handle.performTouchInput {
+            moveBy(androidx.compose.ui.geometry.Offset(0f, -40f))
+            up()
+        }
+        step(600)
+        assertTrue(open)
+    }
+
+    @Test
+    fun selectionAndMenu() {
+        var tab by mutableStateOf(Screen.Chat)
+        var expanded by mutableStateOf(false)
+        c.setContent {
+            AkaitoTheme {
+                Box(Modifier.fillMaxSize()) {
+                    ExpandedMenu(expanded, {}) { Choice("Workspace", false) {} }
+                    Box(Modifier.align(Alignment.BottomCenter)) {
+                        BottomBar(tab, 2, expanded, { tab = it }) { expanded = !expanded }
+                    }
+                }
+            }
+        }
+        c.waitForIdle()
+        c.mainClock.autoAdvance = false
+        fun selection() = c.onNodeWithTag("selection", true).fetchSemanticsNode().boundsInRoot.left
+        val start = selection()
+        tab = Screen.Inbox
+        step(80)
+        val mid = selection()
+        step(500)
+        assertTrue(mid > start && mid < selection())
+        expanded = true
+        step(80)
+        val growing = bounds("Workspace").top
+        step(500)
+        assertTrue(growing > bounds("Workspace").top)
+    }
+
+    @Test
+    fun digits() {
+        var count by mutableIntStateOf(1)
+        c.setContent { AkaitoTheme { BottomBar(Screen.Chat, count, false, {}, {}) } }
+        c.waitForIdle()
+        c.mainClock.autoAdvance = false
+        val y = c.onNodeWithText("1", useUnmergedTree = true).getUnclippedBoundsInRoot().top.value
+        count = 2
+        step(64)
+        assertTrue(
+            c.onNodeWithText("1", useUnmergedTree = true).getUnclippedBoundsInRoot().top.value <
+                y &&
+                c.onNodeWithText("2", useUnmergedTree = true).getUnclippedBoundsInRoot().top.value >
+                    y
+        )
+        step(500)
+        count = 1
+        step(64)
+        assertTrue(
+            c.onNodeWithText("1", useUnmergedTree = true).getUnclippedBoundsInRoot().top.value <
+                y &&
+                c.onNodeWithText("2", useUnmergedTree = true).getUnclippedBoundsInRoot().top.value >
+                    y
+        )
+    }
+
+    @Test
+    fun loading() {
+        c.setContent { AkaitoTheme { Loading() } }
+        c.mainClock.autoAdvance = false
+        step(96)
+        c.onNodeWithText("Loading…").assertDoesNotExist()
+        step(128)
+        c.onNodeWithText("Loading…").assertIsDisplayed()
+    }
+
+    @Test
+    fun rowTint() {
+        setup()
+        val row = c.onNodeWithText(issue.title)
+        val width = row.fetchSemanticsNode().boundsInRoot.width
+        fun shade(): Int {
+            val y = row.fetchSemanticsNode().boundsInRoot.center.y.toInt()
+            return c.runOnUiThread {
+                val view = c.activity.findViewById<android.view.View>(android.R.id.content)
+                val bitmap =
+                    android.graphics.Bitmap.createBitmap(
+                        view.width,
+                        view.height,
+                        android.graphics.Bitmap.Config.ARGB_8888,
+                    )
+                bitmap.eraseColor(android.graphics.Color.WHITE)
+                view.draw(android.graphics.Canvas(bitmap))
+                android.graphics.Color.red(bitmap.getPixel(320, y))
+            }
+        }
+        val base = shade()
+        row.performTouchInput { down(center) }
+        step(32)
+        val down = shade()
+        assertTrue("down $base $down", down < base)
+        step(80)
+        assertEquals(width, row.fetchSemanticsNode().boundsInRoot.width, .01f)
+        row.performTouchInput { cancel() }
+        step(64)
+        val up = shade()
+        assertTrue("up $base $down $up", up < base && up > down)
+    }
+
+    private fun home(n: Int) =
+        Detail(
+            Timeline(
+                Page(
+                    (1..n).map {
+                        Message(
+                            "m$it",
+                            actor,
+                            actor,
+                            "Body $it",
+                            null,
+                            "none",
+                            emptyList(),
+                            it.toLong(),
+                        )
+                    }
+                ),
+                Page(),
+                Page(),
+            )
+        )
+
+    @Test
+    fun arrival() {
+        room.index = Index(listOf(dept), emptyList(), emptyList(), emptyList())
+        val chat = Route(department = "d")
+        room.route = chat
+        room.detail = home(20)
+        c.setContent { AkaitoTheme { ThreadScreen(room, chat, dept, room.detail) } }
+        c.waitForIdle()
+        c.mainClock.autoAdvance = false
+        val y = bounds("Body 20").top
+        room.arrivals["m21"] = System.nanoTime()
+        room.detail = home(21)
+        step(64)
+        val moving = bounds("Body 20").top
+        step(600)
+        val end = bounds("Body 20").top
+        assertTrue("$y $moving $end", y > moving && moving > end)
+        c.onNode(hasScrollToIndexAction()).performScrollToIndex(8)
+        step(500)
+        val anchor = bounds("Body 13").top
+        room.detail = home(22)
+        step(80)
+        assertEquals(anchor, bounds("Body 13").top, 1f)
+    }
+
+    @Test
+    fun stream() {
+        val run = Run("r", actor, actor, "running", 1)
+        fun update(text: String) {
+            room.progress = mapOf("r" to Progress(events = listOf(Record(1, Event("text", text)))))
+        }
+        update("A")
+        c.setContent { AkaitoTheme { RunCard(room, run, detail, null) } }
+        c.waitForIdle()
+        c.mainClock.autoAdvance = false
+        fun opacity(text: String, i: Int): Float {
+            val s =
+                c.onNodeWithText(text, true, true, true)
+                    .fetchSemanticsNode()
+                    .config[SemanticsProperties.Text]
+                    .first()
+            return s.spanStyles.firstOrNull { it.start <= i && it.end > i }?.item?.color?.alpha
+                ?: 1f
+        }
+        update("AB")
+        step(64)
+        val first = opacity("AB", 1)
+        assertTrue("first $first", first > 0 && first < 1)
+        update("ABC")
+        step(32)
+        assertEquals(1f, opacity("ABC", 0), 0f)
+        assertTrue(opacity("ABC", 1) > first && opacity("ABC", 2) < first)
+    }
+
+    @Test
+    fun approval() {
+        var waiting by mutableStateOf(true)
+        val request =
+            Approval(
+                "p",
+                "r",
+                "i",
+                "d",
+                "a",
+                "command",
+                "Review",
+                System.currentTimeMillis() + 60000,
+                null,
+                null,
+                null,
+                null,
+            )
+        c.setContent {
+            AkaitoTheme {
+                Column {
+                    ApprovalCard(room, request, waiting)
+                    Ink("End")
+                }
+            }
+        }
+        c.waitForIdle()
+        c.mainClock.autoAdvance = false
+        val before = bounds("End").top
+        waiting = false
+        step(96)
+        val mid = bounds("End").top
+        c.onNodeWithText("Allow once").assertExists()
+        step(600)
+        val end = bounds("End").top
+        assertTrue("$before $mid $end", before > mid && mid > end)
+        for (y in listOf(before, mid, end)) assertTrue(y > 0)
+    }
+
+    @Test
+    fun keyboard() {
+        room.index = Index(listOf(dept), emptyList(), emptyList(), emptyList())
+        room.route = Route(department = "d")
+        room.detail = home(4)
+        c.setContent {
+            AkaitoTheme { Box(Modifier.imePadding()) { WorkspaceScreen(room, {}, {}) } }
+        }
+        c.waitForIdle()
+        c.mainClock.autoAdvance = false
+        val initial = bounds("Body 4").bottom
+        val field = c.onNodeWithContentDescription("Message Backend")
+        val composer = field.fetchSemanticsNode().boundsInRoot.bottom
+        for (h in listOf(24, 48, 72, 96)) {
+            c.runOnUiThread {
+                val view = c.activity.findViewById<android.view.View>(android.R.id.content)
+                val insets =
+                    android.view.WindowInsets.Builder()
+                        .setInsets(
+                            android.view.WindowInsets.Type.ime(),
+                            android.graphics.Insets.of(0, 0, 0, h),
+                        )
+                        .build()
+                view.dispatchApplyWindowInsets(insets)
+            }
+            step()
+            val delta = (h - 72).coerceAtLeast(0).toFloat()
+            assertEquals(delta, initial - bounds("Body 4").bottom, 1f)
+            assertEquals(delta, composer - field.fetchSemanticsNode().boundsInRoot.bottom, 1f)
+        }
     }
 }

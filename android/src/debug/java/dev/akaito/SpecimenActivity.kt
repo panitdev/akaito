@@ -42,7 +42,8 @@ class SpecimenActivity : ComponentActivity() {
                             .safeDrawingPadding()
                             .imePadding()
                     ) {
-                        Specimen(intent.getIntExtra("rows", -1).coerceIn(-1, 500), ::finish)
+                        if (intent.getBooleanExtra("motion", false)) MotionSpecimen()
+                        else Specimen(intent.getIntExtra("rows", -1).coerceIn(-1, 500), ::finish)
                     }
                 }
             }
@@ -179,4 +180,76 @@ private fun Specimen(rows: Int, close: () -> Unit) {
             }
         }
     }
+}
+
+// Replay local events through the actual thread and card composables, without a session.
+@Composable
+private fun MotionSpecimen() {
+    val scope = rememberCoroutineScope()
+    val lead = remember { Actor("a", "coordinator", "Studio", "d") }
+    val dept = remember {
+        Department("d", "Studio", lead, Repository("api", "machine", "desktop"), "fake", 1)
+    }
+    val room = remember {
+        Room(Api("http://127.0.0.1"), Workspace("demo", "Studio", "owner"), "Owner", scope) {}
+            .apply {
+                route = Route(department = dept.id)
+                index = Index(listOf(dept), emptyList(), emptyList(), emptyList())
+                busy = true
+            }
+    }
+    DisposableEffect(room) { onDispose { room.close() } }
+    val body = t("Check the reconnect flow", "재연결 흐름 확인")
+    val reply = t("The list is ready.", "목록이 준비되었습니다.")
+    val stream = t("Checking application state after reconnect", "재연결 후 애플리케이션 상태 확인 중")
+    val summary = t("Read the test report", "테스트 보고서 읽기")
+    LaunchedEffect(room) {
+        val now = System.currentTimeMillis()
+        val first = Message("one", lead, lead, body, null, "none", emptyList(), now)
+        val second = first.copy(id = "two", body = reply, created_at = now + 1)
+        val run = Run("r", lead, lead, "running", now + 2)
+        val approval =
+            Approval(
+                "p",
+                "r",
+                null,
+                "d",
+                "a",
+                "command",
+                summary,
+                now + 60000,
+                null,
+                null,
+                null,
+                null,
+            )
+        val thread = Timeline(Page(listOf(first, second)), Page<Run>(), Page<Change>())
+        room.detail = Detail(thread.copy(messages = Page(listOf(first))))
+        kotlinx.coroutines.delay(2200)
+        room.arrivals[second.id] = System.nanoTime()
+        room.detail = Detail(thread)
+        kotlinx.coroutines.delay(1000)
+        room.arrivals[run.id] = System.nanoTime()
+        room.detail = Detail(thread.copy(attempts = Page(listOf(run))))
+        for (i in 1..stream.length) {
+            room.progress = mapOf("r" to Progress(listOf(Record(1, Event("text", stream.take(i))))))
+            kotlinx.coroutines.delay(60)
+        }
+        val progress = room.progress.getValue("r")
+        room.detail =
+            Detail(thread.copy(attempts = Page(listOf(run.copy(status = "waiting_approval")))))
+        room.arrivals[approval.id] = System.nanoTime()
+        room.progress = mapOf("r" to progress.copy(approvals = listOf(approval)))
+        kotlinx.coroutines.delay(1600)
+        room.progress =
+            mapOf(
+                "r" to
+                    progress.copy(
+                        approvals = listOf(approval.copy(decision = "deny", decided_by = "owner"))
+                    )
+            )
+        kotlinx.coroutines.delay(900)
+        room.detail = Detail(thread.copy(attempts = Page(listOf(run.copy(status = "succeeded")))))
+    }
+    ThreadScreen(room, room.route, dept, room.detail)
 }

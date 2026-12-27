@@ -15,6 +15,8 @@ import dev.akaito.*
 private const val ring = "M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0 -18"
 
 enum class Glyph(data: String) {
+    Workspace("M3 5h18v14H3ZM9 5v14M12 10h5M12 14h3"),
+    Logout("M10 4H4v16h6M9 12h12M16 7l5 5 -5 5"),
     Back("M15 5l-7 7 7 7"),
     Add("M5 12h14M12 5v14"),
     Check("M4 12l5 5 11 -11"),

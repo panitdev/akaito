@@ -108,6 +108,12 @@ fun Failure(problem: Problem, retry: (() -> Unit)? = null) {
 
 @Composable
 fun Loading() {
+    var show by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(150)
+        show = true
+    }
+    if (!show) return
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Text(t("Loading…", "불러오는 중…"), color = muted)
     }

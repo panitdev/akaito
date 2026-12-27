@@ -14,7 +14,8 @@ fun WorkspaceScreen(room: Room, leave: () -> Unit, logout: () -> Unit) {
     val route = room.route
     var expanded by remember(route) { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
-    val ime = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val reserve = barReserve()
+    val ime = reserve < barHeight
     var department by remember { mutableStateOf(route.department) }
     LaunchedEffect(route) {
         if (route.department != null && route.screen != Screen.Issue) department = route.department
@@ -55,8 +56,8 @@ fun WorkspaceScreen(room: Room, leave: () -> Unit, logout: () -> Unit) {
                         Box(
                             Modifier.fillMaxSize()
                                 .then(
-                                    if (target.screen == Screen.Issue || ime) Modifier
-                                    else Modifier.padding(bottom = barHeight)
+                                    if (target.screen == Screen.Issue) Modifier
+                                    else Modifier.padding(bottom = reserve)
                                 )
                         ) {
                             when (target.screen) {
@@ -83,26 +84,36 @@ fun WorkspaceScreen(room: Room, leave: () -> Unit, logout: () -> Unit) {
             if (expanded) BackHandler { expanded = false }
             if (route.screen != Screen.Issue && !ime) {
                 ExpandedMenu(expanded, { expanded = false }) {
-                    Ink(room.workspace.name, style = Type.heading)
-                    Ink(room.owner, color = muted)
-                    Choice(t("All issues", "모든 이슈"), route.screen == Screen.All) {
+                    Ink(
+                        room.workspace.name,
+                        Modifier.padding(horizontal = Gap.m),
+                        style = Type.heading,
+                    )
+                    Ink(room.owner, Modifier.padding(horizontal = Gap.m), color = muted)
+                    Choice(
+                        t("All issues", "모든 이슈"),
+                        route.screen == Screen.All,
+                        icon = Glyph.Issues,
+                    ) {
                         go(Route(Screen.All))
                     }
                     Ink(
                         t("Departments", "부서"),
-                        Modifier.padding(vertical = Gap.s),
+                        Modifier.padding(horizontal = Gap.m, vertical = Gap.s),
                         Type.label,
                         muted,
                     )
                     index?.departments?.forEach { dept ->
                         Row(
                             Modifier.fillMaxWidth()
-                                .press { go(Route(department = dept.id)) }
+                                .press(fullRow = true) { go(Route(department = dept.id)) }
                                 .padding(horizontal = Gap.m),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(Gap.s),
+                            horizontalArrangement = Arrangement.spacedBy(Gap.m),
                         ) {
-                            Mark(dept.coordinator)
+                            Box(Modifier.width(Gap.xxl), contentAlignment = Alignment.Center) {
+                                Mark(dept.coordinator)
+                            }
                             Ink(dept.name, Modifier.weight(1f))
                             if (dept.active_runs > 0)
                                 Ink(dept.active_runs.toString(), color = statusTone("running"))
@@ -114,15 +125,20 @@ fun WorkspaceScreen(room: Room, leave: () -> Unit, logout: () -> Unit) {
                             "Departments share access. Agents run as the daemon’s OS user.",
                             "부서는 접근 권한을 공유합니다. 에이전트는 데몬의 OS 사용자 권한으로 실행됩니다.",
                         ),
-                        Modifier.padding(vertical = Gap.s),
+                        Modifier.padding(horizontal = Gap.m, vertical = Gap.s),
                         Type.meta,
                         muted,
                     )
-                    Choice(t("Switch workspace", "작업 공간 전환"), false, onClick = leave)
-                    Choice(t("Sign out", "로그아웃"), false, onClick = logout)
+                    Choice(
+                        t("Switch workspace", "작업 공간 전환"),
+                        false,
+                        icon = Glyph.Workspace,
+                        onClick = leave,
+                    )
+                    Choice(t("Sign out", "로그아웃"), false, icon = Glyph.Logout, onClick = logout)
                 }
             }
-            FloatingBar(route.screen != Screen.Issue && !ime) {
+            FloatingBar(route.screen != Screen.Issue, reserve) {
                 BottomBar(
                     if (route.screen == Screen.Issue) room.backTarget?.screen ?: Screen.Board
                     else route.screen,

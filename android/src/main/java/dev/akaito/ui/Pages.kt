@@ -6,6 +6,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -92,7 +93,9 @@ private fun FlyingTitle(slide: Slide, title: String) {
         title,
         Modifier.offset { IntOffset(rect.left.roundToInt(), rect.top.roundToInt()) }
             .width(with(density) { rect.width.toDp() })
-            .heightIn(max = with(density) { rect.height.toDp() }),
+            .height(with(density) { rect.height.toDp() })
+            .clipToBounds()
+            .wrapContentHeight(Alignment.Top, unbounded = true),
         androidx.compose.ui.text.lerp(Type.body, Type.title, p),
     )
 }

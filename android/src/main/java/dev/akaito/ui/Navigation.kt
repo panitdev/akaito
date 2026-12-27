@@ -6,9 +6,10 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import dev.akaito.*
@@ -16,14 +17,45 @@ import dev.akaito.*
 val barHeight = 72.dp
 
 @Composable
-fun BoxScope.FloatingBar(visible: Boolean, content: @Composable () -> Unit) {
-    AnimatedVisibility(
-        visible,
-        Modifier.align(Alignment.BottomCenter),
-        enter = slideInVertically(Motion.travel()) { it } + fadeIn(Motion.settle()),
-        exit = slideOutVertically(Motion.travel()) { it } + fadeOut(Motion.settle()),
-    ) {
-        content()
+fun barReserve(): Dp {
+    val density = LocalDensity.current
+    val ime = WindowInsets.ime.getBottom(density)
+    val nav = WindowInsets.navigationBars.getBottom(density)
+    return with(density) { (barHeight - (ime - nav).coerceAtLeast(0).toDp()).coerceAtLeast(0.dp) }
+}
+
+@Composable
+fun BoxScope.FloatingBar(visible: Boolean, reserve: Dp, content: @Composable () -> Unit) {
+    Box(Modifier.align(Alignment.BottomCenter).height(reserve).clipToBounds()) {
+        AnimatedVisibility(
+            visible,
+            enter = slideInVertically(Motion.travel()) { it },
+            exit = slideOutVertically(Motion.travel()) { it },
+        ) {
+            Box(Modifier.requiredHeight(barHeight).offset(y = (barHeight - reserve) / 2)) {
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+fun Count(count: Int) {
+    AnimatedContent(
+        count,
+        transitionSpec = {
+            val direction = if (targetState > initialState) 1 else -1
+            slideInVertically(Motion.settle()) { direction * it } togetherWith
+                slideOutVertically(Motion.settle()) { -direction * it }
+        },
+        label = "count",
+    ) { value ->
+        Ink(
+            value.toString(),
+            Modifier.padding(start = Gap.xs),
+            Type.meta,
+            if (value > 0) colors.tertiary else muted,
+        )
     }
 }
 
@@ -36,59 +68,67 @@ fun BottomBar(
     toggle: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
-    Row(
+    val index =
+        when {
+            expanded -> 3
+            screen == Screen.Chat -> 0
+            screen == Screen.Inbox -> 2
+            else -> 1
+        }
+    val tabWidth = 64.dp
+    val x by animateDpAsState(tabWidth * index, Motion.travel(), label = "tab")
+    Box(
         Modifier.height(barHeight)
             .padding(bottom = Gap.s, top = Gap.s)
             .shadow(12.dp, Curve.large)
             .background(colors.surfaceContainerLow)
-            .padding(horizontal = Gap.s, vertical = Gap.xs),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = Gap.s, vertical = Gap.xs)
     ) {
-        @Composable
-        fun Tab(glyph: Glyph, name: String, chosen: Boolean, click: () -> Unit) {
-            val tint =
-                animateColorAsState(
-                    if (chosen) colors.surfaceVariant
-                    else androidx.compose.ui.graphics.Color.Transparent,
-                    Motion.settle(),
-                    label = "selection",
-                )
-            Row(
-                Modifier.widthIn(min = 60.dp)
-                    .semantics {
-                        contentDescription = name
-                        selected = chosen
-                    }
-                    .press(shape = Curve.large) {
-                        if (!chosen) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                        click()
-                    }
-                    .background(tint.value)
-                    .padding(horizontal = Gap.m),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Symbol(glyph, if (chosen) colors.onSurface else muted)
-                if (glyph == Glyph.Inbox)
-                    Ink(
-                        count.toString(),
-                        Modifier.padding(start = Gap.xs),
-                        Type.meta,
-                        if (count > 0) colors.tertiary else muted,
-                    )
-            }
-        }
-        Tab(Glyph.Chat, t("Chat", "대화"), screen == Screen.Chat) { select(Screen.Chat) }
-        Tab(Glyph.Issues, t("Issues", "이슈"), screen == Screen.Board || screen == Screen.All) {
-            select(Screen.Board)
-        }
-        Tab(Glyph.Inbox, t("Needs you", "내 확인 필요"), screen == Screen.Inbox) { select(Screen.Inbox) }
-        Tab(
-            if (expanded) Glyph.Close else Glyph.Menu,
-            if (expanded) t("Close", "닫기") else t("Open navigation", "탐색 열기"),
-            expanded,
-            toggle,
+        Box(
+            Modifier.offset(x = x)
+                .width(tabWidth)
+                .height(targetSize)
+                .background(colors.surfaceVariant, Curve.large)
+                .testTag("selection")
         )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            @Composable
+            fun Tab(glyph: Glyph, name: String, chosen: Boolean, click: () -> Unit) {
+                Row(
+                    Modifier.width(tabWidth)
+                        .semantics {
+                            contentDescription = name
+                            selected = chosen
+                        }
+                        .press(shape = Curve.large) {
+                            if (!chosen)
+                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            click()
+                        }
+                        .padding(horizontal = Gap.xs),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Crossfade(glyph, animationSpec = Motion.settle(), label = "tab glyph") {
+                        Symbol(it, if (chosen) colors.onSurface else muted)
+                    }
+                    if (glyph == Glyph.Inbox) Count(count)
+                }
+            }
+            Tab(Glyph.Chat, t("Chat", "대화"), screen == Screen.Chat) { select(Screen.Chat) }
+            Tab(Glyph.Issues, t("Issues", "이슈"), screen == Screen.Board || screen == Screen.All) {
+                select(Screen.Board)
+            }
+            Tab(Glyph.Inbox, t("Needs you", "내 확인 필요"), screen == Screen.Inbox) {
+                select(Screen.Inbox)
+            }
+            Tab(
+                if (expanded) Glyph.Close else Glyph.Menu,
+                if (expanded) t("Close", "닫기") else t("Open navigation", "탐색 열기"),
+                expanded,
+                toggle,
+            )
+        }
     }
 }
 
@@ -98,34 +138,32 @@ fun BoxScope.ExpandedMenu(
     close: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    AnimatedVisibility(
-        expanded,
-        Modifier.align(Alignment.BottomCenter),
-        enter =
-            fadeIn(Motion.settle()) +
-                expandVertically(Motion.travel(), expandFrom = Alignment.Bottom),
-        exit =
-            fadeOut(Motion.settle()) +
-                shrinkVertically(Motion.travel(), shrinkTowards = Alignment.Bottom),
-    ) {
-        Box(Modifier.fillMaxSize()) {
-            Box(
-                Modifier.matchParentSize()
-                    .background(colors.surface.copy(alpha = .7f))
-                    .clickable(interactionSource = null, indication = null, onClick = close)
-            )
-            Column(
-                Modifier.align(Alignment.BottomCenter)
-                    .padding(bottom = barHeight)
-                    .padding(horizontal = Gap.l, vertical = Gap.s)
-                    .widthIn(max = 380.dp)
-                    .fillMaxWidth()
-                    .shadow(14.dp, Curve.large)
-                    .background(colors.surfaceContainerLow)
-                    .verticalScroll(rememberScrollState())
-                    .padding(Gap.l),
-                content = content,
-            )
-        }
-    }
+    val growth = animateFloatAsState(if (expanded) 1f else 0f, Motion.travel(), label = "menu")
+    if (!expanded && growth.value <= 0f) return
+    Box(
+        Modifier.matchParentSize()
+            .graphicsLayer { alpha = growth.value }
+            .background(colors.surface.copy(alpha = .7f))
+            .clickable(interactionSource = null, indication = null, onClick = close)
+    )
+    Column(
+        Modifier.align(Alignment.BottomCenter)
+            .padding(horizontal = Gap.l, vertical = Gap.s)
+            .widthIn(max = 380.dp)
+            .fillMaxWidth()
+            .graphicsLayer {
+                transformOrigin = TransformOrigin(.5f, 1f)
+                val startWidth = (272.dp.toPx() / size.width).coerceAtMost(1f)
+                val startHeight = (56.dp.toPx() / size.height).coerceAtMost(1f)
+                scaleX = startWidth + (1 - startWidth) * growth.value
+                scaleY = startHeight + (1 - startHeight) * growth.value
+            }
+            .shadow(14.dp, Curve.large)
+            .background(colors.surfaceContainerLow)
+            .padding(bottom = barHeight)
+            .verticalScroll(rememberScrollState())
+            .graphicsLayer { alpha = growth.value }
+            .padding(vertical = Gap.l, horizontal = Gap.s),
+        content = content,
+    )
 }

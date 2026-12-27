@@ -31,10 +31,11 @@ fun Sheet(
     val position = remember { Animatable(1f) }
     val scope = rememberCoroutineScope()
     var height by remember { mutableIntStateOf(1) }
+    val margin = with(LocalDensity.current) { Gap.xxl.toPx() }
     val threshold = with(LocalDensity.current) { 640.dp.toPx() }
     LaunchedEffect(open) {
         mounted = true
-        position.animateTo(if (open) 0f else 1f, Motion.travel())
+        if (open || position.value < 1f) position.animateTo(if (open) 0f else 1f, Motion.travel())
         if (!open) mounted = false
     }
     val configuration = LocalConfiguration.current
@@ -58,7 +59,7 @@ fun Sheet(
                         .fillMaxWidth()
                         .onSizeChanged { height = it.height.coerceAtLeast(1) }
                         .graphicsLayer {
-                            translationY = position.value * (height + Gap.xxl.toPx())
+                            translationY = position.value * (height + margin)
                             alpha = (1f - position.value).coerceIn(0f, 1f)
                         }
                         .clip(Curve.large)
@@ -74,19 +75,28 @@ fun Sheet(
                             rememberDraggableState { delta ->
                                 scope.launch {
                                     position.snapTo(
-                                        (position.value + delta / height).coerceIn(0f, 1f)
+                                        (position.value + delta / (height + margin)).coerceIn(
+                                            0f,
+                                            1f,
+                                        )
                                     )
                                 }
                             },
                             Orientation.Vertical,
                             enabled = open,
+                            startDragImmediately = position.isRunning,
                             onDragStarted = { position.stop() },
                             onDragStopped = { speed ->
-                                if (
+                                val dismiss =
                                     speed > threshold || position.value > .35f && speed > -threshold
-                                )
-                                    close()
-                                else position.animateTo(0f, Motion.travel(), speed / height)
+                                scope.launch {
+                                    position.animateTo(
+                                        if (dismiss) 1f else 0f,
+                                        Motion.travel(),
+                                        speed / (height + margin),
+                                    )
+                                    if (dismiss) close()
+                                }
                             },
                         )
                 ) {

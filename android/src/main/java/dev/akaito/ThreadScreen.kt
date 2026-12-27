@@ -70,7 +70,7 @@ fun ThreadScreen(room: Room, target: Route, dept: Department?, detail: Detail?) 
             state = position,
             reverseLayout = true,
             contentPadding = PaddingValues(15.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Bottom),
+            verticalArrangement = Arrangement.Bottom,
         ) {
             if (data.isEmpty())
                 item {
@@ -80,11 +80,13 @@ fun ThreadScreen(room: Room, target: Route, dept: Department?, detail: Detail?) 
                     )
                 }
             items(data.asReversed(), key = { it.first }) { entry ->
-                Arrival(room, entry.first) {
-                    when (val item = entry.third) {
-                        is Message -> Bubble(room, item, index.issues)
-                        is Run -> RunCard(room, item, target, dept.name)
-                        is Change -> ActivityLine(item, thread.attempts.items)
+                Arrival(room, entry.first, tail = true) {
+                    Box(Modifier.padding(top = 14.dp)) {
+                        when (val item = entry.third) {
+                            is Message -> Bubble(room, item, index.issues)
+                            is Run -> RunCard(room, item, target, dept.name)
+                            is Change -> ActivityLine(item, thread.attempts.items)
+                        }
                     }
                 }
             }
@@ -127,6 +129,17 @@ internal fun threadPosition(
     val position = room.positions.getOrPut(target) { LazyListState() }
     if (!loaded) return position
     val reversed = target.screen == Screen.Chat
+    if (reversed) {
+        var last by remember(position) { mutableStateOf(tail) }
+        if (last != tail) {
+            val atTail = !position.canScrollBackward && !position.isScrollInProgress
+            SideEffect {
+                last = tail
+                if (atTail) position.requestScrollToItem(0)
+            }
+        }
+        return position
+    }
     // Sample the edge after initial layout and while the person scrolls. Content
     // growth alone must not disable following or move someone reading history.
     var follow by remember(position) { mutableStateOf(false) }
@@ -137,7 +150,7 @@ internal fun threadPosition(
                 Triple(
                     position.layoutInfo.totalItemsCount,
                     position.isScrollInProgress,
-                    if (reversed) !position.canScrollBackward else !position.canScrollForward,
+                    !position.canScrollForward,
                 )
             }
             .collect { (count, scrolling, atEdge) ->
@@ -152,12 +165,10 @@ internal fun threadPosition(
         val changed = observed != (tail to event)
         observed = tail to event
         if (changed && follow && !position.isScrollInProgress) {
-            if (reversed) position.scrollToItem(0)
-            else {
-                position.scrollToItem((position.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
-                val height = position.layoutInfo.visibleItemsInfo.lastOrNull()?.size ?: 0
-                position.scrollBy(height.toFloat())
-            }
+
+            position.scrollToItem((position.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
+            val height = position.layoutInfo.visibleItemsInfo.lastOrNull()?.size ?: 0
+            position.scrollBy(height.toFloat())
         }
     }
     return position
