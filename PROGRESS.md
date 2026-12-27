@@ -362,10 +362,14 @@ just the rendered end states.
 
 Merged into main on 2026-12-28. On the merged tree 412 Rust, 52 Android
 (with the live flow) and six integration tests passed. Two problems showed
-up only while other builds loaded the machine and are **not explained yet**.
-`akaito pair --stdin` exited 1 in several integration tests in two runs,
-then succeeded 25 times in a row. setup.spec.ts "retrying a rename" failed
-once in the full browser run (146 of 147 passed) and once in 12 repeats.
+up while other work ran on the machine. `akaito pair --stdin` exited 1 in
+several integration tests in two runs. Explained: a Codex sandbox with
+/var/tmp as a writable root leaves an empty /var/tmp/.git while a command
+runs, and the CLI then correctly refuses a data directory below it. Use a
+TMPDIR that no sandbox can write, such as $XDG_RUNTIME_DIR.
+**Not explained yet:** setup.spec.ts "retrying a rename" failed once in the
+full browser run (146 of 147 passed) and once in 12 repeats. A later full
+run passed all 147.
 
 Using scripted peers and fake runs only. Each Rust change runs Cargo fmt,
 Clippy with warnings denied and the affected locked tests. No native
