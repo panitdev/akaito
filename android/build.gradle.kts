@@ -15,8 +15,18 @@ android {
         versionCode = 1
         versionName = "1.0"
     }
+    // Without a key the release build stays unsigned.
+    val keystore = System.getenv("AKAITO_ANDROID_KEYSTORE")
+    if (keystore != null)
+        signingConfigs.create("release") {
+            storeFile = file(keystore)
+            storePassword = System.getenv("AKAITO_ANDROID_KEYSTORE_PASSWORD")
+            keyAlias = "akaito"
+            keyPassword = storePassword
+        }
     buildTypes {
         getByName("release") {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))

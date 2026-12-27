@@ -213,6 +213,11 @@ Install `android/build/outputs/apk/debug/akaito-debug.apk` on the phone.
 Use an HTTPS server reachable from the phone. Loopback addresses on the
 phone refer to the phone itself.
 
+For an APK to keep and update, sign `assembleRelease` with your own key,
+alias `akaito`: set `AKAITO_ANDROID_KEYSTORE` to its path and
+`AKAITO_ANDROID_KEYSTORE_PASSWORD`. Keep the key safe. Android accepts an
+update only if it has the same signature.
+
 ### Verify native clients
 
 Build the server, web app and CLI first as above. Run these from the root
