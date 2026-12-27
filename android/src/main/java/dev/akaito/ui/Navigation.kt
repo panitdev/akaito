@@ -96,7 +96,7 @@ fun BottomBar(
             .padding(horizontal = Gap.s, vertical = Gap.xs)
     ) {
         Box(
-            Modifier.offset(x = x)
+            Modifier.offset { IntOffset(x.roundToPx(), 0) }
                 .width(tabWidth)
                 .height(targetSize)
                 .background(colors.surfaceVariant, Curve.large)

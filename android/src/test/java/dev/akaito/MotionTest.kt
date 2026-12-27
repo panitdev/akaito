@@ -394,6 +394,18 @@ class MotionTest {
         val mid = bounds("End").top
         c.onNodeWithText("Allow once").assertExists()
         c.onNodeWithText("Allow once").assertIsDisplayed()
+        repeat(4) {
+            step()
+            val controls = bounds("Allow once")
+            val result =
+                c.onNodeWithText("Checking decision", substring = true, useUnmergedTree = true)
+                    .fetchSemanticsNode()
+                    .boundsInRoot
+            assertTrue(
+                "controls $controls and result $result overlap",
+                controls.bottom <= result.top + 1f,
+            )
+        }
         step(600)
         val end = bounds("End").top
         assertTrue("$before $mid $end", before > mid && mid > end)
@@ -469,5 +481,21 @@ class MotionTest {
         step(500)
         val end = bounds("Tail").top
         assertTrue("$before $middle $end", before < middle && middle < end)
+    }
+
+    @Test
+    fun coldOpenKeepsBoard() {
+        setup()
+        c.runOnUiThread { room.navigate(Route(department = "d")) }
+        step(600)
+        c.runOnUiThread { room.navigate(board) }
+        step(600)
+        val start = title()
+        c.runOnUiThread { room.navigate(detail) }
+        repeat(7) {
+            step()
+            val now = title()
+            assertTrue("lost title $now", now.width > 0 && now.left <= start.left + 1)
+        }
     }
 }

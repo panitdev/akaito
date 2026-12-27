@@ -223,6 +223,7 @@ private fun MotionSpecimen() {
                 null,
                 null,
             )
+        kotlinx.coroutines.delay(1200)
         val thread = Timeline(Page(listOf(first, second)), Page<Run>(), Page<Change>())
         room.detail = Detail(thread.copy(messages = Page(listOf(first))))
         kotlinx.coroutines.delay(2200)
@@ -250,6 +251,14 @@ private fun MotionSpecimen() {
             )
         kotlinx.coroutines.delay(900)
         room.detail = Detail(thread.copy(attempts = Page(listOf(run.copy(status = "succeeded")))))
+        kotlinx.coroutines.delay(1100)
+        val history =
+            (1..24).map { first.copy(id = "history$it", body = "$body $it", created_at = now + it) }
+        room.detail = Detail(thread.copy(messages = Page(history)))
+        kotlinx.coroutines.delay(3000)
+        room.arrivals[second.id] = System.nanoTime()
+        room.detail =
+            Detail(thread.copy(messages = Page(history + second.copy(created_at = now + 25))))
     }
     ThreadScreen(room, room.route, dept, room.detail)
 }

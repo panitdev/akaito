@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.*
@@ -17,6 +18,7 @@ import dev.akaito.ui.Action
 import dev.akaito.ui.Count
 import dev.akaito.ui.Glyph
 import dev.akaito.ui.Symbol
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -146,12 +148,18 @@ fun ApprovalCard(room: Room, approval: Approval, waiting: Boolean) {
     }
     val decision = approval.decision
     val pending = decision == null && remaining > 0 && waiting
-    val background by
-        animateColorAsState(
-            if (pending) colors.tertiaryContainer else colors.surfaceVariant,
-            change(),
-            label = "decision",
-        )
+    val phase by animateFloatAsState(if (pending) 1f else 0f, change(), label = "approval")
+    val background = lerp(colors.surfaceVariant, colors.tertiaryContainer, phase)
+    // Divide the same animated height between the outgoing controls and the decision.
+    fun Modifier.share(fraction: Float) = layout { measurable, constraints ->
+        val child = measurable.measure(constraints)
+        layout(child.width, (child.height * fraction).roundToInt()) {
+            child.placeWithLayer(0, 0) {
+                transformOrigin = TransformOrigin(0f, 0f)
+                scaleY = fraction
+            }
+        }
+    }
     Column(
         Modifier.fillMaxWidth().background(background, shape).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -162,21 +170,12 @@ fun ApprovalCard(room: Room, approval: Approval, waiting: Boolean) {
         Text(
             title,
             fontWeight = FontWeight.SemiBold,
-            color = if (pending) colors.onTertiaryContainer else colors.onSurface,
+            color = lerp(colors.onSurface, colors.onTertiaryContainer, phase),
         )
         SelectionContainer { Text(approval.summary, fontFamily = FontFamily.Monospace) }
-        AnimatedContent(
-            pending,
-            transitionSpec = {
-                (fadeIn(change()) togetherWith fadeOut(change())).using(
-                    SizeTransform { _, _ -> change() }
-                )
-            },
-            contentAlignment = Alignment.BottomStart,
-            label = "request",
-        ) { controls ->
-            if (controls)
-                Column {
+        Column {
+            if (phase > 0f)
+                Column(Modifier.share(phase)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(t("Automatically denied in ", "자동 거부까지 "), style = small)
                         Count(((remaining.coerceAtLeast(0) + 999) / 1000).toInt(), colors.onSurface)
@@ -202,7 +201,7 @@ fun ApprovalCard(room: Room, approval: Approval, waiting: Boolean) {
                         }
                     }
                 }
-            else {
+            if (phase < 1f) {
                 val actor =
                     if (approval.decided_by == room.workspace.actor_id)
                         room.owner + " · " + label("human")
@@ -216,7 +215,7 @@ fun ApprovalCard(room: Room, approval: Approval, waiting: Boolean) {
                             t("Allowed once · waiting for machine", "한 번 허용 · 머신 응답 대기 중")
                         else -> label(decision ?: "expired")
                     }
-                Text(actor + " · " + result, style = small)
+                Text(actor + " · " + result, Modifier.share(1 - phase), style = small)
             }
         }
     }

@@ -201,9 +201,13 @@ fun Pages(
                                 // Place offscreen too so the first moving frame has both title
                                 // bounds.
                                 child.placeWithLayer(0, 0) {
+                                    // The pair may switch after composition but before this draw.
+                                    alpha =
+                                        if (target == slide.left || target == slide.right) 1f
+                                        else 0f
                                     translationX =
-                                        ((if (right) 1f else 0f) - slide.position.value) *
-                                            size.width
+                                        ((if (target == slide.right) 1f else 0f) -
+                                            slide.position.value) * size.width
                                 }
                             }
                         }

@@ -30,6 +30,12 @@
   It reproduced two titles. Placing the outgoing and incoming page offscreen
   gives the transition both bounds on first movement. Read IME in measure.
   ./gradlew testDebugUnitTest lintDebug assembleBenchmark --continue passed.
+- First cold tap showed chat for 82 ms. A new test reproduced the title at
+  x=410 on a 360 px board. Read current page roles inside the layer.
+  Drive both approval regions and tint from the same spring, including the
+  outgoing controls. ./gradlew assembleDebug testDebugUnitTest lintDebug
+  assembleBenchmark --continue passed (22 tests, including 14 motion).
+
 
 
 
