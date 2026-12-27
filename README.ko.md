@@ -94,8 +94,8 @@ AKAITO_PEPPER="$(<"$state/pepper")" \
 
 ## 터미널 2에서 머신 연결하고 실행하기
 
-비공개 터미널에서 입력 요청이 나타나면 코드만 입력하세요. 코드가 셸 기록에
-남지 않지만 프로세스 목록에는 잠시 보일 수 있습니다.
+비공개 터미널에서 입력 요청이 나타나면 코드만 입력하세요. 다음 Bash 명령은
+코드를 셸 기록이나 프로세스 인자에 남기지 않습니다.
 
 ```bash
 set +x
@@ -107,7 +107,7 @@ daemon="$PWD/target/debug/akaito"
 export AKAITO_DAEMON_DIR="${machine:?}/daemon"
 (
   read -rsp 'Code? ' code && printf '\n' &&
-    AKAITO_SERVER=http://localhost:3210 "$daemon" pair "$code"
+    printf '%s\n' "$code" | AKAITO_SERVER=http://localhost:3210 "$daemon" pair --stdin
 )
 ```
 

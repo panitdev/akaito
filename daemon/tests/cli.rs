@@ -408,9 +408,14 @@ async fn add_requires_a_pairing_and_registers_once_while_the_daemon_is_locked() 
         cmd.env("HOME", dir).args(["repo", "add", "."]);
         cmd
     };
-    check(&mut add(), false, "akaito pair CODE").await;
+    check(&mut add(), false, "akaito pair --stdin").await;
     assert!(dir.join(".local/share/akaito/daemon.db").is_file());
-    check(add().env("XDG_DATA_HOME", dir), false, "akaito pair CODE").await;
+    check(
+        add().env("XDG_DATA_HOME", dir),
+        false,
+        "akaito pair --stdin",
+    )
+    .await;
     let data = dir.join("akaito");
     assert!(data.join("daemon.db").is_file());
     let store = Store::open(&data).await.unwrap();
@@ -776,4 +781,72 @@ async fn mcp_uses_only_the_relay_socket_and_keeps_stdout_clean() {
     .await
     .unwrap();
     assert!(!dir.join("unexpected").exists());
+}
+
+#[tokio::test]
+async fn pairing_reads_a_bounded_line_without_the_code_in_argv_or_diagnostics() {
+    let temp = fixture();
+    let data = temp.path().join("data");
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    for (code, valid) in [
+        (CODE.to_owned(), true),
+        (String::new(), false),
+        ("x".repeat(300), false),
+    ] {
+        let data = data.with_extension(code.len().to_string());
+        let mut child = cli(temp.path())
+            .args(["pair", "--stdin"])
+            .env("AKAITO_DAEMON_DIR", &data)
+            .env(
+                "AKAITO_SERVER",
+                format!("http://{}", listener.local_addr().unwrap()),
+            )
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(format!("{code}\r\n").as_bytes())
+            .await
+            .unwrap();
+        if valid {
+            let peer = async {
+                let (stream, _) = listener.accept().await.unwrap();
+                let mut ws = accept_async(stream).await.unwrap();
+                let Some(Ok(Message::Text(text))) = ws.next().await else {
+                    panic!("missing pair request")
+                };
+                assert!(
+                    matches!(Client::decode(&text).unwrap(),Client::Pair{code,..} if code==CODE)
+                );
+                let paired = Server::Paired {
+                    workspace_id: Uuid::new_v4(),
+                    daemon_id: Uuid::new_v4(),
+                    token: TOKEN,
+                };
+                ws.send(Message::text(paired.encode().unwrap()))
+                    .await
+                    .unwrap();
+            };
+            tokio::select! {
+                _ = child.wait() => panic!("pair --stdin exited without sending a valid code"),
+                result = timeout(LIMIT,peer) => result.unwrap(),
+            }
+        }
+        let output = timeout(LIMIT, child.wait_with_output())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(output.status.success(), valid);
+        assert!(!String::from_utf8_lossy(&output.stdout).contains(CODE));
+        assert!(!String::from_utf8_lossy(&output.stderr).contains(CODE));
+        if !valid {
+            assert!(String::from_utf8_lossy(&output.stderr).contains("Check the code"));
+            assert!(!data.exists());
+        }
+    }
 }

@@ -79,13 +79,14 @@ async function prepare(root: string, origin: string, api: Api) {
   await writeFile(join(repo, "draft"), "owner edit");
   const { code } = await api("pairing-codes", {}, 201);
   for (const args of [
-    ["pair", code],
+    ["pair", "--stdin"],
     ["repo", "add", "."],
   ]) {
     const cli = spawnSync(process.env.AKAITO_TEST_DAEMON!, args, {
       cwd: repo,
       env: { AKAITO_SERVER: origin, AKAITO_DAEMON_DIR: join(root, "d") },
-      stdio: "ignore",
+      input: args[0] === "pair" ? code : undefined,
+      stdio: ["pipe", "ignore", "ignore"],
       timeout: 10_000,
       killSignal: "SIGKILL",
     });

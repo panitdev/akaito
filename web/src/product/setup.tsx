@@ -178,8 +178,8 @@ function Steps({ welcome = false }: { welcome?: boolean }) {
             )}{" "}
             {issued
               ? t(
-                  "Run this in a private terminal.",
-                  "비공개 터미널에서 실행하세요.",
+                  "Run this in a private terminal, then enter the code.",
+                  "비공개 터미널에서 실행한 다음 코드를 입력하세요.",
                 )
               : replacesCode}
           </p>
@@ -199,8 +199,12 @@ function Steps({ welcome = false }: { welcome?: boolean }) {
               AKAITO_SERVER=
               <wbr />
               {"'" + location.origin.replaceAll("'", "'\\''") + "' "}
-              <span>akaito pair {issued.code}</span>
+              <span>akaito pair --stdin</span>
             </pre>
+            <p>
+              {t("Pairing code", "연결 코드")}{" "}
+              <code dir="ltr">{issued.code}</code>
+            </p>
             <div className="row sm mut">
               <span className="grow" role="status">
                 {t("Single use · Expires ", "일회용 · 만료 ")}

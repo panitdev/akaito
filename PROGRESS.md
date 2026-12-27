@@ -60,6 +60,11 @@ is pending. No native client changes or live model checks.
 - #10 `./scripts/check-release.js` rejected the old tag-only release
   condition. The new push-and-tag guard passed that check, actionlint,
   Prettier, oxlint and `sh -n scripts/check`. No workflow dispatched.
+- #12 the CLI initially rejected stdin and setup placed the code in
+  argv. Default examples and test drivers now use bounded --stdin.
+  Keep positional support for compatibility. `cargo test --locked -p akaito-daemon --test cli`,
+  `bun run test setup.spec.ts -g 'welcome|pairing'` and six fake
+  integrations passed. The live harness was typechecked only.
 
 ## Android motion · 2026-12-27 · partial
 

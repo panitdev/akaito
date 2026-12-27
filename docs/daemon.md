@@ -41,12 +41,12 @@ loopback. No inbound network port is needed. Set `AKAITO_MACHINE_NAME` to a
 display name of up to 120 characters. The default is `Akaito`.
 
 Get a [pairing code](daemon-api.md#post-pairing-codes) from the workspace
-owner. Replace `CODE` below with the latest code. It works once within ten
-minutes. Use a private terminal. The code can appear in shell history and
-process listings. Keep it out of scripts, logs and shared output.
+owner. It works once within ten minutes. Use a private Bash terminal
+to enter it without echoing or putting the code in process arguments.
 
-```sh
-akaito pair CODE
+```bash
+set +x
+(read -rsp 'Code? ' code && printf '\n' && printf '%s\n' "$code" | akaito pair --stdin)
 ```
 
 The directory binds to one server and workspace. Only a successful exchange
@@ -154,9 +154,13 @@ logs. The relay uses stdout exclusively for protocol traffic.
 `Akaito`입니다.
 
 작업 공간 소유자가 발급한 최신 [연결 코드](daemon-api.md#post-pairing-codes)를
-`CODE` 자리에 넣어 `akaito pair CODE`를 실행하세요. 코드는 10분 동안 한 번만
-사용할 수 있습니다. 셸 기록이나 프로세스 목록에 코드가 남을 수 있으므로
-개인 터미널을 사용하고 스크립트, 로그, 공유 자료에는 코드를 넣지 마세요.
+비공개 Bash 터미널에서 입력하세요. 코드는 10분 동안 한 번만 사용할 수 있습니다.
+다음 명령은 코드를 화면에 표시하거나 프로세스 인자에 남기지 않습니다.
+
+```bash
+set +x
+(read -rsp '연결 코드? ' code && printf '\n' && printf '%s\n' "$code" | akaito pair --stdin)
+```
 
 하나의 디렉터리는 하나의 서버와 작업 공간에 연결됩니다. 연결에 성공하면
 서버 주소, 작업 공간 ID, 기기 ID, 취소 가능한 토큰을 저장합니다. 서버에는

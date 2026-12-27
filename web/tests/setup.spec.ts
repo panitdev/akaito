@@ -18,7 +18,7 @@ test("welcome issues a private command on request and removes it at the server d
 
   const { code, expires_at } = scene.data.pairing;
   expect(await page.locator("main pre").allTextContents()).toEqual([
-    `AKAITO_SERVER='${baseURL}' akaito pair ${code}`,
+    `AKAITO_SERVER='${baseURL}' akaito pair --stdin`,
     "akaito repo add .",
     "akaito run",
   ]);
