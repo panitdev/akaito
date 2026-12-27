@@ -230,12 +230,16 @@ async fn a_worker_never_consumes_a_home_prompt_and_agent_comments_and_notices_ca
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("UPDATE message SET delivery_run_id = ? WHERE id = ?")
+    let invalid = sqlx::query("UPDATE message SET delivery_run_id = ? WHERE id = ?")
         .bind(run.to_string())
         .bind(team.origin.to_string())
         .execute(&pool)
         .await
-        .unwrap();
+        .unwrap_err();
+    assert_eq!(
+        invalid.as_database_error().unwrap().message(),
+        "invalid_delivery"
+    );
     let first = started(Some(checkout(team.tree, "b".repeat(64))), "worker");
     send(&pool, link, run, 1, &first).await.unwrap();
     assert_eq!(delivery(&pool, team.origin).await, Delivery::Prompt);
@@ -255,6 +259,12 @@ async fn a_worker_never_consumes_a_home_prompt_and_agent_comments_and_notices_ca
     let success = finished(Outcome::Succeeded);
     assert_eq!(send(&pool, link, run, 2, &success).await, Ok((2, false)));
     assert_eq!(delivery(&pool, team.origin).await, Delivery::Queued);
+    // Restore the pending initial prompt for its actual owner.
+    sqlx::query("UPDATE message SET delivery = 'prompt' WHERE id = ?")
+        .bind(team.origin.to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
     send(&pool, link, home, 1, &started(None, "home"))
         .await
         .unwrap();

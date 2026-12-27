@@ -101,6 +101,11 @@ is pending. No native client changes or live model checks.
   Added a partial unique index that includes unknown ownership. A
   populated upgrade from migration 9 preserves historical sessions,
   message targets and integrity. `cargo test --locked -p akaito-server --test product_schema --test daemon_schema --test product_runs --test product_departments --test daemon_queue --test daemon_events` passed.
+- A missing target and a deferred cross-conversation target both
+  succeeded before migration 11. Check deliveries on writes to the
+  message, run or session. Keep the deferred foreign key for either
+  insertion order. Valid populated upgrades and integrity checks passed
+  with `cargo test --locked -p akaito-server --test product_schema --test daemon_events --test daemon_schema --test product_issues --test daemon_queue --test product_views --test product_runs`.
 
 ## Android motion · 2026-12-27 · partial
 

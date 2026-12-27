@@ -26,7 +26,7 @@ const PRODUCT: &str = "
     INSERT INTO conversation (workspace_id,id,department_id,kind,issue_id)
     VALUES ('$','$home','$dept','home',NULL), ('$','$thread','$dept','issue','$issue');
     INSERT INTO message (workspace_id,id,conversation_id,actor_id,initiated_by,body,delivery,created_at)
-    VALUES ('$','$prompt','$home','$person','$person','Fix it','prompt',11);
+    VALUES ('$','$prompt','$home','$person','$person','Fix it','none',11);
     INSERT INTO runtime_session
     (workspace_id,id,department_id,issue_id,actor_id,conversation_id,repository_id,daemon_id,runtime)
     VALUES ('$','$chat','$dept',NULL,'$lead','$home','$repo','$machine','fake');
@@ -34,7 +34,7 @@ const PRODUCT: &str = "
     (workspace_id,id,department_id,actor_id,session_id,daemon_id,repository_id,initiated_by,
      origin_message_id,status,created_at)
     VALUES ('$','$parent','$dept','$lead','$chat','$machine','$repo','$person','$prompt','running',11);
-    UPDATE message SET delivery_run_id='$parent' WHERE workspace_id='$';
+    UPDATE message SET delivery='prompt', delivery_run_id='$parent' WHERE workspace_id='$';
     INSERT INTO issue
     (workspace_id,id,department_id,number,title,body,opened_by,run_id,initiated_by,
      conversation_id,origin_message_id,created_at,updated_at)
@@ -206,7 +206,7 @@ async fn every_business_table_and_foreign_key_includes_the_workspace() {
             "UPDATE issue SET origin_message_id='bprompt' WHERE id='aissue'",
             "UPDATE run SET parent_run_id='bparent' WHERE id='arun'",
             "UPDATE run SET origin_message_id='bprompt' WHERE id='aparent'",
-            "UPDATE message SET conversation_id='bhome' WHERE id='aprompt'",
+            "UPDATE message SET conversation_id='bhome',delivery='none',delivery_run_id=NULL WHERE id='aprompt'",
             "UPDATE message SET delivery_run_id='bparent' WHERE id='aprompt'",
             "UPDATE command SET run_id='brun', daemon_id='bmachine' WHERE id='astart'",
             "INSERT INTO message_mention (workspace_id,message_id,start,end,actor_id,kind)
@@ -677,4 +677,58 @@ async fn actor_attribution_mentions_and_replay_are_scoped() {
     .execute(&pool)
     .await
     .unwrap();
+}
+
+#[tokio::test]
+async fn every_delivery_requires_a_target_in_its_own_conversation() {
+    let (_dir, pool) = fixture().await;
+    for delivery in ["queued", "prompt", "steer", "delivered"] {
+        for target in ["NULL", "'arun'"] {
+            trigger(&pool,"invalid_delivery",&format!(
+                "INSERT INTO message (workspace_id,id,conversation_id,actor_id,initiated_by,body,delivery,delivery_run_id,created_at)
+                 VALUES ('a','invalid','ahome','aperson','aperson','test','{delivery}',{target},12)"
+            )).await;
+        }
+    }
+    for sql in [
+        "UPDATE message SET delivery_run_id=NULL WHERE id='aprompt'",
+        "UPDATE message SET delivery_run_id='arun' WHERE id='aprompt'",
+        "UPDATE message SET conversation_id='athread' WHERE id='aprompt'",
+        "UPDATE OR REPLACE message SET delivery='queued',delivery_run_id=NULL WHERE id='aprompt'",
+    ] {
+        trigger(&pool, "invalid_delivery", sql).await;
+    }
+    rejects(
+        &pool,
+        CheckViolation,
+        &["UPDATE message SET delivery='none' WHERE id='aprompt'"],
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_deferred_delivery_is_checked_when_the_target_arrives() {
+    let (_dir, pool) = fixture().await;
+    sqlx::query(SECOND_HOME).execute(&pool).await.unwrap();
+    sqlx::query("UPDATE run SET status='succeeded' WHERE id='aparent'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    for conversation in ["athread", "ahome"] {
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query("INSERT INTO message (workspace_id,id,conversation_id,actor_id,initiated_by,body,delivery,delivery_run_id,created_at)
+                 VALUES ('a','new-prompt',?,'aperson','aperson','test','prompt','next-home',12)")
+            .bind(conversation).execute(&mut *tx).await.unwrap();
+        let result = sqlx::query(SECOND_RUN).execute(&mut *tx).await;
+        if conversation == "ahome" {
+            result.unwrap();
+            tx.commit().await.unwrap();
+        } else {
+            assert_eq!(
+                result.unwrap_err().as_database_error().unwrap().message(),
+                "invalid_delivery"
+            );
+            tx.rollback().await.unwrap();
+        }
+    }
 }
