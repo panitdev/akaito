@@ -447,6 +447,105 @@ async fn session_and_run_bindings_are_consistent() {
     }
 }
 
+const SECOND_HOME: &str = "INSERT INTO runtime_session
+ (workspace_id,id,department_id,issue_id,actor_id,conversation_id,repository_id,daemon_id,runtime)
+ VALUES ('a','other-chat','adept',NULL,'alead','ahome','arepo','amachine','codex')";
+
+const SECOND_RUN: &str = "INSERT INTO run
+ (workspace_id,id,department_id,actor_id,session_id,daemon_id,repository_id,initiated_by,status,created_at)
+ VALUES ('a','next-home','adept','alead','other-chat','amachine','arepo','aperson','running',14)";
+
+#[tokio::test]
+async fn active_home_is_exclusive_across_sessions_including_unknown() {
+    let (_dir, pool) = fixture().await;
+    sqlx::query(SECOND_HOME).execute(&pool).await.unwrap();
+    for status in [
+        "queued",
+        "starting",
+        "running",
+        "waiting_approval",
+        "canceling",
+        "unknown",
+    ] {
+        sqlx::query("UPDATE run SET status=? WHERE id='aparent'")
+            .bind(status)
+            .execute(&pool)
+            .await
+            .unwrap();
+        rejects(&pool, UniqueViolation, &[SECOND_RUN]).await;
+    }
+    sqlx::query("UPDATE run SET status='succeeded' WHERE id='aparent'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(SECOND_RUN).execute(&pool).await.unwrap();
+    rejects(
+        &pool,
+        UniqueViolation,
+        &["UPDATE run SET status='unknown' WHERE id='aparent'"],
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn upgrade_keeps_historical_home_sessions_and_bound_messages() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("review.db");
+    let mut conn = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(&path)
+            .create_if_missing(true)
+            .foreign_keys(true),
+    )
+    .await
+    .unwrap();
+    conn.ensure_migrations_table().await.unwrap();
+    for migration in sqlx::migrate!().iter().filter(|m| m.version <= 9) {
+        conn.apply(migration).await.unwrap();
+    }
+    let mut tx = conn.begin().await.unwrap();
+    for sql in [
+        WORKSPACE,
+        PRODUCT,
+        SECOND_HOME,
+        "UPDATE run SET status='succeeded' WHERE id='aparent'",
+        SECOND_RUN,
+    ] {
+        sqlx::raw_sql(&sql.replace('$', "a"))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    conn.close().await.unwrap();
+    let pool = open_database(&path).await.unwrap();
+    let rows:Vec<(String,Option<String>)>=sqlx::query_as(
+        "SELECT r.id,m.delivery FROM run r LEFT JOIN message m ON m.workspace_id=r.workspace_id AND m.delivery_run_id=r.id
+         WHERE r.issue_id IS NULL ORDER BY r.seq"
+    ).fetch_all(&pool).await.unwrap();
+    assert_eq!(
+        rows,
+        [
+            ("aparent".to_string(), Some("prompt".to_string())),
+            ("next-home".to_string(), None)
+        ]
+    );
+    assert!(
+        sqlx::query("PRAGMA foreign_key_check")
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("PRAGMA integrity_check")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        "ok"
+    );
+}
+
 #[tokio::test]
 async fn workers_and_coordinators_reserve_sessions_and_writers_until_a_proven_end() {
     let (_dir, pool) = fixture().await;

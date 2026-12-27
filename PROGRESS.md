@@ -97,6 +97,10 @@ is pending. No native client changes or live model checks.
   `cargo test --locked -p akaito-daemon --test codex` passed, including a
   delta read before item completion. Web format, lint and typecheck
   passed. The opt-in real Codex test was **not run** by instruction.
+- The schema allowed two active home runs across runtime sessions.
+  Added a partial unique index that includes unknown ownership. A
+  populated upgrade from migration 9 preserves historical sessions,
+  message targets and integrity. `cargo test --locked -p akaito-server --test product_schema --test daemon_schema --test product_runs --test product_departments --test daemon_queue --test daemon_events` passed.
 
 ## Android motion · 2026-12-27 · partial
 
