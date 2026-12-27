@@ -1,0 +1,17 @@
+[workspace]
+
+[package]
+name = "akaito-desktop"
+edition = "2024"
+version = "0.1.0"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["wayland", "x11"] }
+gpui-component = "1.1.0"
+reqwest = { version = "0.12.28", default-features = false, features = ["blocking", "rustls-tls", "json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["serde", "v4"] }
