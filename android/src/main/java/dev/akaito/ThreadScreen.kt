@@ -1,99 +1,251 @@
 package dev.akaito
 
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.shape.*
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.graphics.*
-import androidx.compose.ui.text.font.*
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.*
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import dev.akaito.ui.*
 
 @Composable
 fun ThreadScreen(room: Room, target: Route, dept: Department?, detail: Detail?) {
     val index = room.index ?: return
-
     if (dept == null) return
-    val latest = detail?.thread?.attempts?.items?.lastOrNull()
-    val machine = index.machines.find { it.id == (detail?.repository ?: dept.repository).daemon_id }
-    Column(Modifier.fillMaxSize()) {
+    val thread = detail?.thread
+    val latest = thread?.attempts?.items?.lastOrNull()
+    val repository = detail?.repository ?: dept.repository
+    val machine = index.machines.find { it.id == repository.daemon_id }
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = Gap.l),
+            Modifier.widthIn(max = chatWidth)
+                .fillMaxWidth()
+                .padding(horizontal = Gap.xl, vertical = Gap.m),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Gap.s),
+            horizontalArrangement = Arrangement.spacedBy(Gap.m),
         ) {
             Mark(dept.coordinator)
             Column(Modifier.weight(1f)) {
-                Text(
-                    dept.name,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    dept.coordinator.name +
-                        " · " +
-                        label("coordinator") +
-                        " · " +
-                        dept.runtime +
-                        " · " +
-                        dept.repository.daemon_name,
-                    style = small,
+                Ink(dept.name, Modifier.semantics { heading() }, Type.heading)
+                val coordinator = dept.coordinator.name.takeUnless { it == dept.name }
+                Ink(
+                    listOfNotNull(
+                            coordinator,
+                            label("coordinator"),
+                            dept.runtime,
+                            repository.daemon_name,
+                        )
+                        .joinToString(" · "),
+                    style = Type.meta,
                     color = muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             if (latest?.active == true) Stop(room, latest)
         }
-        HorizontalDivider()
-        MachineNotice(machine)
-        if (detail == null) {
-            if (room.error == null) Loading()
-            return@Column
+        Box(Modifier.widthIn(max = chatWidth).fillMaxWidth().padding(horizontal = Gap.xl)) {
+            MachineNotice(machine)
         }
-        val thread = detail.thread
-        val data = history(thread)
-        val position = threadPosition(room, target, latest, data.lastOrNull()?.first)
-        val alpha = remember { Animatable(0f) }
-        LaunchedEffect(Unit) { alpha.animateTo(1f, change()) }
-        LazyColumn(
-            modifier =
-                Modifier.weight(1f).fillMaxWidth().graphicsLayer { this.alpha = alpha.value },
-            state = position,
-            reverseLayout = true,
-            contentPadding = PaddingValues(15.dp),
-            verticalArrangement = Arrangement.Bottom,
-        ) {
-            if (data.isEmpty())
-                item {
-                    Text(
-                        t("Send a message to start the conversation.", "메시지를 보내 대화를 시작하세요."),
-                        color = muted,
-                    )
-                }
-            items(data.asReversed(), key = { it.first }) { entry ->
-                Arrival(room, entry.first, tail = true) {
-                    Box(Modifier.padding(top = 14.dp)) {
-                        when (val item = entry.third) {
-                            is Message -> Bubble(room, item, index.issues)
-                            is Run -> RunCard(room, item, target, dept.name)
-                            is Change -> ActivityLine(item, thread.attempts.items)
+        val data = if (thread == null) emptyList() else history(thread)
+        val position =
+            threadPosition(room, target, latest, data.lastOrNull()?.first, thread != null)
+        // The reversed list is anchored at its bottom. Reserve space at the
+        // top so the jump action never covers text or moves the composer.
+        if (thread != null) LatestMessage(position)
+        Box(Modifier.weight(1f).widthIn(max = chatWidth).fillMaxWidth().clipToBounds()) {
+            if (thread == null) {
+                if (room.error == null) Loading()
+            } else {
+                val byOrigin =
+                    remember(index.issues) { index.issues.groupBy { it.origin_message_id } }
+                val byId = remember(index.issues) { index.issues.associateBy { it.id } }
+                // An origin and later notices may refer to the same issue. Only
+                // one row should own its travelling title on this page.
+                val anchors =
+                    remember(thread.messages, index.issues) {
+                        val ids = thread.messages.items.mapTo(hashSetOf()) { it.id }
+                        buildMap {
+                            for (issue in index.issues) {
+                                val origin = issue.origin_message_id
+                                if (origin != null && origin in ids) put(issue.id, origin)
+                            }
+                            for (message in thread.messages.items) {
+                                message.linked_issue_id?.let { putIfAbsent(it, message.id) }
+                            }
                         }
                     }
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    state = position,
+                    reverseLayout = true,
+                    contentPadding = PaddingValues(horizontal = Gap.xl, vertical = Gap.m),
+                    verticalArrangement = Arrangement.Bottom,
+                ) {
+                    if (data.isEmpty() && machine?.status != "revoked") {
+                        item {
+                            Notice(
+                                t("Send a message to start the conversation.", "메시지를 보내 대화를 시작하세요.")
+                            )
+                        }
+                    }
+                    itemsIndexed(data.asReversed(), key = { _, entry -> entry.first }) { i, entry ->
+                        val previous = data.getOrNull(data.lastIndex - i - 1)?.third as? Message
+                        Arrival(room, entry.first, tail = true) {
+                            when (val item = entry.third) {
+                                is Message -> {
+                                    val notice =
+                                        item.actor.kind == "system" || item.linked_issue_id != null
+                                    val grouped =
+                                        !notice &&
+                                            previous != null &&
+                                            previous.actor.id == item.actor.id &&
+                                            previous.initiated_by.id == item.initiated_by.id &&
+                                            previous.linked_issue_id == null
+                                    Column(
+                                        Modifier.fillMaxWidth()
+                                            .padding(top = if (grouped) Gap.xs else Gap.l),
+                                        horizontalAlignment =
+                                            if (item.actor.id == room.workspace.actor_id)
+                                                Alignment.End
+                                            else Alignment.Start,
+                                        verticalArrangement = Arrangement.spacedBy(Gap.s),
+                                    ) {
+                                        if (notice) {
+                                            val text =
+                                                item.text().ifBlank {
+                                                    t("Issue updated", "이슈 업데이트")
+                                                }
+                                            Notice(
+                                                text +
+                                                    " · " +
+                                                    item.actor.name +
+                                                    " · " +
+                                                    label(item.actor.kind) +
+                                                    " · " +
+                                                    localTime(item.created_at)
+                                            )
+                                        } else {
+                                            if (!grouped)
+                                                By(
+                                                    item.actor,
+                                                    item.initiated_by,
+                                                    time = item.created_at,
+                                                )
+                                            else if (
+                                                previous!!.created_at / 60000L !=
+                                                    item.created_at / 60000L
+                                            )
+                                                Ink(
+                                                    localTime(item.created_at),
+                                                    style = Type.meta,
+                                                    color = muted,
+                                                )
+                                            ChatBody(
+                                                item.text(),
+                                                item.actor.id == room.workspace.actor_id,
+                                            )
+                                            if (item.delivery != "none")
+                                                Ink(
+                                                    label(
+                                                        if (item.delivery == "queued")
+                                                            "queued_message"
+                                                        else item.delivery
+                                                    ),
+                                                    style = Type.meta,
+                                                    color = muted,
+                                                )
+                                        }
+                                        for (issue in byOrigin[item.id].orEmpty()) {
+                                            ChatIssue(issue) {
+                                                room.navigate(
+                                                    Route(
+                                                        Screen.Issue,
+                                                        issue.department_id,
+                                                        issue.id,
+                                                    )
+                                                )
+                                            }
+                                        }
+                                        item.linked_issue_id?.let { id ->
+                                            val issue = byId[id]
+                                            fun open() =
+                                                room.navigate(
+                                                    Route(
+                                                        Screen.Issue,
+                                                        issue?.department_id ?: dept.id,
+                                                        id,
+                                                    )
+                                                )
+                                            when {
+                                                issue == null ->
+                                                    Action(
+                                                        t("Open issue", "이슈 열기"),
+                                                        icon = Glyph.Issues,
+                                                        onClick = ::open,
+                                                    )
+                                                issue.origin_message_id == item.id -> Unit
+                                                anchors[id] == item.id -> ChatIssue(issue, ::open)
+                                                else ->
+                                                    Row(
+                                                        Modifier.fillMaxWidth()
+                                                            .press(
+                                                                fullRow = true,
+                                                                onClick = ::open,
+                                                            ),
+                                                        verticalAlignment =
+                                                            Alignment.CenterVertically,
+                                                        horizontalArrangement =
+                                                            Arrangement.spacedBy(Gap.s),
+                                                    ) {
+                                                        Status(issue.displayStatus)
+                                                        Ink(
+                                                            t(
+                                                                "Open #${issue.number}",
+                                                                "#${issue.number} 열기",
+                                                            ),
+                                                            style = Type.label,
+                                                        )
+                                                    }
+                                            }
+                                        }
+                                    }
+                                }
+                                is Run ->
+                                    Box(Modifier.padding(top = Gap.l)) {
+                                        RunCard(room, item, target, dept.name)
+                                    }
+                                is Change ->
+                                    Box(Modifier.padding(top = Gap.m)) {
+                                        ActivityLine(item, thread.attempts.items)
+                                    }
+                            }
+                        }
+                    }
+                    older(room, thread)
                 }
             }
-
-            older(room, thread)
         }
-        Composer(room, dept)
+        val value = room.drafts[dept.id].orEmpty()
+        Row(
+            Modifier.widthIn(max = chatWidth)
+                .fillMaxWidth()
+                .padding(start = Gap.xl, end = Gap.m, bottom = Gap.xs),
+            horizontalArrangement = Arrangement.spacedBy(Gap.s),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            Field(value, t("Message ", "메시지 보내기 · ") + dept.name, Modifier.weight(1f)) {
+                room.drafts[dept.id] = it
+            }
+            Tool(
+                Glyph.Send,
+                t("Send", "보내기"),
+                enabled = thread != null && value.isNotBlank() && !room.busy,
+                solid = value.isNotBlank(),
+            ) {
+                room.send(dept.id, value, false)
+            }
+        }
     }
 }
 
@@ -172,57 +324,4 @@ internal fun threadPosition(
         }
     }
     return position
-}
-
-@Composable
-private fun Bubble(room: Room, message: Message, issues: List<Issue>) {
-    val mine = message.actor.id == room.workspace.actor_id
-    Column(
-        Modifier.fillMaxWidth(),
-        horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        By(message.actor, message.initiated_by, time = message.created_at)
-        val background = if (mine) colors.secondaryContainer else colors.surfaceVariant
-        val modifier =
-            Modifier.widthIn(max = 460.dp)
-                .padding(start = if (mine) 28.dp else 0.dp, end = if (mine) 0.dp else 28.dp)
-                .background(background, RoundedCornerShape(20.dp))
-                .padding(horizontal = 15.dp, vertical = 11.dp)
-        SelectionContainer { Text(message.text(), modifier) }
-        if (message.delivery != "none")
-            Text(
-                label(if (message.delivery == "queued") "queued_message" else message.delivery),
-                style = small,
-                color = muted,
-            )
-        val linked = issues.filter { it.origin_message_id == message.id }
-        for (card in linked) IssueCard(room, card)
-        val notice = message.linked_issue_id
-        if (notice != null)
-            TextButton({ room.navigate(Route(Screen.Issue, room.route.department, notice)) }) {
-                Text(issues.find { it.id == notice }?.title ?: t("Open issue", "이슈 열기"))
-            }
-    }
-}
-
-@Composable
-private fun Composer(room: Room, dept: Department) {
-    val value = room.drafts[dept.id].orEmpty()
-    Column(Modifier.fillMaxWidth().padding(horizontal = Gap.m, vertical = Gap.s)) {
-        Entry {
-            Spacer(Modifier.width(Gap.l))
-            Field(value, t("Message ", "메시지 보내기 · ") + dept.name, Modifier.weight(1f)) {
-                room.drafts[dept.id] = it
-            }
-            Tool(
-                Glyph.Send,
-                t("Send", "보내기"),
-                enabled = value.isNotBlank() && !room.busy,
-                solid = true,
-            ) {
-                room.send(dept.id, value, false)
-            }
-        }
-    }
 }

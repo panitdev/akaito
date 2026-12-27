@@ -1,27 +1,11 @@
 package dev.akaito
 
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.*
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.*
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.text.*
-import androidx.compose.ui.text.font.*
-import androidx.compose.ui.unit.*
-import dev.akaito.ui.Action
-import dev.akaito.ui.Count
-import dev.akaito.ui.Glyph
-import dev.akaito.ui.Symbol
-import kotlin.math.roundToInt
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import dev.akaito.ui.*
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 @Composable
 fun RunCard(room: Room, run: Run, target: Route, department: String?) {
@@ -29,62 +13,75 @@ fun RunCard(room: Room, run: Run, target: Route, department: String?) {
     val expanded = room.expanded[run.id] ?: run.active
     Column(Modifier.fillMaxWidth()) {
         By(run.actor, run.initiated_by, department = department, time = run.created_at)
-        Column(
-            Modifier.fillMaxWidth()
-                .padding(top = 6.dp)
-                .feedback {
-                    room.expanded[run.id] = !expanded
-                    if (!expanded) room.refresh()
+        Spacer(Modifier.height(Gap.s))
+        RunSteps(
+            status = if (run.status == "canceled") "stopped" else run.status,
+            expanded = expanded,
+            toggle = {
+                room.expanded[run.id] = !expanded
+                if (!expanded) room.refresh()
+            },
+            notice = {
+                if (progress?.lost == true)
+                    Notice(
+                        t(
+                            "History was unavailable. Check the recent messages used to resume.",
+                            "이전 기록을 복원하지 못했습니다. 재개에 사용한 최근 메시지를 확인하세요.",
+                        )
+                    )
+                when (run.status) {
+                    "queued" -> Notice(t("Waiting for a free worker slot.", "작업 순서를 기다리고 있습니다."))
+                    "canceling" ->
+                        Notice(
+                            t("Waiting for the machine to confirm the stop.", "머신에서 중지를 확인하고 있습니다.")
+                        )
+                    "canceled",
+                    "stopped" ->
+                        Notice(
+                            t("Work stopped. Review the last step.", "작업을 중지했습니다. 마지막 단계를 확인하세요.")
+                        )
+                    "failed" ->
+                        Notice(
+                            t(
+                                "Work failed. Check the steps before retrying.",
+                                "작업에 실패했습니다. 단계를 확인하고 다시 시도하세요.",
+                            ),
+                            error = true,
+                        )
+                    "interrupted" ->
+                        Notice(
+                            t(
+                                "Work was interrupted. Check the machine before continuing.",
+                                "작업이 중단되었습니다. 계속하기 전에 머신을 확인하세요.",
+                            )
+                        )
+                    "unknown" ->
+                        Notice(
+                            t(
+                                "The machine hasn’t confirmed a stop. Check it before restarting.",
+                                "머신이 중지를 확인하지 않았습니다. 다시 시작하기 전에 확인하세요.",
+                            ),
+                            error = true,
+                        )
                 }
-                .padding(12.dp)
+            },
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Status(if (run.status == "canceled") "stopped" else run.status)
-                Spacer(Modifier.weight(1f))
-                Text(
-                    if (expanded) t("Hide steps", "단계 접기") else t("Show steps", "단계 보기"),
-                    color = muted,
-                    style = small,
-                )
-                val angle by
-                    animateFloatAsState(if (expanded) 180f else 0f, change(), label = "steps")
-                Box(Modifier.rotate(angle)) { Symbol(Glyph.Down) }
-            }
-            if (progress?.lost == true)
-                Text(
-                    t(
-                        "History was unavailable. Started from recent messages.",
-                        "기록을 복원하지 못해 최근 메시지로 시작했습니다.",
-                    ),
-                    style = small,
-                )
-            if (run.status == "unknown")
-                Text(
-                    t(
-                        "The machine hasn’t confirmed a stop. Check it before restarting.",
-                        "머신이 중지를 확인하지 않았습니다. 다시 시작하기 전에 확인하세요.",
-                    ),
-                    style = small,
-                )
-            AnimatedVisibility(
-                expanded,
-                enter = expandVertically(change()) + fadeIn(change()),
-                exit = shrinkVertically(change()) + fadeOut(change()),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    if (progress == null) Box(Modifier.height(24.dp)) { Loading() }
-                    else {
-                        if (progress.events.firstOrNull()?.seq?.let { it > 1 } == true)
-                            Text(t("Recent steps only", "최근 단계만 표시"), style = small)
-                        for (record in progress.events) {
-                            val event = record.event
-                            if (event.type.startsWith("tool_"))
-                                event.summary?.let { Text("·  " + it, style = small) }
-                        }
-                        val stream = progress.events.joinToString("") { it.event.text.orEmpty() }
-                        if (stream.isNotBlank()) Stream(stream)
+            if (progress == null) {
+                Box(Modifier.fillMaxWidth().height(Gap.xxl)) { Loading() }
+            } else {
+                if (progress.events.firstOrNull()?.seq?.let { it > 1 } == true)
+                    Ink(t("Recent steps only", "최근 단계만 표시"), style = Type.meta, color = muted)
+                val steps =
+                    progress.events.filter {
+                        it.event.type.startsWith("tool_") && it.event.summary != null
                     }
+                steps.forEachIndexed { i, record ->
+                    RunStep(record.event.summary.orEmpty(), i == steps.lastIndex)
                 }
+                val stream = progress.events.joinToString("") { it.event.text.orEmpty() }
+                if (stream.isNotBlank()) StreamText(stream)
+                else if (steps.isEmpty() && !run.active)
+                    Ink(t("No steps recorded.", "기록된 단계가 없습니다."), style = Type.meta, color = muted)
             }
         }
         progress
@@ -93,8 +90,8 @@ fun RunCard(room: Room, run: Run, target: Route, department: String?) {
             ?.forEach { request ->
                 key(request.id) {
                     Arrival(room, request.id, tail = true) {
-                        Box(Modifier.padding(top = 6.dp)) {
-                            ApprovalCard(room, request, run.status == "waiting_approval")
+                        Box(Modifier.padding(top = Gap.s)) {
+                            ApprovalCard(room, request, run.status == "waiting_approval", run.actor)
                         }
                     }
                 }
@@ -103,130 +100,105 @@ fun RunCard(room: Room, run: Run, target: Route, department: String?) {
 }
 
 @Composable
-private fun Stream(text: String) {
-    // Each append owns its fade. Later updates cannot cancel a suffix already in flight.
-    var previous by remember { mutableStateOf(text) }
-    val fades = remember {
-        mutableStateMapOf<Int, Pair<Int, Animatable<Float, AnimationVector1D>>>()
+fun ApprovalCard(room: Room, approval: Approval, waiting: Boolean, requester: Actor? = null) {
+    if (requester != null && requester.id != approval.actor_id) {
+        Notice(t("Couldn’t verify the requester.", "요청자를 확인하지 못했습니다."), error = true)
+        return
     }
-    val ink = colors.onSurface
-    val prefix = if (text.startsWith(previous)) previous.length else text.length
-    val scope = rememberCoroutineScope()
-    SideEffect {
-        if (!text.startsWith(previous)) fades.clear()
-        if (prefix < text.length) {
-            val fade = Animatable(0f)
-            fades[prefix] = text.length to fade
-            scope.launch {
-                fade.animateTo(1f, tween(90, easing = easing))
-                if (fades[prefix]?.second === fade) fades.remove(prefix)
-            }
-        }
-        previous = text
-    }
-    Text(
-        buildAnnotatedString {
-            append(text)
-            for ((from, chunk) in fades) if (chunk.first <= prefix)
-                addStyle(SpanStyle(color = ink.copy(alpha = chunk.second.value)), from, chunk.first)
-            if (prefix < text.length)
-                addStyle(SpanStyle(color = ink.copy(alpha = 0f)), prefix, text.length)
-        }
-    )
-}
-
-@Composable
-fun ApprovalCard(room: Room, approval: Approval, waiting: Boolean) {
+    val decision = approval.decision
     var remaining by
-        remember(approval.expires_at) {
+        remember(approval.id, approval.expires_at) {
             mutableLongStateOf(approval.expires_at - System.currentTimeMillis())
         }
-    LaunchedEffect(approval.id, approval.decision) {
-        while (approval.decision == null && remaining > 0) {
+    LaunchedEffect(approval.id, approval.expires_at, decision) {
+        while (decision == null && remaining > 0) {
             delay(minOf(remaining, 1000L))
             remaining = approval.expires_at - System.currentTimeMillis()
         }
     }
-    val decision = approval.decision
     val pending = decision == null && remaining > 0 && waiting
-    val phase by animateFloatAsState(if (pending) 1f else 0f, change(), label = "approval")
-    val background = lerp(colors.surfaceVariant, colors.tertiaryContainer, phase)
-    // Each line keeps its own baseline and glyph size as the available space contracts.
-    fun Modifier.share(fraction: Float, pills: Boolean = false) =
-        clipToBounds().layout { measurable, constraints ->
-            val child = measurable.measure(constraints)
-            val height = (child.height * fraction).roundToInt()
-            layout(child.width, height) {
-                child.placeWithLayer(0, (height - child.height) / 2) {
-                    alpha =
-                        if (pills) kotlin.math.sqrt(fraction)
-                        else ((fraction - .6f) / .4f).coerceIn(0f, 1f)
-                }
-            }
-        }
-    Column(
-        Modifier.fillMaxWidth().background(background, shape).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        val title =
+    val title =
+        if (requester == null) {
             if (approval.kind == "command") t("Command request", "명령 실행 요청")
             else t("Approval request", "승인 요청")
-        Text(
-            title,
-            fontWeight = FontWeight.SemiBold,
-            color = lerp(colors.onSurface, colors.onTertiaryContainer, phase),
-        )
-        SelectionContainer { Text(approval.summary, fontFamily = FontFamily.Monospace) }
-        Column {
-            if (phase > 0f)
-                Column {
-                    Row(Modifier.share(phase), verticalAlignment = Alignment.CenterVertically) {
-                        Text(t("Automatically denied in ", "자동 거부까지 "), style = small)
-                        Count(((remaining.coerceAtLeast(0) + 999) / 1000).toInt(), colors.onSurface)
-                        Text(t(" s", "초"), style = small)
-                    }
-                    Row(
-                        Modifier.share(phase, pills = true),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        val labelAlpha = ((phase - .46f) / .54f).coerceIn(0f, 1f)
-                        Action(
-                            t("Allow once", "한 번 허용"),
-                            labelAlpha = labelAlpha,
-                            solid = true,
-                            enabled =
-                                pending &&
-                                    !room.busy &&
-                                    room.client.mayDecide(approval, "allow_once"),
-                        ) {
-                            room.decide(approval, "allow_once")
-                        }
-                        Action(
-                            t("Deny", "거부"),
-                            labelAlpha = labelAlpha,
-                            enabled =
-                                pending && !room.busy && room.client.mayDecide(approval, "deny"),
-                        ) {
-                            room.decide(approval, "deny")
-                        }
-                    }
-                }
-            if (phase < 1f) {
-                val actor =
-                    if (approval.decided_by == room.workspace.actor_id)
-                        room.owner + " · " + label("human")
-                    else label("system")
-                val result =
-                    when {
-                        decision == null && remaining > 0 -> t("Checking decision…", "결정 확인 중…")
-                        decision == "allow_once" && approval.allowed == false ->
-                            t("Allowed once, but not applied", "한 번 허용했지만 적용되지 않음")
-                        decision == "allow_once" && approval.responded_at == null ->
-                            t("Allowed once · waiting for machine", "한 번 허용 · 머신 응답 대기 중")
-                        else -> label(decision ?: "expired")
-                    }
-                Box(Modifier.share(1 - phase)) { Text(actor + " · " + result, style = small) }
+        } else
+            when (approval.kind) {
+                "command" ->
+                    t(
+                        "${requester.name} requests permission to run a command",
+                        "${requester.name} 님의 명령 실행 요청",
+                    )
+                "file" ->
+                    t(
+                        "${requester.name} requests permission to change files",
+                        "${requester.name} 님의 파일 변경 요청",
+                    )
+                else -> t("${requester.name} requests approval", "${requester.name} 님의 승인 요청")
             }
+    fun enabled(choice: String) = pending && !room.busy && room.client.mayDecide(approval, choice)
+    var selected by remember(approval.id, approval.summary) { mutableStateOf("allow_once") }
+    var confirming by remember(approval.id, approval.summary, pending) { mutableStateOf(false) }
+    ApprovalPanel(
+        title,
+        approval.summary,
+        pending,
+        ((remaining.coerceAtLeast(0) + 999) / 1000).toInt(),
+        enabled("allow_once"),
+        enabled("deny"),
+        choose = {
+            selected = it
+            confirming = true
+        },
+        result = {
+            val actor =
+                when (approval.decided_by) {
+                    room.workspace.actor_id -> room.owner + " · " + label("human")
+                    null -> label("system")
+                    else -> approval.decided_by + " · " + label("human")
+                }
+            val text =
+                when {
+                    decision == null && remaining > 0 -> t("Checking decision…", "결정 확인 중…")
+                    decision == "allow_once" && approval.allowed == false ->
+                        t("Allowed once, but not applied", "한 번 허용했지만 적용되지 않음")
+                    decision == "allow_once" && approval.responded_at == null ->
+                        t("Allowed once · waiting for machine", "한 번 허용 · 머신 응답 대기 중")
+                    else -> label(decision ?: "expired")
+                }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Gap.s),
+            ) {
+                Symbol(
+                    when {
+                        decision == null && remaining > 0 -> Glyph.Queued
+                        decision == "allow_once" && approval.allowed != false -> Glyph.Check
+                        decision == "expired" || decision == null -> Glyph.Queued
+                        else -> Glyph.Canceled
+                    },
+                    muted,
+                )
+                Ink("$actor · $text", style = Type.meta, color = muted)
+            }
+        },
+    )
+
+    val allow = selected == "allow_once"
+    Sheet(
+        confirming,
+        if (allow) t("Allow once?", "한 번 허용할까요?") else t("Deny request?", "거부할까요?"),
+        { confirming = false },
+    ) {
+        Ink(title, Modifier.padding(bottom = Gap.s), style = Type.label)
+        ApprovalText(approval.summary)
+        ApprovalActions(
+            cancel = { confirming = false },
+            confirm = if (allow) t("Confirm allow", "허용 확인") else t("Confirm denial", "거부 확인"),
+            enabled = confirming && enabled(selected),
+        ) {
+            confirming = false
+            if (enabled(selected) && System.currentTimeMillis() < approval.expires_at)
+                room.decide(approval, selected)
         }
     }
 }

@@ -1,9 +1,9 @@
 #!/bin/sh
-# Only the screens migrated to dev.akaito.ui. Legacy contents remain separate.
+# The shared parts own the Compose rendering and motion policy.
 set -eu
 cd "$(dirname "$0")/../android/src/main/java/dev/akaito"
-pattern='androidx\.compose\.(material|animation)|\.(dp|sp)\b|\b(Color|Dp|TextUnit)\b|\b(tween|spring|snap|repeatable|infiniteRepeatable|keyframes|keyframesWithSpline|change|move|[A-Za-z]+Spec)[[:space:]]*(<[^>]*>)?[[:space:]]*[({]'
-if grep -nE "$pattern" Board.kt IssueScreen.kt WorkspaceScreen.kt; then
+pattern='androidx\.compose\.(material|animation)|\.(dp|sp)\b|\b(Color|Dp|TextUnit|Motion)\b|\b(tween|spring|snap|repeatable|infiniteRepeatable|keyframes|keyframesWithSpline|change|move|[A-Za-z]+Spec)[[:space:]]*(<[^>]*>)?[[:space:]]*[({]'
+if grep -nE "$pattern" ./*.kt; then
   echo 'Use dev.akaito.ui for components, dimensions, color and motion.' >&2
   exit 1
 else

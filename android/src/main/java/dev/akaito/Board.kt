@@ -103,7 +103,7 @@ fun Board(room: Room, target: Route, dept: Department?, frozen: Boolean = false)
                             verticalArrangement = Arrangement.spacedBy(Gap.s),
                         ) {
                             By(requester.coordinator)
-                            ApprovalCard(room, approval, true)
+                            ApprovalCard(room, approval, true, requester.coordinator)
                             Action(t("Open chat", "대화 열기")) {
                                 room.navigate(Route(department = requester.id))
                             }
@@ -146,6 +146,7 @@ fun Board(room: Room, target: Route, dept: Department?, frozen: Boolean = false)
                                                 room,
                                                 approval,
                                                 run.status == "waiting_approval",
+                                                run.actor,
                                             )
                                         }
                                     }
@@ -171,8 +172,9 @@ fun Board(room: Room, target: Route, dept: Department?, frozen: Boolean = false)
                 }
         }
     }
-    if (newIssue)
-        CreateIssue(room, filter ?: index.departments.firstOrNull() ?: return) { newIssue = false }
+    (filter ?: index.departments.firstOrNull())?.let {
+        CreateIssue(room, it, newIssue) { newIssue = false }
+    }
 }
 
 @Composable
