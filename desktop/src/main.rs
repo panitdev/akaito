@@ -1,4 +1,4 @@
-mod local;
+use akaito_desktop::local;
 mod motion;
 mod views;
 

@@ -6,7 +6,7 @@ use std::{
     io,
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
     thread,
     time::Duration,
 };
@@ -45,6 +45,17 @@ pub enum Operation {
 impl Operation {
     pub fn run(self) -> io::Result<()> {
         let home = PathBuf::from(env::var_os("HOME").ok_or(io::ErrorKind::NotFound)?);
+        if let Some(mut daemon) = self.launch(&home, None)? {
+            thread::spawn(move || {
+                let _ = daemon.wait();
+            });
+        }
+        Ok(())
+    }
+
+    /// The caller owns the child for a start. Pass a private state directory
+    /// to exercise the CLI in an isolated simulation with no agent runtime.
+    pub fn launch(self, home: &Path, simulation: Option<&Path>) -> io::Result<Option<Child>> {
         if !home.is_absolute() {
             return Err(io::ErrorKind::InvalidInput.into());
         }
@@ -53,8 +64,14 @@ impl Operation {
         cmd.stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
+        if let Some(dir) = simulation {
+            cmd.env("HOME", home)
+                .env("AKAITO_DAEMON_DIR", dir)
+                .env_remove("AKAITO_CODEX_BIN")
+                .env_remove("AKAITO_FAKE_SCRIPT");
+        }
         match self {
-            Self::Install(path) => return install(Path::new(&path), &directory),
+            Self::Install(path) => return install(Path::new(&path), &directory).map(|_| None),
             Self::Pair { server, code } => {
                 cmd.env("AKAITO_SERVER", server).args(["pair", &code]);
             }
@@ -70,16 +87,13 @@ impl Operation {
                 if child.try_wait()?.is_some() {
                     return Err(io::ErrorKind::Other.into());
                 }
-                thread::spawn(move || {
-                    let _ = child.wait();
-                });
-                return Ok(());
+                return Ok(Some(child));
             }
         }
         if !cmd.status()?.success() {
             return Err(io::ErrorKind::Other.into());
         }
-        Ok(())
+        Ok(None)
     }
 }
 

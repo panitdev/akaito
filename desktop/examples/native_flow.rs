@@ -1,5 +1,5 @@
 //! Run with scripts/native-flow cargo run --locked --manifest-path desktop/Cargo.toml --example native_flow
-use akaito_desktop::{Session, model::Step};
+use akaito_desktop::{Owner, Session, local::Operation, model::Step};
 use serde_json::json;
 use std::{
     env,
@@ -17,6 +17,53 @@ fn wait<T>(mut poll: impl FnMut() -> Option<T>) -> T {
         assert!(Instant::now() < deadline, "native flow timed out");
         sleep(Duration::from_millis(150));
     }
+}
+fn pair_local(api: &Owner, origin: &str) {
+    use std::{fs, os::unix::fs::DirBuilderExt, path::PathBuf, process::Child};
+    struct Machine(PathBuf, Option<Child>);
+    impl Drop for Machine {
+        fn drop(&mut self) {
+            if let Some(child) = self.1.as_mut() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+    let cli = env::var_os("AKAITO_TEST_DAEMON")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/akaito"))
+        .canonicalize()
+        .expect("build the Akaito CLI first");
+    let root = env::temp_dir().join(format!("ak-{}", Uuid::new_v4().simple()));
+    fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
+    let mut machine = Machine(root.clone(), None);
+    let run = |op: Operation| op.launch(&root, Some(&root.join("daemon"))).unwrap();
+    let known = api.index().unwrap().machines;
+    run(Operation::Install(
+        cli.into_os_string().into_string().unwrap(),
+    ));
+    run(Operation::Pair {
+        server: origin.into(),
+        code: api.pair().unwrap().code,
+    });
+    machine.1 = run(Operation::Start);
+    let fresh = wait(|| {
+        api.index()
+            .unwrap()
+            .machines
+            .into_iter()
+            .find(|m| m.status == "online" && !known.iter().any(|old| old.id == m.id))
+    });
+    assert_eq!(fresh.runtimes, ["fake"]);
+    api.revoke(fresh.id).unwrap();
+    assert!(
+        api.index()
+            .unwrap()
+            .machines
+            .iter()
+            .any(|m| m.id == fresh.id && m.status == "revoked")
+    );
 }
 fn main() {
     let var = |name: &str| {
@@ -107,6 +154,7 @@ fn main() {
             .iter()
             .any(|m| m.actor.id == run.actor.id)
     );
+    pair_local(&client, auth.server());
     auth.logout().unwrap();
     assert!(matches!(client.index(), Err(akaito_desktop::Error::Ended)));
 }

@@ -1,4 +1,5 @@
 //! Akaito desktop's origin-bound, in-memory client.
+pub mod local;
 pub mod model;
 
 use model::*;
