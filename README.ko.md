@@ -153,6 +153,56 @@ mkdir "${machine:?}/demo" &&
 `AKAITO_FAKE_SCRIPT`에 [예시 JSON](docs/fake.md) 파일 경로를 지정하세요.
 스크립트의 도구 호출은 **실제로 이슈를 만들고 워크스페이스 데이터를 변경합니다**.
 
+## 네이티브 앱
+
+위에서 만든 계정, 워크스페이스, 부서를 그대로 사용합니다. 같은 서버 주소를
+입력하고 사용자 이름과 비밀번호로 로그인하세요. 두 앱 모두 세션을 메모리에만
+보관합니다. 서버에서 세션을 해지하려면 앱을 닫기 전에 로그아웃하세요. 채팅,
+이슈, 승인 내역은 웹 앱과 공유됩니다. 저장소가 있는 머신에서 별도의 데몬을
+실행해야 합니다.
+
+### GPUI 데스크톱
+
+Linux에서 그래픽 드라이버, Fontconfig, FreeType, XKB와 Wayland 또는 X11
+라이브러리가 있는 그래픽 환경을 사용하세요. 프로젝트 루트에서 실행합니다.
+
+```bash
+cargo build --locked --manifest-path desktop/Cargo.toml
+desktop/target/debug/akaito-desktop
+```
+
+데스크톱 앱에서 `$PWD/target/debug/akaito` 같은 절대 경로를 입력하면 CLI를
+`~/.local/bin/akaito`에 설치하고 머신을 연결한 뒤 데몬을 시작할 수 있습니다.
+`AKAITO_DAEMON_DIR` 설정이 적용됩니다. 저장소도 절대 경로로 등록하세요.
+
+### Android용 Jetpack Compose 앱
+
+`JAVA_HOME`은 JDK 21 경로로, `ANDROID_HOME`은 플랫폼 36.1과 빌드 도구
+36.1.0이 있는 Android SDK 경로로 설정하세요. Gradle 래퍼는 프로젝트에
+포함되어 있습니다.
+
+```bash
+(cd android && ./gradlew assembleDebug)
+```
+
+휴대전화에 `android/build/outputs/apk/debug/akaito-debug.apk`를 설치하세요.
+휴대전화에서 접속할 수 있는 HTTPS 서버 주소를 입력하세요. 휴대전화에서
+루프백 주소는 휴대전화 자체를 가리킵니다.
+
+### 네이티브 앱 검증하기
+
+먼저 위 안내에 따라 서버, 웹 앱, CLI를 빌드하세요. 프로젝트 루트에서 다음
+명령을 하나씩 실행합니다. 연동 테스트마다 별도의 서버, 계정, Git 저장소와
+스크립트로 동작하는 모의 데몬을 사용합니다. 클라이언트가 종료되면 채팅,
+이슈, 승인과 두 번의 실행에 기록된 행위자를 확인합니다.
+
+```bash
+cargo test --manifest-path desktop/Cargo.toml --locked
+scripts/native-flow cargo run --manifest-path desktop/Cargo.toml --locked --example native_flow
+(cd android && ./gradlew lintDebug testDebugUnitTest)
+scripts/native-flow android/gradlew -p android testDebugUnitTest --tests dev.akaito.LiveTest
+```
+
 ## Codex 사용하기
 
 **부서는 보안 경계가 아닙니다.** 에이전트는 데몬을 실행한 운영체제 사용자

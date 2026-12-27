@@ -147,6 +147,55 @@ For a longer demo with approvals, load the [example JSON](docs/fake.md)
 via `AKAITO_FAKE_SCRIPT` at daemon startup in a fresh test workspace.
 Scripted tools **really create issues and change workspace data**.
 
+## Native apps
+
+Use the account, workspace and department you set up above. Enter the same
+server origin and sign in with your username and password. Both apps keep
+the session in memory. Sign out to revoke it before closing. Chat, issues
+and approval decisions are shared with the web app. The standalone daemon
+must be running on the machine that hosts the repository.
+
+### GPUI desktop
+
+On Linux, use a graphical session with GPU drivers, Fontconfig, FreeType,
+XKB and the Wayland or X11 libraries. From the checkout root run
+
+```bash
+cargo build --locked --manifest-path desktop/Cargo.toml
+desktop/target/debug/akaito-desktop
+```
+
+The desktop app can install the CLI from an absolute path such as
+`$PWD/target/debug/akaito` into `~/.local/bin/akaito`, pair it and start it.
+It respects `AKAITO_DAEMON_DIR`. Use absolute paths to register repositories.
+
+### Jetpack Compose for Android
+
+Set `JAVA_HOME` to JDK 21 and `ANDROID_HOME` to an Android SDK with platform
+36.1 and Build Tools 36.1.0. The project includes its Gradle wrapper.
+
+```bash
+(cd android && ./gradlew assembleDebug)
+```
+
+Install `android/build/outputs/apk/debug/akaito-debug.apk` on the phone.
+Use an HTTPS server reachable from the phone. Loopback addresses on the
+phone refer to the phone itself.
+
+### Verify native clients
+
+Build the server, web app and CLI first as above. Run these from the root
+one at a time. Each live test gets its own server, account, Git repository
+and scripted fake daemon. The fixture checks the actor on the chat, issue,
+approval and both attempts after the client exits.
+
+```bash
+cargo test --manifest-path desktop/Cargo.toml --locked
+scripts/native-flow cargo run --manifest-path desktop/Cargo.toml --locked --example native_flow
+(cd android && ./gradlew lintDebug testDebugUnitTest)
+scripts/native-flow android/gradlew -p android testDebugUnitTest --tests dev.akaito.LiveTest
+```
+
 ## Opt in to Codex
 
 **Departments provide no security isolation.** Agents run as the daemon’s

@@ -15,7 +15,10 @@ emulator or device available.
   `AKAITO_TEST_SERVER=../../target/debug/akaito-server AKAITO_TEST_DAEMON=../../target/debug/akaito AKAITO_WEB_DIR=../../web/dist scripts/native-flow --self-test`
   checked password rejection, account isolation, a scripted fake run,
   approval, stop, continuation and attribution. A no-op client failed as
-  intended. Both client flows remain to be proved.
+  intended. Both native API clients have now passed the flow.
+- Desktop 04dd8eb ran `scripts/native-flow cargo run --manifest-path desktop/Cargo.toml --locked --example native_flow`.
+  Android ran `(cd android && ../scripts/native-flow ./gradlew testDebugUnitTest)`.
+  UI implementation and rendered checks are still in progress.
 
 ## Previous milestone · v1 passed, CLI releases
 
