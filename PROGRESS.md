@@ -57,6 +57,9 @@ is pending. No native client changes or live model checks.
   Hide and pause until the same membership is verified. Discard on
   identity loss or malformed data. Format, lint, typecheck and
   `bun run test entry.spec.ts workspace.spec.ts data.spec.ts threads.spec.ts` passed.
+- #10 `./scripts/check-release.js` rejected the old tag-only release
+  condition. The new push-and-tag guard passed that check, actionlint,
+  Prettier, oxlint and `sh -n scripts/check`. No workflow dispatched.
 
 ## Android motion · 2026-12-27 · partial
 
