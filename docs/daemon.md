@@ -21,13 +21,12 @@ must be nonempty UTF-8. An invalid setting stops the command.
 2. `$XDG_DATA_HOME/akaito`
 3. `$HOME/.local/share/akaito`
 
-Choose a short absolute path outside all Git checkouts, without symlinks,
-`..` or a `.git` path component. The CLI checks the data directory and its
-ancestors for a `.git` directory, file or symlink before creating any files.
-The only exception is an empty `.git` directory with no write permissions
-on a separate filesystem mounted read-only. Changing the working directory
-does not change this check. For CLI tests use a short, private `TMPDIR`
-outside all Git checkouts as well.
+Choose a short absolute path without symlinks, `..` or a `.git` path
+component. Keep it outside Git checkouts: it holds this machine's
+credential, which must never be committed. The CLI prints a warning if the
+directory is inside a checkout and continues. It refuses to register a
+repository that contains the data directory or lies inside it. For CLI
+tests use a short, private `TMPDIR`.
 
 The daemon creates the directory with mode `0700` and its SQLite
 database with mode `0600`. Keep the directory private, including backups.
@@ -133,13 +132,11 @@ logs. The relay uses stdout exclusively for protocol traffic.
 2. `$XDG_DATA_HOME/akaito`
 3. `$HOME/.local/share/akaito`
 
-모든 Git 저장소 밖에 있는 짧은 절대 경로를 선택하세요. 경로에 심볼릭 링크,
-`..`, `.git`을 사용할 수 없습니다. 파일을 만들기 전에 데이터 디렉터리와 모든
-상위 디렉터리에 `.git` 디렉터리, 파일 또는 심볼릭 링크가 있는지 확인합니다.
-별도 파일 시스템이 읽기 전용으로 마운트된 빈 `.git` 디렉터리에 쓰기 권한이
-없는 경우에만 예외로 허용합니다. 다른 위치에서 명령을 실행해도 같은 검사를
-거칩니다. CLI 테스트용 `TMPDIR`도 모든 Git 저장소 밖의 짧은 소유자 전용 경로로
-설정하세요.
+짧은 절대 경로를 선택하세요. 경로에 심볼릭 링크, `..`, `.git`을 사용할 수
+없습니다. 이 기기의 인증 정보가 들어 있어 커밋되면 안 되므로 Git 저장소 밖에
+두세요. 저장소 안에 있으면 경고를 출력하고 계속 진행합니다. 데이터 디렉터리를
+포함하거나 그 안에 있는 저장소는 등록할 수 없습니다. CLI 테스트용 `TMPDIR`은
+짧은 소유자 전용 경로로 설정하세요.
 
 데몬이 디렉터리를 `0700`, SQLite 파일을 `0600` 권한으로
 만듭니다. 백업도 소유자만 접근할 수 있게 보호하세요. Unix 소켓 경로에는

@@ -37,6 +37,8 @@ AKAITO_FAKE_SCRIPT   Optional local JSON file for run (default demo).
 AKAITO_CODEX_BIN     Enable Codex with the absolute path to a trusted local executable.
                      Codex를 사용하려면 신뢰하는 로컬 실행 파일의 절대 경로를 지정하세요.";
 
+const CHECKOUT_WARNING: &str = "Warning: the daemon directory is inside a Git repository. It holds this machine's credential, so never commit it. 경고: 데몬 디렉터리가 Git 저장소 안에 있습니다. 이 기기의 인증 정보가 들어 있으므로 커밋하지 마세요.";
+
 #[derive(Debug, thiserror::Error)]
 enum Failure {
     #[error(transparent)]
@@ -158,40 +160,10 @@ fn setting(key: &str) -> Result<Option<String>> {
     }
 }
 
-// Even an incomplete checkout rules out storage. An empty directory
-// mounted read-only from a separate filesystem cannot hold Git metadata.
-fn has_git_marker(dir: &Path) -> bool {
-    use rustix::fs::{
-        AtFlags, Dir, Mode, OFlags, StatVfsMountFlags, fstatvfs, lstat, open, statat,
-    };
-
-    // Never follow a .git symlink or open a linked checkout file. Only
-    // absence permits storage without further checks.
-    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-    let fd = match open(dir.join(".git"), flags, Mode::empty()) {
-        Ok(fd) => fd,
-        Err(error) => return error != rustix::io::Errno::NOENT,
-    };
-    // Look up "." to require search permission as well as read permission.
-    // Use the same descriptor for the mount flags and every directory entry.
-    let (Ok(parent), Ok(meta), Ok(mount)) = (
-        lstat(dir),
-        statat(&fd, ".", AtFlags::empty()),
-        fstatvfs(&fd),
-    ) else {
-        return true;
-    };
-    if meta.st_dev == parent.st_dev
-        || meta.st_mode & 0o222 != 0
-        || !mount.f_flag.contains(StatVfsMountFlags::RDONLY)
-    {
-        return true;
-    }
-    let Ok(mut entries) = Dir::new(fd) else {
-        return true;
-    };
-    entries
-        .any(|entry| !entry.is_ok_and(|entry| matches!(entry.file_name().to_bytes(), b"." | b"..")))
+// Git ignores a .git directory without HEAD, so leftovers do not count.
+fn is_checkout(dir: &Path) -> bool {
+    let git = dir.join(".git");
+    git.is_file() || git.join("HEAD").exists()
 }
 
 async fn open_store(registering: bool) -> Result<Store> {
@@ -214,20 +186,25 @@ async fn open_store(registering: bool) -> Result<Store> {
     // Walk from the root without following symlinks. Check the existing
     // prefixes before Store can create even the first missing directory.
     let mut prefix = PathBuf::new();
+    let mut in_checkout = false;
     for part in dir.components() {
         prefix.push(part);
         match prefix.symlink_metadata() {
-            Ok(meta) if meta.is_dir() && !has_git_marker(&prefix) => {}
+            Ok(meta) if meta.is_dir() => in_checkout |= is_checkout(&prefix),
             Err(e) if e.kind() == ErrorKind::NotFound => break,
             _ => return Err(Failure::Directory),
         }
     }
 
-    // Also forbid placing a checkout inside the daemon directory, even
-    // if the proposed registration root has no valid Git marker yet.
-    let cwd = env::current_dir().map_err(Error::from)?;
-    if (dir.starts_with(&cwd) || cwd.starts_with(&dir)) && (registering || has_git_marker(&cwd)) {
-        return Err(Failure::Directory);
+    // A registered repository and the daemon directory must not overlap.
+    if registering {
+        let cwd = env::current_dir().map_err(Error::from)?;
+        if dir.starts_with(&cwd) || cwd.starts_with(&dir) {
+            return Err(Failure::Directory);
+        }
+    }
+    if in_checkout {
+        let _ = writeln!(io::stderr().lock(), "{CHECKOUT_WARNING}");
     }
     Ok(Store::open(&dir).await?)
 }
