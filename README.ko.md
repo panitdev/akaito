@@ -1,5 +1,10 @@
 # Akaito
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="design/brand/wordmark-dark.svg">
+  <img src="design/brand/wordmark.svg" alt="" width="240">
+</picture>
+
 [English](README.md)
 
 부서 코디네이터와 대화하는 동안 작업자들은 내 머신에서 이슈별로 별도의 Git

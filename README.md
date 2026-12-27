@@ -1,5 +1,10 @@
 # Akaito
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="design/brand/wordmark-dark.svg">
+  <img src="design/brand/wordmark.svg" alt="" width="240">
+</picture>
+
 [한국어](README.ko.md)
 
 Chat with a department’s coordinator while named workers handle coding

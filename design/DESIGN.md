@@ -19,6 +19,7 @@ The open issue is part of the URL, so links and the Back button work. Keep the c
 ## Rules
 
 - **Red means a live thread.** Use `--thread` only for work running now and for the issue that is open. Not for buttons, errors or decoration. Errors use Charlotte's `destructive` with an icon and words.
+- **The logo** is the script wordmark in `design/brand`. Its red thread is the one exception to the rule above and appears only in the README, the app icon and the favicon. Inside the apps, use the single-color wordmark.
 - **Amber means it needs the user:** approvals and reviews. Nothing else.
 - **Shape tells who acted.** Rounded square: coordinator. Outlined circle: worker. Solid circle: person. Hue tells the department. Always write the name, and the role where someone first appears in a thread.
 - Every status has its own glyph and a text label. Never rely on color alone.
