@@ -312,12 +312,14 @@ impl Desktop {
                     },
                 )));
                 if self.view.repository.is_some() {
-                    body = body.child(runtimes.on_change(cx.processor(
-                        |a, value: SharedString, _, cx| {
-                            a.view.runtime = value.to_string();
-                            cx.notify();
-                        },
-                    )));
+                    body = body
+                        .child(title(self.tr("Agent runtime", "에이전트 런타임")))
+                        .child(runtimes.on_change(cx.processor(
+                            |a, value: SharedString, _, cx| {
+                                a.view.runtime = value.to_string();
+                                cx.notify();
+                            },
+                        )));
                 }
             }
             if !has_repo {
@@ -333,29 +335,41 @@ impl Desktop {
                         })
                     }));
             }
-            if let Some(repo) = self.view.repository {
-                let label = if dep.is_some() {
-                    self.tr("Save", "저장")
-                } else {
-                    self.tr("Create department", "부서 만들기")
-                };
-                let save = self.button(label, cx, move |a, _, cx| {
-                    let settings = json!({
-                       "name":a.value("department",cx),
-                       "coordinator_name":a.value("coordinator",cx),
-                       "repository_id":repo,
-                       "runtime":a.view.runtime,
-                       "run_limit":a.value("limit",cx).parse::<u8>().unwrap_or(0),
-                    });
-                    let action = if let Some(id) = route.department {
-                        json!({"action":"update_department","department_id":id,"settings":settings})
-                    } else {
-                        json!({"action":"create_department","settings":settings})
-                    };
-                    a.submit(action, cx);
+            let repo = self.view.repository;
+            let reason = if self.value("department", cx).trim().is_empty() {
+                Some(self.tr("Enter a department name.", "부서 이름을 입력하세요."))
+            } else if repo.is_none() && !has_repo {
+                Some(self.tr("Register a repository first.", "먼저 저장소를 등록하세요."))
+            } else if repo.is_none() {
+                Some(self.tr("Choose a repository.", "저장소를 선택하세요."))
+            } else {
+                None
+            };
+            let label = if dep.is_some() {
+                self.tr("Save", "저장")
+            } else {
+                self.tr("Create department", "부서 만들기")
+            };
+            let save = self.button(label, cx, move |a, _, cx| {
+                let settings = json!({
+                   "name":a.value("department",cx),
+                   "coordinator_name":a.value("coordinator",cx),
+                   "repository_id":repo,
+                   "runtime":a.view.runtime,
+                   "run_limit":a.value("limit",cx).parse::<u8>().unwrap_or(0),
                 });
-                body = body.child(row().child(self.primary(save)));
-            }
+                let action = if let Some(id) = route.department {
+                    json!({"action":"update_department","department_id":id,"settings":settings})
+                } else {
+                    json!({"action":"create_department","settings":settings})
+                };
+                a.submit(action, cx);
+            });
+            body = body.child(
+                row()
+                    .child(self.primary(save).disabled(reason.is_some()))
+                    .children(reason.map(|text| self.small(text))),
+            );
         }
         pane()
             .child(
