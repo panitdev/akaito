@@ -148,3 +148,35 @@ from the phone, looked at by someone who did not write the code. Record each row
 in `PROGRESS.md` as pass, fail or not verified, with the measured value. Still
 screenshots of end states and reading the code are not evidence. Changing a
 number or a row here needs the owner's approval.
+
+## Desktop
+
+Set on 2026-12-27. The GPUI app uses `charlotte-gpui` for its theme, controls,
+menus, dialogs, sidebar, chat, run steps and streaming text, including `labs`.
+It keeps the layout in `layout.html` and the rules above. Akaito's own parts are
+the ones listed under "Components". Do not rebuild a part that Charlotte has. If
+one falls short, record the gap for that repository instead of copying it here.
+
+Where Charlotte defines a motion, use it. The values in "Native motion" cover
+only Akaito's own parts. A row below passes only with the evidence under
+"Android motion acceptance": a test that steps time through intermediate frames,
+and consecutive frames judged by someone who did not write the code. A fade or a
+snap in place of required movement is a fail.
+
+| Interaction | Required | Fails if |
+|---|---|---|
+| Work in progress | Shown inside the control or message it belongs to | A row appears and pushes the window |
+| Open and close an issue | Panes resize continuously; the card's title travels from the card itself, by mouse or keyboard | Widths snap, the whole body fades, or the title starts at the pointer |
+| New message | The sent text leaves the composer and the log moves up once; reading history stays still | List jumps |
+| Streaming | Text appears steadily between network updates, each part fading once | Lumps of text, or finished text dims |
+| Expand and collapse | Follows the measured content height | A fixed height is assumed; a jump at the end |
+| Approval card | Arrives, is decided and settles as one movement | Neighbors jump |
+| Menus and dialogs | Open from their control and close back; focus returns | Appear or vanish at once |
+| Hover, press, selection | Selection stays visible while hovered or pressed | Hover removes the selected background |
+| Interruption | Reversing continues from the shown position | Restart from an end value |
+| Reduced motion | State changes at once | Anything travels |
+
+**Numbers**, in the owner's window, active, at the monitor's own rate, release
+build: at most 5% of frames later than 1.5 refresh intervals during each row
+above, and none over 50 ms. No frames are requested once everything is still.
+The lower rate for an inactive window stays.
