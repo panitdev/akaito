@@ -1,0 +1,4 @@
+#!/bin/sh
+# See docs/native.md. Keep the caller's working directory for the test command.
+set -eu
+exec bun --no-env-file "$(dirname "$0")/native/flow.js" "$@"
