@@ -245,6 +245,8 @@ test("retrying a rename with no coordinator override after a lost receipt", asyn
     await expect(page.getByRole("option", { name: choice })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(select).toContainText(choice);
+    // Radix restores trigger focus asynchronously after the value changes.
+    await expect(select).toBeFocused();
   }
   await page.getByLabel("Issues running at once").fill("3");
   scene.onPost = async (path, route) => {
