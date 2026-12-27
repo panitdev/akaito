@@ -551,6 +551,7 @@ class MotionTest {
                         .getValueFromNanos((i + 1) * 16_000_000L)
                 val x = offset()
                 val v = 1000f * (x - at(0f)) / (at(1000f) - at(0f))
+                println("commit $commit, frame $i: x=$x, velocity=$v")
                 assertEquals("commit $commit frame $i x=$x", 1000f, v, 100f)
             }
             step(600)
@@ -606,5 +607,81 @@ class MotionTest {
             assertTrue("frame $it: $title", title.width > 0f && title.left <= before.left + 1)
         }
         assertTrue(bounds("Other").top < before.top)
+    }
+
+    @Test
+    fun interruptedControls() {
+        var expanded by mutableStateOf(false)
+        c.setContent {
+            AkaitoTheme {
+                Box(Modifier.fillMaxSize()) {
+                    ExpandedMenu(expanded, {}) { repeat(5) { Choice("Room $it", false) {} } }
+                    Box(Modifier.align(Alignment.BottomCenter)) {
+                        BottomBar(Screen.Chat, 2, expanded, {}, {})
+                    }
+                }
+            }
+        }
+        c.waitForIdle()
+        c.mainClock.autoAdvance = false
+        fun tab() = c.onNodeWithTag("selection", true).fetchSemanticsNode().boundsInRoot.left
+        val start = tab()
+        expanded = true
+        step(48)
+        val top = bounds("Room 0").top
+        // Reverse after two moving frames. The frame that consumes the
+        // new target still shows the last sample of the outbound spring.
+        step(32)
+        expanded = false
+        step()
+        fun trajectory(x: Float, end: Float, v: Float) =
+            TargetBasedAnimation(Motion.travel(), Float.VectorConverter, x, end, v)
+        val tabDistance = 3 * 64f
+        val menuDistance = 5 * 48f + 2 * 16f + 72f - 56f
+        val controls =
+            listOf(tabDistance to { tab() - start }, menuDistance to { top - bounds("Room 0").top })
+        for ((d, shown) in controls) assertEquals(
+            trajectory(0f, d, 0f).getValueFromNanos(48_000_000),
+            shown(),
+            1f,
+        )
+        repeat(2) { i ->
+            step()
+            for ((d, shown) in controls) {
+                val outward = trajectory(0f, d, 0f)
+                val x = outward.getValueFromNanos(48_000_000)
+                val v = outward.getVelocityVectorFromNanos(48_000_000).value
+                fun at(speed: Float) =
+                    trajectory(x, 0f, speed).getValueFromNanos((i + 1) * 16_000_000L)
+                val actual = v * (shown() - at(0f)) / (at(v) - at(0f))
+                println("control $d at $i: speed $actual, expected $v")
+                assertEquals(v, actual, v * .1f)
+            }
+        }
+        step(512)
+        assertEquals(start, tab(), 1f)
+        c.onNodeWithText("Room 0").assertDoesNotExist()
+    }
+
+    @Test
+    fun buttonPressHasNoUnanimatedScaleStep() {
+        c.setContent {
+            AkaitoTheme {
+                Box(Modifier.fillMaxWidth().press {}) { Ink("Wide", Modifier.fillMaxWidth()) }
+            }
+        }
+        c.waitForIdle()
+        c.mainClock.autoAdvance = false
+        val before = bounds("Wide").left
+        c.onNodeWithText("Wide").performTouchInput { down(center) }
+        step()
+        val start = bounds("Wide").left
+        step(96)
+        val mid = bounds("Wide").left
+        c.onNodeWithText("Wide").performTouchInput { cancel() }
+        step(320)
+        assertEquals("unanimated initial step", before, start, 1f)
+        assertTrue(mid > start)
+        assertEquals(before, bounds("Wide").left, 1f)
     }
 }

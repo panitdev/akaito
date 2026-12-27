@@ -68,10 +68,19 @@ fun Modifier.press(
                 Motion.press(),
             )
     }
+    // The immediate tint also covers a tap shorter than one frame. Size
+    // starts at rest and responds only to the continuous press spring.
+    val scale by
+        animateFloatAsState(
+            if (!fullRow && enabled && (touching || pressed)) .975f else 1f,
+            Motion.press(),
+            visibilityThreshold = .00005f,
+            label = "press scale",
+        )
     val ink = colors.onSurface
     return sizeIn(minWidth = targetSize, minHeight = targetSize)
         .graphicsLayer {
-            scaleX = if (fullRow) 1f else 1f - .025f * amount.value
+            scaleX = scale
             scaleY = scaleX
             alpha = if (enabled) 1f else .42f
         }

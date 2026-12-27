@@ -95,6 +95,7 @@ class SheetMotionTest {
                     .getValueFromNanos(time)
             val next = offset()
             val measured = 1000f * (next - at(0f)) / (at(1000f) - at(0f))
+            println("sheet $time: velocity=$measured, expected $speed")
             assertEquals(
                 "at $time ns, from $start to $next, target $target",
                 speed,
