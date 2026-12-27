@@ -78,6 +78,8 @@ data class Message(
     val delivery: String,
     val mentions: List<Mention>,
     val created_at: Long,
+    val source_worker_name: String? = null,
+    val source_status: String? = null,
 ) {
     fun text(): String {
         var position = 0

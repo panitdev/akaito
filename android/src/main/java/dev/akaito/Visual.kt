@@ -33,6 +33,9 @@ fun label(status: String): String =
         "queued_message" -> t("Queued for delivery", "전달 대기 중")
         "steer",
         "prompt" -> t("Awaiting delivery", "전달 확인 중")
+        "included" -> t("Passed on with the next run", "다음 작업에 함께 전달됨")
+        "missed" ->
+            t("Not delivered. Continue the work to pass it on.", "전달되지 않았습니다. 작업을 계속하면 함께 전달됩니다.")
         "delivered" -> t("Delivered", "전달됨")
         else -> t("Unknown", "상태 불명")
     }

@@ -91,9 +91,19 @@ class ChatTest {
         val notice =
             message(1, Actor("s", "system", "Akaito"), "Ready for review")
                 .copy(linked_issue_id = issue.id)
-        show(listOf(notice), listOf(issue))
+        val update =
+            notice.copy(
+                id = "m2",
+                created_at = 2000,
+                source_worker_name = "Juniper",
+                source_status = "canceled",
+            )
+        show(listOf(notice, update), listOf(issue))
+        c.onNodeWithText("Simulation · desktop", substring = true).assertIsDisplayed()
+        c.onAllNodesWithText(issue.title).assertCountEquals(1)
+        c.onNodeWithText("#7 · Juniper · Stopped").assertIsDisplayed()
         c.onNodeWithText("In review", useUnmergedTree = true).assertIsDisplayed()
-        c.onNodeWithText(issue.title).performClick()
+        c.onNodeWithText("#7 · Juniper · Stopped").performClick()
         assertEquals(Route(Screen.Issue, "d", "i"), room.route)
     }
 

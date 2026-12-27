@@ -34,7 +34,12 @@ fun ThreadScreen(room: Room, target: Route, dept: Department?, detail: Detail?) 
                     listOfNotNull(
                             coordinator,
                             label("coordinator"),
-                            dept.runtime,
+                            when (dept.runtime) {
+                                "fake" -> t("Simulation", "시뮬레이션")
+                                "codex" -> "Codex"
+                                "opencode" -> "OpenCode"
+                                else -> dept.runtime
+                            },
                             repository.daemon_name,
                         )
                         .joinToString(" · "),
@@ -111,7 +116,7 @@ fun ThreadScreen(room: Room, target: Route, dept: Department?, detail: Detail?) 
                                             else Alignment.Start,
                                         verticalArrangement = Arrangement.spacedBy(Gap.s),
                                     ) {
-                                        if (notice) {
+                                        if (notice && item.linked_issue_id == null) {
                                             val text =
                                                 item.text().ifBlank {
                                                     t("Issue updated", "이슈 업데이트")
@@ -125,7 +130,7 @@ fun ThreadScreen(room: Room, target: Route, dept: Department?, detail: Detail?) 
                                                     " · " +
                                                     localTime(item.created_at)
                                             )
-                                        } else {
+                                        } else if (!notice) {
                                             if (!grouped)
                                                 By(
                                                     item.actor,
@@ -186,27 +191,32 @@ fun ThreadScreen(room: Room, target: Route, dept: Department?, detail: Detail?) 
                                                     )
                                                 issue.origin_message_id == item.id -> Unit
                                                 anchors[id] == item.id -> ChatIssue(issue, ::open)
-                                                else ->
-                                                    Row(
+                                                else -> {
+                                                    val status = item.source_status
+                                                    Ink(
+                                                        listOfNotNull(
+                                                                "#${issue.number}",
+                                                                item.source_worker_name,
+                                                                if (status == null)
+                                                                    t("Issue updated", "이슈 업데이트")
+                                                                else
+                                                                    label(
+                                                                        if (status == "canceled")
+                                                                            "stopped"
+                                                                        else status
+                                                                    ),
+                                                            )
+                                                            .joinToString(" · "),
                                                         Modifier.fillMaxWidth()
                                                             .press(
                                                                 fullRow = true,
                                                                 onClick = ::open,
                                                             ),
-                                                        verticalAlignment =
-                                                            Alignment.CenterVertically,
-                                                        horizontalArrangement =
-                                                            Arrangement.spacedBy(Gap.s),
-                                                    ) {
-                                                        Status(issue.displayStatus)
-                                                        Ink(
-                                                            t(
-                                                                "Open #${issue.number}",
-                                                                "#${issue.number} 열기",
-                                                            ),
-                                                            style = Type.label,
-                                                        )
-                                                    }
+                                                        style = Type.meta,
+                                                        color = muted,
+                                                        maxLines = 1,
+                                                    )
+                                                }
                                             }
                                         }
                                     }
