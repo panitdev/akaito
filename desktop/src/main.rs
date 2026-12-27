@@ -198,6 +198,8 @@ impl Auth {
 struct Desktop {
     auth: Auth,
     storage_warning: bool,
+    /// Prefills sign-in. Survives sign-out, unlike everything in `view`.
+    server: String,
     focus: FocusHandle,
     overlays: Entity<OverlayHost>,
     stack: OverlayStack,
@@ -267,6 +269,7 @@ impl Desktop {
         let app = Self {
             auth: Auth::new(store),
             storage_warning: false,
+            server: "http://localhost:3210".into(),
             focus,
             overlays,
             stack,
@@ -292,6 +295,7 @@ impl Desktop {
         use std::sync::mpsc::TryRecvError;
         while self.auth.store.is_some() {
             match events.try_recv() {
+                Ok(storage::Event::Server(server)) => self.server = server,
                 Ok(storage::Event::Loaded(value)) => {
                     self.auth.loaded(value);
                     self.resume(cx);
@@ -484,6 +488,35 @@ impl Desktop {
             .map(|input| input.read(cx).value(cx).to_string())
             .unwrap_or_default()
     }
+    /// Go straight to the last workspace or the only one. Switch workspace
+    /// returns to the chooser.
+    fn enter(&mut self, session: Session, last: Option<Uuid>, cx: &mut Cx) {
+        self.reset();
+        self.server = session.server().into();
+        self.auth.persist(Command::Server(self.server.clone()));
+        let workspace = last.or(match &session.account().workspaces[..] {
+            [only] => Some(only.id),
+            _ => None,
+        });
+        self.auth.session = Some(session);
+        if let Some(id) = workspace {
+            self.open(id, cx);
+        }
+    }
+    fn open(&mut self, id: Uuid, cx: &mut Cx) {
+        let Some(session) = &self.auth.session else {
+            return;
+        };
+        match session.open(id) {
+            Ok(owner) => {
+                self.reset();
+                self.auth.persist(Command::Workspace(id));
+                self.view.client = Some(owner);
+                self.refresh(cx);
+            }
+            Err(error) => self.failure(error),
+        }
+    }
     fn resume(&mut self, cx: &mut Cx) {
         let Startup::Confirming(saved, workspace) = &self.auth.startup else {
             return;
@@ -494,16 +527,8 @@ impl Desktop {
             cx,
             move || saved.resume(),
             move |app, session, _, cx| {
-                app.reset();
                 app.auth.startup = Startup::Done;
-                if let Some(id) = workspace {
-                    match session.open(id) {
-                        Ok(owner) => app.view.client = Some(owner),
-                        Err(error) => return app.failure(error),
-                    }
-                }
-                app.auth.session = Some(session);
-                app.refresh(cx);
+                app.enter(session, workspace, cx);
             },
         );
     }
@@ -526,10 +551,9 @@ impl Desktop {
         self.task(
             cx,
             move || Session::login(&server, &user, &password),
-            |app, session, _, _| {
-                app.reset();
+            |app, session, _, cx| {
                 app.auth.persist(Command::Save(session.saved()));
-                app.auth.session = Some(session);
+                app.enter(session, None, cx);
             },
         );
     }

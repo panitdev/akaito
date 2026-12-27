@@ -426,14 +426,7 @@ impl Desktop {
                     id.to_string(),
                     workspace.name.clone(),
                     cx,
-                    move |a, _, cx| {
-                        if let Ok(owner) = a.auth.session.as_ref().unwrap().open(id) {
-                            a.reset();
-                            a.auth.persist(Command::Workspace(id));
-                            a.view.client = Some(owner);
-                            a.refresh(cx);
-                        }
-                    },
+                    move |a, _, cx| a.open(id, cx),
                 ));
             }
             form = form
@@ -466,14 +459,9 @@ impl Desktop {
                     }),
                 );
         } else {
+            let server = self.server.clone();
             form = form
-                .child(self.field(
-                    "server",
-                    self.tr("Server", "서버"),
-                    "http://localhost:3210",
-                    w,
-                    cx,
-                ))
+                .child(self.field("server", self.tr("Server", "서버"), &server, w, cx))
                 .child(self.field("user", self.tr("Username", "사용자 이름"), "", w, cx))
                 .child(self.field("password", self.tr("Password", "비밀번호"), "", w, cx))
                 .child(self.primary(self.keyed_button(
