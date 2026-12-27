@@ -1,5 +1,16 @@
 # Akaito progress
 
+## Android · persistent sign-in · 2026-12-28 KST
+
+Owner approved session persistence. The Android record uses AES-GCM with
+a fresh Android Keystore key per login. Only the origin, cookie and expiry
+go into the binary plaintext. The no-backup directory is under the root
+excluded by extraction.xml for both cloud backup and device transfer.
+
+- In android, `TMPDIR=$(mktemp -d /var/tmp/ak.XXXX) ../scripts/native-flow ./gradlew --offline --max-workers=1 testDebugUnitTest --tests '*SessionFileTest' --tests '*LiveTest' --tests '*ApiTest' lintDebug --continue`
+  passed. Six tests included a fresh client restoring the encrypted record
+  against the disposable server. JVM tests substitute an AES key.
+
 ## Android · release shrinking · 2026-12-28 KST
 
 Release enables R8 and resource shrinking. Benchmark inherits both.

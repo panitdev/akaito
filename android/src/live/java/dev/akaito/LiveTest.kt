@@ -1,19 +1,34 @@
 package dev.akaito
 
+import java.io.File
+import javax.crypto.KeyGenerator
 import kotlinx.coroutines.*
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class LiveTest {
+    @get:Rule val temp = TemporaryFolder()
+
     @Test
     fun ownerAndFakeDaemon() = runBlocking {
-        val api = Api(requireNotNull(System.getenv("AKAITO_NATIVE_URL")))
+        val first = Api(requireNotNull(System.getenv("AKAITO_NATIVE_URL")))
         val account =
-            api.login(
+            first.login(
                 requireNotNull(System.getenv("AKAITO_NATIVE_USER")),
                 requireNotNull(System.getenv("AKAITO_NATIVE_PASSWORD")),
             )
         val workspace = account.workspaces.single()
+        val key = KeyGenerator.getInstance("AES").generateKey()
+        val file = File(temp.root, "session")
+        val ticket = checkNotNull(first.ticket)
+        assertTrue(ticket.expires < Long.MAX_VALUE)
+        SessionFile(file) { key }.save(ticket)
+        assertFalse(file.readText().contains(ticket.value))
+        val saved = checkNotNull(SessionFile(file) { key }.read())
+        val api = Api(saved.server)
+        assertEquals(account, api.restore(saved))
         api.select(workspace)
         try {
             withTimeout(90_000) {

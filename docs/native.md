@@ -16,13 +16,28 @@ send Origin matching the server and X-Pyratite-CSRF: 1 with JSON POSTs.
 2. POST /auth/v1/flows/{flow_id}/identify with identifier and csrf_token.
 3. POST /auth/v1/flows/{flow_id}/password with password and csrf_token.
    Expect 200 and a pyratite_session cookie. Use an existing account.
-4. Keep the cookie in memory for that origin only. Drop the password.
-   GET /api/session and select an owned workspace. Send its session's
-   identity_id as X-Akaito-Expected-Identity on API writes.
-5. POST /auth/v1/logout with {} on sign-out. Clear local state even if
-   unreachable. Clear on 401/412 or lost workspace access. Cancel outstanding
-   work and ignore stale results on account, origin or workspace changes.
-   Never log secrets or save them in preferences.
+4. Drop the password. Save only the exact server origin, pyratite_session
+   value and absolute expiry from Max-Age or Expires (Max-Age wins) in
+   secure storage. Never send the cookie to another origin. Without an
+   expiry keep it in memory only. If secure storage is missing, locked
+   or fails, allow sign-in and explain once, without blocking, that it
+   lasts only until the app closes.
+   Confirm with GET /api/session. On startup with an unexpired session,
+   show normal loading until confirmation, without showing sign-in.
+   Reopen the last owned workspace if available, otherwise select the
+   sole workspace or show the picker. Send the confirmed identity_id
+   as X-Akaito-Expected-Identity on API writes. On network failure or
+   5xx during confirmation at startup, keep the session, explain that
+   the server cannot be reached and offer Try again and Sign out.
+5. Delete the local session on sign-out even if POST /auth/v1/logout
+   with {} cannot reach the server. Also delete it on API 401 or 412,
+   lost workspace access, expiry, unreadable storage or before signing
+   in to another account or origin. Cancel outstanding work and ignore
+   stale results across account, origin and workspace changes. A late
+   response must never restore a signed-out session.
+   Keep secrets out of logs, errors, debug output, crash reports,
+   accessibility values and preferences. Preferences may remember the
+   server address and last workspace ID.
 
 ## Updates
 

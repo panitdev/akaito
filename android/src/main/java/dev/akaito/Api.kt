@@ -51,10 +51,13 @@ fun payload(vararg fields: Pair<String, String>) = buildJsonObject {
     fields.forEach { put(it.first, it.second) }
 }
 
-// Each login owns a separate, non-persistent cookie. No shared CookieJar or redirects.
-class Api(server: String) {
+// Each client owns one origin. No shared CookieJar or redirects.
+class Api(server: String, private val calls: Call.Factory = http) {
     private val base = origin(server)
-    @Volatile private var cookie: String? = null
+    @Volatile
+    var ticket: Ticket? = null
+        private set
+
     private var identity: String? = null
     private var active: Workspace? = null
     private var account: Account? = null
@@ -68,7 +71,10 @@ class Api(server: String) {
         login: Boolean = false,
     ): String {
         val builder = Request.Builder().url(base + path).header("Accept", "application/json")
-        cookie?.let { builder.header("Cookie", it) }
+        ticket?.let {
+            if (it.expired) throw SessionEnded()
+            builder.header("Cookie", "pyratite_session=" + it.value)
+        }
         if (data != null) {
             builder
                 .header("Origin", base)
@@ -78,7 +84,7 @@ class Api(server: String) {
                 builder.header("X-Akaito-Expected-Identity", checkNotNull(identity))
             key?.let { builder.header("Idempotency-Key", it) }
         }
-        val call = http.newCall(builder.build())
+        val call = calls.newCall(builder.build())
         return suspendCancellableCoroutine { continuation ->
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(
@@ -102,7 +108,13 @@ class Api(server: String) {
                                                 c.path == "/" &&
                                                 c.value.isNotEmpty()
                                         } ?: throw Rejected(401)
-                                    cookie = "pyratite_session=" + session.value
+                                    ticket =
+                                        Ticket(
+                                            base,
+                                            session.value,
+                                            if (session.persistent) session.expiresAt
+                                            else Long.MAX_VALUE,
+                                        )
                                 }
                                 val source = it.body?.source() ?: throw IOException()
                                 if (source.request(16L * 1024 * 1024 + 1)) throw IOException()
@@ -117,7 +129,7 @@ class Api(server: String) {
     }
 
     suspend fun login(user: String, password: String): Account {
-        check(cookie == null)
+        check(ticket == null)
         val flow = wire.decodeFromString<Flow>(request("/auth/v1/login"))
         require(flow.flow_id.matches(Regex("[a-zA-Z0-9_-]+")))
         val prefix = "/auth/v1/flows/" + flow.flow_id
@@ -127,6 +139,16 @@ class Api(server: String) {
             payload("password" to password, "csrf_token" to flow.csrf_token),
             login = true,
         )
+        return confirm()
+    }
+
+    suspend fun restore(saved: Ticket): Account {
+        require(saved.server == base && ticket == null)
+        ticket = saved
+        return confirm()
+    }
+
+    private suspend fun confirm(): Account {
         val result = wire.decodeFromString<Account>(request("/api/session"))
         identity = id(result.identity_id)
         account = result
@@ -145,7 +167,7 @@ class Api(server: String) {
         try {
             request("/auth/v1/logout", payload())
         } finally {
-            cookie = null
+            ticket = null
             identity = null
             account = null
             active = null
