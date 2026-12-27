@@ -13,6 +13,8 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import dev.akaito.ui.*
 import java.util.Locale
 
@@ -34,7 +36,14 @@ class SpecimenActivity : ComponentActivity() {
             val configuration = LocalConfiguration.current
             val local = Configuration(configuration)
             intent.getStringExtra("language")?.let { local.setLocale(Locale.forLanguageTag(it)) }
-            CompositionLocalProvider(LocalConfiguration provides local) {
+            val scale =
+                intent.getFloatExtra("font", LocalDensity.current.fontScale).coerceIn(1f, 2f)
+            local.fontScale = scale
+            val review = intent.getStringExtra("review")
+            CompositionLocalProvider(
+                LocalConfiguration provides local,
+                LocalDensity provides Density(LocalDensity.current.density, scale),
+            ) {
                 AkaitoTheme(intent.getBooleanExtra("dark", isSystemInDarkTheme())) {
                     Box(
                         Modifier.fillMaxSize()
@@ -42,7 +51,8 @@ class SpecimenActivity : ComponentActivity() {
                             .safeDrawingPadding()
                             .imePadding()
                     ) {
-                        if (intent.getBooleanExtra("motion", false)) MotionSpecimen()
+                        if (review != null) Review(review)
+                        else if (intent.getBooleanExtra("motion", false)) MotionSpecimen()
                         else Specimen(intent.getIntExtra("rows", -1).coerceIn(-1, 500), ::finish)
                     }
                 }
