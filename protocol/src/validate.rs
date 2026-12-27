@@ -232,6 +232,7 @@ impl RuntimeEvent {
                 text(summary)?;
                 require(!summary.trim().is_empty() && *expires_at > 0)
             }
+            Self::RequestWithdrawn { approval_id } => require(!approval_id.is_nil()),
             Self::Usage {
                 input_tokens,
                 output_tokens,

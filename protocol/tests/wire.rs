@@ -147,7 +147,7 @@ fn round_trip_link_messages_in_only_their_direction() {
 fn round_trip_jobs_and_check_flat_start_schema() {
     let worker = work(Job::Start(Box::new(start())));
     let frame: Value = serde_json::from_str(&worker.encode().unwrap()).unwrap();
-    assert_eq!(frame["v"], 1);
+    assert_eq!(frame["v"], 2);
     assert_eq!(frame["message"]["type"], "work");
     let job = &frame["message"]["job"];
     assert_eq!(job["type"], "start");
@@ -219,6 +219,7 @@ fn round_trip_all_runtime_events() {
             summary: "Review".into(),
             expires_at: 1_800_000_000_000,
         },
+        RequestWithdrawn { approval_id: CMD },
         Usage {
             input_tokens: 18,
             output_tokens: 53,
@@ -259,18 +260,18 @@ fn reject_bad_envelopes_unknown_and_duplicate_fields() {
     for raw in [
         r#"[1,{"type":"ack"}]"#,
         r#"{"message":{"type":"ack"}}"#,
-        r#"{"v":1,"v":1,"message":{"type":"ack"}}"#,
-        r#"{"v":1,"message":{"type":"ack"},"message":{"type":"ack"}}"#,
-        r#"{"v":1,"message":{"type":"ack"},"extra":true}"#,
-        r#"{"v":1,"message":["ack"]}"#,
-        r#"{"v":1,"message":{"type":2}}"#,
-        r#"{"v":1,"message":{"type":"work","job":{"type":0}}}"#,
-        r#"{"v":1,"message":{"type":"ack","type":"ack"}}"#,
-        r#"{"v":1,"message":{"type":"ack","actor_id":null}}"#,
-        r#"{"v":1,"message":{"type":"work","job":{"type":"idle","command":"x"}}}"#,
-        r#"{"v":1,"message":{"type":"error","code":{"unauthorized":null}}}"#,
-        r#"{"v":1,"message":{"type":"error","code":"details"}}"#,
-        r#"{"v":1,"message":{"type":"ack"}}{}"#,
+        r#"{"v":2,"v":2,"message":{"type":"ack"}}"#,
+        r#"{"v":2,"message":{"type":"ack"},"message":{"type":"ack"}}"#,
+        r#"{"v":2,"message":{"type":"ack"},"extra":true}"#,
+        r#"{"v":2,"message":["ack"]}"#,
+        r#"{"v":2,"message":{"type":2}}"#,
+        r#"{"v":2,"message":{"type":"work","job":{"type":0}}}"#,
+        r#"{"v":2,"message":{"type":"ack","type":"ack"}}"#,
+        r#"{"v":2,"message":{"type":"ack","actor_id":null}}"#,
+        r#"{"v":2,"message":{"type":"work","job":{"type":"idle","command":"x"}}}"#,
+        r#"{"v":2,"message":{"type":"error","code":{"unauthorized":null}}}"#,
+        r#"{"v":2,"message":{"type":"error","code":"details"}}"#,
+        r#"{"v":2,"message":{"type":"ack"}}{}"#,
     ] {
         assert_eq!(
             Server::decode(raw).err(),
@@ -279,11 +280,11 @@ fn reject_bad_envelopes_unknown_and_duplicate_fields() {
         );
     }
     for raw in [
-        r#"{"v":1,"message":["pair","x","y"]}"#,
-        r#"{"v":1,"message":{"type":"login","token":[1,2,3],"runtimes":[]}}"#,
-        r#"{"v":1,"message":{"type":"pair","code":"x","name":"y","name":"z"}}"#,
-        r#"{"v":1,"message":{"type":"pair","code":"x","name":"y","actor_id":"x"}}"#,
-        r#"{"v":1,"message":{"type":"sync","local":[],"after":null,"after":null}}"#,
+        r#"{"v":2,"message":["pair","x","y"]}"#,
+        r#"{"v":2,"message":{"type":"login","token":[1,2,3],"runtimes":[]}}"#,
+        r#"{"v":2,"message":{"type":"pair","code":"x","name":"y","name":"z"}}"#,
+        r#"{"v":2,"message":{"type":"pair","code":"x","name":"y","actor_id":"x"}}"#,
+        r#"{"v":2,"message":{"type":"sync","local":[],"after":null,"after":null}}"#,
     ] {
         assert_eq!(
             Client::decode(raw).err(),
@@ -291,7 +292,7 @@ fn reject_bad_envelopes_unknown_and_duplicate_fields() {
             "{raw}"
         );
     }
-    let future = r#"{"v":2,"message":{"type":"future"}}"#;
+    let future = r#"{"v":1,"message":{"type":"future"}}"#;
     assert_eq!(
         Client::decode(future).err(),
         Some(WireError::UnsupportedVersion)
@@ -332,14 +333,14 @@ fn reject_nested_positional_records_and_remote_control_fields() {
     let duplicate = frame.replace(r#""title":"#, r#""title":"other","title":"#);
     assert_ne!(duplicate, frame);
     assert!(Server::decode(&duplicate).is_err());
-    let cursor = json!({"v":1,"message":{"type":"sync","local":[[RUN,2,1,true]]}});
+    let cursor = json!({"v":2,"message":{"type":"sync","local":[[RUN,2,1,true]]}});
     assert!(Client::decode(&cursor.to_string()).is_err());
-    let event = json!({"v":1,"message":{
+    let event = json!({"v":2,"message":{
         "type":"event","seq":1,"run_id":RUN,
         "event":{"type":"turn_started","history_lost":false,"can_steer":true,"checkout":["abc","main"]}
     }});
     assert!(Client::decode(&event.to_string()).is_err());
-    let numeric_tag = json!({"v":1, "message": {
+    let numeric_tag = json!({"v":2, "message": {
         "type":"event", "seq":1, "run_id":RUN, "event":{"type":1, "text":"delta"}
     }});
     assert!(Client::decode(&numeric_tag.to_string()).is_err());
@@ -353,7 +354,7 @@ fn exact_secrets_and_bounded_distinct_runtime_lists() {
         json!(vec![256; 32]),
         json!("token"),
     ] {
-        let value = json!({"v":1,"message":{"type":"login","token":token,"runtimes":["fake"]}});
+        let value = json!({"v":2,"message":{"type":"login","token":token,"runtimes":["fake"]}});
         assert!(Client::decode(&value.to_string()).is_err());
     }
     for runtimes in [
@@ -361,10 +362,10 @@ fn exact_secrets_and_bounded_distinct_runtime_lists() {
         json!([{"codex":null}]),
         json!(["shell"]),
     ] {
-        let value = json!({"v":1,"message":{"type":"login","token":SECRET,"runtimes":runtimes}});
+        let value = json!({"v":2,"message":{"type":"login","token":SECRET,"runtimes":runtimes}});
         assert!(Client::decode(&value.to_string()).is_err());
     }
-    let bad = r#"{"v":1,"message":{"type":"pair","code":"sensitive","name":""}}"#;
+    let bad = r#"{"v":2,"message":{"type":"pair","code":"sensitive","name":""}}"#;
     let error = Client::decode(bad).err().unwrap();
     assert_eq!(error.to_string(), "invalid_input");
     assert_eq!(ErrorCode::from(error), ErrorCode::InvalidInput);
@@ -435,7 +436,7 @@ fn cursors_and_sequences_are_bounded_and_consistent() {
             event: usage.clone(),
         };
         assert!(bad.encode().is_err());
-        assert!(Client::decode(&json!({"v":1,"message":bad}).to_string()).is_err());
+        assert!(Client::decode(&json!({"v":2,"message":bad}).to_string()).is_err());
     }
     assert!(
         event(RuntimeEvent::Usage {
@@ -467,7 +468,7 @@ fn text_limits_count_scalars_and_reject_excess_in_both_directions() {
     let bad = delta(MAX_TEXT_CHARS + 1);
     assert_eq!(bad.encode().err(), Some(WireError::TooLarge));
     assert_eq!(
-        Client::decode(&json!({"v":1,"message":bad}).to_string()).err(),
+        Client::decode(&json!({"v":2,"message":bad}).to_string()).err(),
         Some(WireError::TooLarge)
     );
     let mut job = start();
@@ -477,7 +478,7 @@ fn text_limits_count_scalars_and_reject_excess_in_both_directions() {
     let too_much = work(Job::Start(Box::new(job)));
     assert_eq!(too_much.encode().err(), Some(WireError::TooLarge));
     assert_eq!(
-        Server::decode(&json!({"v":1,"message":too_much}).to_string()).err(),
+        Server::decode(&json!({"v":2,"message":too_much}).to_string()).err(),
         Some(WireError::TooLarge)
     );
     assert!(
@@ -589,7 +590,7 @@ fn terminal_fields_reject_unprepared_controls_and_excess() {
         ] {
             let request = event(bad);
             assert_eq!(request.encode().err(), Some(expected));
-            let frame = json!({"v":1, "message":request}).to_string();
+            let frame = json!({"v":2, "message":request}).to_string();
             assert_eq!(Client::decode(&frame).err(), Some(expected));
         }
     }
@@ -604,7 +605,7 @@ fn terminal_fields_reject_unprepared_controls_and_excess() {
 fn zero_cursors_cannot_continue_turns_and_issue_titles_are_single_lines() {
     let reject = |reply: Server| {
         assert_eq!(reply.encode().err(), Some(WireError::InvalidInput));
-        let raw = json!({"v":1, "message":reply}).to_string();
+        let raw = json!({"v":2, "message":reply}).to_string();
         assert_eq!(Server::decode(&raw).err(), Some(WireError::InvalidInput));
     };
     for cursor in [0, 1] {
@@ -661,7 +662,7 @@ fn input_notices_are_bounded_system_objects_on_prompts_only() {
     server(input(InputMode::Prompt, vec![notice.clone(); MAX_RECENT]));
     let reject = |job: Server, error| {
         assert_eq!(job.encode().err(), Some(error));
-        let raw = json!({"v": 1, "message": job}).to_string();
+        let raw = json!({"v": 2, "message": job}).to_string();
         assert_eq!(Server::decode(&raw).err(), Some(error));
     };
     reject(

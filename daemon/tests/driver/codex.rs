@@ -8,7 +8,7 @@ use std::{
 };
 
 use akaito_daemon::runtime::mcp::{SECRET_ENV, SOCKET_ENV};
-use akaito_protocol::{Runtime, Start};
+use akaito_protocol::{IssueContext, Role, Runtime, Start};
 use serde_json::Value;
 use tokio::{
     io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader},
@@ -48,13 +48,13 @@ async fn a_remote_start_cannot_enable_an_external_program() {
     assert!(!f.store.dir().join("worktrees").exists());
 }
 
-async fn read(reader: &mut (impl AsyncBufRead + Unpin)) -> Value {
+pub(super) async fn read(reader: &mut (impl AsyncBufRead + Unpin)) -> Value {
     let mut line = String::new();
     assert!(reader.read_line(&mut line).await.unwrap() > 0);
     serde_json::from_str(&line).unwrap()
 }
 
-async fn send(writer: &mut (impl AsyncWrite + Unpin), message: Value) {
+pub(super) async fn send(writer: &mut (impl AsyncWrite + Unpin), message: Value) {
     writer
         .write_all(format!("{message}\n").as_bytes())
         .await
@@ -62,7 +62,7 @@ async fn send(writer: &mut (impl AsyncWrite + Unpin), message: Value) {
 }
 
 // Run the real relay with exactly the settings the adapter sent to the peer.
-async fn inventory(settings: &Value) -> (Child, Value) {
+async fn inventory(settings: &Value, role: Role) -> (Child, Value) {
     assert_eq!(settings["command"], DAEMON);
     assert_eq!(settings["args"], json!(["mcp"]));
     let mut child = Command::new(DAEMON)
@@ -97,15 +97,24 @@ async fn inventory(settings: &Value) -> (Child, Value) {
     for tool in listed["result"]["tools"].as_array().unwrap() {
         tools[tool["name"].as_str().unwrap()] = tool.clone();
     }
-    assert_eq!(tools.as_object().unwrap().len(), 7);
-    assert_eq!(tools["list_issues"]["name"], "list_issues");
+    match role {
+        Role::Coordinator => {
+            assert_eq!(tools.as_object().unwrap().len(), 7);
+            assert_eq!(tools["list_issues"]["name"], "list_issues");
+        }
+        Role::Worker => {
+            assert_eq!(tools.as_object().unwrap().len(), 3);
+            assert_eq!(tools["request_review"]["name"], "request_review");
+        }
+    }
     (child, tools)
 }
 
-async fn app_server(
+pub(super) async fn app_server(
     socket: &UnixListener,
     cwd: &Path,
     thread: Uuid,
+    role: Role,
 ) -> (BufReader<UnixStream>, Child) {
     let mut peer = BufReader::new(socket.accept().await.unwrap().0);
     let mut nonce = [0; 64];
@@ -121,12 +130,15 @@ async fn app_server(
     assert_eq!(read(&mut peer).await["method"], "initialized");
     assert_eq!(read(&mut peer).await["method"], "mcpServerStatus/list");
     // Initial discovery can exceed the active operation timeout.
-    sleep(Duration::from_millis(5200)).await;
+    if role == Role::Coordinator {
+        sleep(Duration::from_millis(5200)).await;
+    }
     send(peer.get_mut(), json!({"id":2,"result":{"data":[]}})).await;
     let request = read(&mut peer).await;
     assert_eq!(request["method"], "thread/start");
     assert_eq!(request["params"]["cwd"], json!(cwd));
-    let (relay, tools) = inventory(&request["params"]["config"]["mcp_servers"]["akaito"]).await;
+    let (relay, tools) =
+        inventory(&request["params"]["config"]["mcp_servers"]["akaito"], role).await;
     send(
         peer.get_mut(),
         json!({"id":3,"result":{
@@ -159,23 +171,29 @@ async fn app_server(
     (peer, relay)
 }
 
-#[tokio::test]
-async fn opt_in_selects_only_codex_jobs_and_never_confirms_stop_from_interrupt_or_exit() {
-    timeout(Duration::from_secs(20), async {
-        let f = Fixture::new().await;
-        let mut start = f.register("project").await;
-        let home = f.store.dir().parent().unwrap();
-        fs::set_permissions(home, fs::Permissions::from_mode(0o700)).unwrap();
-        let socket = UnixListener::bind(home.join("socket")).unwrap();
-        fs::set_permissions(home.join("socket"), fs::Permissions::from_mode(0o600)).unwrap();
-        let script = home.join("fake.json");
-        fs::write(&script, json!({"coordinator":[[finish()]]}).to_string()).unwrap();
-        let bin = home.join("installed codex");
-        symlink(DAEMON, home.join("relay")).unwrap();
-        symlink("peer", &bin).unwrap();
-        fs::write(
-            home.join("peer"),
-            r#"#!/bin/sh
+pub(super) async fn login(f: &Fixture) -> Peer {
+    let mut peer = f.accept_with(vec![Runtime::Fake, Runtime::Codex]).await;
+    peer.send(Server::Welcome {
+        workspace_id: f.pairing.workspace_id,
+        daemon_id: f.pairing.daemon_id,
+    })
+    .await;
+    peer
+}
+
+pub(super) async fn start_daemon(f: &Fixture, start: &Start) -> (Child, UnixListener, Peer) {
+    let home = f.store.dir().parent().unwrap();
+    fs::set_permissions(home, fs::Permissions::from_mode(0o700)).unwrap();
+    let socket = UnixListener::bind(home.join("socket")).unwrap();
+    fs::set_permissions(home.join("socket"), fs::Permissions::from_mode(0o600)).unwrap();
+    let script = home.join("fake.json");
+    fs::write(&script, json!({"coordinator":[[finish()]]}).to_string()).unwrap();
+    let bin = home.join("installed codex");
+    symlink(DAEMON, home.join("relay")).unwrap();
+    symlink("peer", &bin).unwrap();
+    fs::write(
+        home.join("peer"),
+        r#"#!/bin/sh
 set -eu
 test "$1" = app-server && test "$2" = --stdio
 test -z "${AKAITO_CODEX_BIN+x}${AKAITO_DAEMON_DIR+x}${AKAITO_FAKE_SCRIPT+x}"
@@ -184,35 +202,54 @@ export AKAITO_MCP_SOCKET="$HOME/socket"
 export AKAITO_MCP_SECRET=0000000000000000000000000000000000000000000000000000000000000000
 exec "$HOME/relay" mcp
 "#,
-        )
+    )
+    .unwrap();
+    fs::set_permissions(&bin, fs::Permissions::from_mode(0o700)).unwrap();
+    let daemon = Command::new(DAEMON)
+        .arg("run")
+        .current_dir(home)
+        .env_clear()
+        .env("HOME", home)
+        .env("PATH", "/usr/bin:/bin")
+        .env("AKAITO_DAEMON_DIR", f.store.dir())
+        .env("AKAITO_CODEX_BIN", &bin)
+        .env("AKAITO_FAKE_SCRIPT", script)
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
         .unwrap();
-        fs::set_permissions(&bin, fs::Permissions::from_mode(0o700)).unwrap();
-        let daemon = Command::new(DAEMON)
-            .arg("run")
-            .current_dir(home)
-            .env_clear()
-            .env("HOME", home)
-            .env("PATH", "/usr/bin:/bin")
-            .env("AKAITO_DAEMON_DIR", f.store.dir())
-            .env("AKAITO_CODEX_BIN", &bin)
-            .env("AKAITO_FAKE_SCRIPT", script)
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .unwrap();
-        let mut peer = f.accept_with(vec![Runtime::Fake, Runtime::Codex]).await;
-        peer.send(Server::Welcome {
-            workspace_id: f.pairing.workspace_id,
-            daemon_id: f.pairing.daemon_id,
-        })
-        .await;
-        assert!(peer.local(None).await.is_empty());
-        peer.send(Server::Synced {
-            runs: vec![],
-            next: None,
-        })
-        .await;
-        peer.registration(&start, "project").await;
+    let mut peer = login(f).await;
+    assert!(peer.local(None).await.is_empty());
+    peer.send(Server::Synced {
+        runs: vec![],
+        next: None,
+    })
+    .await;
+    peer.registration(start, "project").await;
+    (daemon, socket, peer)
+}
+
+pub(super) async fn worker(f: &Fixture) -> Start {
+    let mut start = f.register("project").await;
+    start.runtime = Runtime::Codex;
+    start.role = Role::Worker;
+    start.issue = Some(IssueContext {
+        id: Uuid::new_v4(),
+        worktree_id: Uuid::new_v4(),
+        number: 1,
+        title: "Fixture".into(),
+        body: "Worker test".into(),
+    });
+    start
+}
+
+#[tokio::test]
+async fn opt_in_selects_only_codex_jobs_and_never_confirms_stop_from_interrupt_or_exit() {
+    timeout(Duration::from_secs(20), async {
+        let f = Fixture::new().await;
+        let mut start = f.register("project").await;
+        let home = f.store.dir().parent().unwrap();
+        let (daemon, socket, mut peer) = start_daemon(&f, &start).await;
         peer.launch(&start).await;
         assert!(matches!(
             peer.event(start.run_id, 1).await,
@@ -242,7 +279,7 @@ exec "$HOME/relay" mcp
             .join("worktrees")
             .join(start.session_id.to_string());
         let thread = Uuid::new_v4();
-        let (mut native, mut relay) = app_server(&socket, &cwd, thread).await;
+        let (mut native, mut relay) = app_server(&socket, &cwd, thread, start.role).await;
         assert!(matches!(peer.event(run_id, 1).await,
             RuntimeEvent::TurnStarted { native_ref: Some(id), can_steer: true, .. }
             if id == thread.to_string()));
@@ -322,4 +359,51 @@ exec "$HOME/relay" mcp
     })
     .await
     .unwrap();
+}
+
+#[tokio::test]
+async fn withdrawal_replays_then_the_worker_finishes_without_a_receipt() {
+    timeout(Duration::from_secs(12), async {
+        let f = Fixture::new().await;
+        let start = worker(&f).await;
+        let run_id = start.run_id;
+        let (mut daemon, socket, mut peer) = start_daemon(&f, &start).await;
+        peer.launch(&start).await;
+        let thread = Uuid::new_v4();
+        let cwd = f.store.dir().join("worktrees").join(start.issue.as_ref().unwrap().worktree_id.to_string());
+        let (mut native, mut relay) = app_server(&socket, &cwd, thread, start.role).await;
+        assert!(matches!(peer.event(run_id, 1).await, RuntimeEvent::TurnStarted { .. }));
+        send(native.get_mut(),json!({"id":11,"method":"item/commandExecution/requestApproval",
+             "params":{"threadId":thread,"turnId":"turn-1","itemId":"cmd","startedAtMs":akaito_daemon::now_ms(),
+             "cwd":cwd,"command":"printf test"}})).await;
+        async fn next(peer: &mut Peer) -> (i64, RuntimeEvent) {
+            loop {
+                match peer.read().await {
+                    Client::Poll {..} => peer.send(Server::Work{job:Job::Idle{}}).await,
+                    Client::Event {seq,event,..} => return (seq,event),
+                    _ => panic!("unexpected delivery receipt"),
+                }
+            }
+        }
+        let (2,RuntimeEvent::RequestPending{approval_id,..}) = next(&mut peer).await else {panic!("missing approval")};
+        peer.send(Server::EventAck{run_id,cursor:2,turn_continues:false}).await;
+        send(native.get_mut(),json!({"method":"serverRequest/resolved","params":{"threadId":thread,"requestId":11}})).await;
+        send(native.get_mut(),json!({"method":"turn/completed","params":{
+            "threadId":thread,"turn":{"id":"turn-1","status":"completed","items":[]}
+        }})).await;
+        let (3,event) = next(&mut peer).await else {panic!("sequence")};
+        let expected = json!({"type":"request_withdrawn","approval_id":approval_id});
+        assert_eq!(serde_json::to_value(event).unwrap(),expected);
+        drop(peer);
+        let mut peer = login(&f).await;
+        peer.local(None).await;
+        peer.send(Server::Synced{runs:vec![RemoteCursor{run_id,status:RunStatus::WaitingApproval,cursor:2,turn_continues:false}],next:None}).await;
+        peer.registration(&start,"project").await;
+        assert_eq!(serde_json::to_value(peer.event(run_id,3).await).unwrap(),expected);
+        assert!(matches!(peer.event(run_id,4).await,RuntimeEvent::TurnFinished{outcome:Outcome::Succeeded,..}));
+        peer.revoke().await;
+        assert!(!daemon.wait().await.unwrap().success());
+        assert!(relay.wait().await.unwrap().success());
+        assert_eq!(journal::state(&f.store,run_id).await.unwrap().unwrap().phase, Phase::Terminal);
+    }).await.unwrap();
 }

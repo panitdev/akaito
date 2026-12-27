@@ -53,6 +53,7 @@ const pending: Approval = {
   decision: null,
   decided_by: null,
   decided_at: null,
+  withdrawn_at: null,
   responded_at: null,
   allowed: null,
 };

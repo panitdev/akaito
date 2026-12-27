@@ -132,6 +132,9 @@ impl From<RuntimeEvent> for ProgressEvent {
                 summary,
                 expires_at,
             },
+            RuntimeEvent::RequestWithdrawn { approval_id } => Self::RequestWithdrawn {
+                approval_id: approval_id.to_string(),
+            },
             RuntimeEvent::Usage {
                 input_tokens,
                 output_tokens,

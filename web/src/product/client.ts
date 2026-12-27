@@ -281,6 +281,9 @@ function approval(a: Approval, owner: string) {
     !label(a.summary) ||
     !integer(a.created_at) ||
     !integer(a.expires_at) ||
+    !time(a.withdrawn_at) ||
+    (a.withdrawn_at !== null &&
+      (a.decision === null || a.responded_at !== null)) ||
     !time(a.responded_at) ||
     !(
       a.allowed === null ||
@@ -323,6 +326,8 @@ function progress(e: ProgressEvent) {
         label(e.summary) &&
         integer(e.expires_at)
       );
+    case "request_withdrawn":
+      return id(e.approval_id);
     case "usage":
       return integer(e.input_tokens) && integer(e.output_tokens);
     case "turn_finished":

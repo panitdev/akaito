@@ -13,7 +13,7 @@ pub use codec::WireError;
 pub use validate::terminal_text;
 
 pub const LINK_PATH: &str = "/daemon/v1/link";
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 pub const MAX_FRAME_BYTES: usize = 8 * 1024 * 1024;
 pub const PAGE_SIZE: usize = 64;
 pub const MAX_RECENT: usize = 16;
@@ -239,6 +239,9 @@ pub enum RuntimeEvent {
         kind: String,
         summary: String,
         expires_at: i64,
+    },
+    RequestWithdrawn {
+        approval_id: Uuid,
     },
     Usage {
         input_tokens: i64,

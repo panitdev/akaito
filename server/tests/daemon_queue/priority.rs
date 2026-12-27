@@ -166,3 +166,55 @@ async fn expiry_is_scoped_to_the_authenticated_machine_and_preserves_a_late_huma
         ]
     );
 }
+
+#[tokio::test]
+async fn withdrawal_replays_without_a_receipt_and_unblocks_the_machine() {
+    let (_dir, pool) = database().await;
+    let machine = Machine::create(&pool).await;
+    let (run, _) = machine.chat("home").await;
+    let start = machine.next().await;
+    assert_eq!(machine.ack(&start, 1).await, Ok(true));
+    machine.send(run, 1, turn(&start, false)).await;
+    let (_, follow) = machine.chat("follow").await;
+    let worker = machine.start(machine.issue().await).await;
+    let first = allow(&machine, run, 2).await;
+    let second = allow(&machine, run, 3).await;
+    let response = |approval_id| Job::Respond {
+        run_id: run,
+        approval_id,
+        allow: true,
+    };
+    assert!(machine.job(true, &[]).await == response(first));
+
+    let withdrawn = RuntimeEvent::RequestWithdrawn { approval_id: first };
+    for _ in 0..2 {
+        machine.send(run, 4, withdrawn.clone()).await;
+        assert_eq!(machine.status(run).await, RunStatus::WaitingApproval);
+        assert!(machine.job(true, &[]).await == response(second));
+    }
+    assert_eq!(
+        response_ack(&pool, machine.link, run, first, true).await,
+        Err(NotFound)
+    );
+    let state: (String, bool, bool, bool) = sqlx::query_as(
+        "SELECT decision, withdrawn_at IS NOT NULL, responded_at IS NULL, allowed IS NULL
+         FROM approval WHERE id = ?",
+    )
+    .bind(first.to_string())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(state, ("allow_once".into(), true, true, true));
+    response_ack(&pool, machine.link, run, second, true)
+        .await
+        .unwrap();
+    assert_eq!(machine.status(run).await, RunStatus::Running);
+    assert!(machine.send(run, 5, finish(Outcome::Succeeded)).await);
+    assert!(matches!(machine.job(true, &[]).await, Job::Input {
+        run_id, message_id, mode: InputMode::Prompt, ..
+    } if (run_id, message_id) == (run, follow)));
+    input_ack(&pool, machine.link, run, follow).await.unwrap();
+    let next = machine.next().await;
+    assert_eq!(next.run_id, worker);
+    assert_eq!(machine.ack(&next, 2).await, Ok(true));
+}

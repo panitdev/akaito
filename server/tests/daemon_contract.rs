@@ -270,13 +270,14 @@ fn approval_pages_and_decisions_share_the_public_record() {
         decision: None,
         decided_by: None,
         decided_at: None,
+        withdrawn_at: None,
         responded_at: None,
         allowed: None,
     };
     let mut expected = json!({
         "id":ID, "run_id":OTHER, "issue_id":null, "department_id":ID, "actor_id":OTHER,
         "kind":"command", "summary":"테스트 실행", "created_at":1, "expires_at":50,
-        "decision":null, "decided_by":null, "decided_at":null, "responded_at":null, "allowed":null
+        "decision":null, "decided_by":null, "decided_at":null, "withdrawn_at":null, "responded_at":null, "allowed":null
     });
     let page = Page {
         items: vec![&approval],
@@ -337,6 +338,9 @@ fn progress_allows_only_display_fields_for_every_event_and_terminal_outcome() {
             summary: "Run tests".into(),
             expires_at: 100,
         },
+        ProgressEvent::RequestWithdrawn {
+            approval_id: ID.into(),
+        },
         ProgressEvent::Usage {
             input_tokens: 0,
             output_tokens: 12,
@@ -355,6 +359,7 @@ fn progress_allows_only_display_fields_for_every_event_and_terminal_outcome() {
         json!({"type":"tool_updated","summary":"Parsed"}),
         json!({"type":"tool_finished","summary":"Ready"}),
         json!({"type":"request_pending","approval_id":ID,"kind":"command","summary":"Run tests","expires_at":100}),
+        json!({"type":"request_withdrawn","approval_id":ID}),
         json!({"type":"usage","input_tokens":0,"output_tokens":12}),
         json!({"type":"turn_finished","outcome":"succeeded"}),
         json!({"type":"runtime_disconnected","proven_stopped":false}),

@@ -160,6 +160,7 @@ pub struct ApprovalView {
     pub decision: Option<RecordedDecision>,
     pub decided_by: Option<String>,
     pub decided_at: Option<i64>,
+    pub withdrawn_at: Option<i64>,
     pub responded_at: Option<i64>,
     pub allowed: Option<bool>,
 }
@@ -215,6 +216,9 @@ pub enum ProgressEvent {
         kind: String,
         summary: String,
         expires_at: i64,
+    },
+    RequestWithdrawn {
+        approval_id: String,
     },
     Usage {
         input_tokens: i64,

@@ -19,6 +19,7 @@ const FILE: &str = "item/fileChange/requestApproval";
 const MCP: &str = "mcpServer/elicitation/request";
 
 pub(super) struct Request {
+    approval_id: Uuid,
     id: Value,
     pub item: String,
     pub changed: bool,
@@ -320,9 +321,11 @@ impl Session {
         if summary.chars().count() > MAX_TEXT_CHARS {
             return self.decline(method, id).await;
         }
+        let approval_id = Uuid::new_v4();
         self.requests.insert(
             native_id.clone(),
             Request {
+                approval_id,
                 id: id.clone(),
                 item,
                 changed: false,
@@ -332,7 +335,7 @@ impl Session {
         );
         self.context
             .emit(RuntimeEvent::RequestPending {
-                approval_id: Uuid::new_v4(),
+                approval_id,
                 native_id,
                 kind: kind.into(),
                 summary,
@@ -341,14 +344,20 @@ impl Session {
             .await
     }
 
-    pub(super) fn resolved(&mut self, params: &Value) -> Result<String, Error> {
+    pub(super) async fn resolved(&mut self, params: &Value) -> Result<String, Error> {
         let id = request_id(&params["requestId"])?;
         if !self.seen.contains(&id) {
             return Err(LOST);
         }
         // Also withdraw unsolicited native cancellations. A late human
         // response will then return TooLate and cannot create a receipt.
-        self.requests.remove(&id);
+        if let Some(request) = self.requests.remove(&id) {
+            self.context
+                .emit(RuntimeEvent::RequestWithdrawn {
+                    approval_id: request.approval_id,
+                })
+                .await?;
+        }
         Ok(id)
     }
 
@@ -392,6 +401,9 @@ impl Session {
                 .write(json!({"id":request.id,"result":result}))
                 .await?;
         }
+        // Only this request now awaits confirmation. Resolutions for other
+        // requests during the wait are still unsolicited withdrawals.
+        self.requests.remove(native_id);
         loop {
             let (frame, _) = self.pipe.read().await?;
             if self.receive(&frame).await?.as_deref() == Some(native_id) {

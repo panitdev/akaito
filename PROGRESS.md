@@ -11,7 +11,15 @@ is pending. No native client changes or live model checks.
   nonblocking, atomic grant write. Keep the result of an earlier write.
   `cargo test --locked -p akaito-daemon --lib --test codex --test runner --test driver`
   passed, including both orders.
-
+- #2 reproduced a disconnected worker, a stale inbox and a blocked queue.
+  Wire envelope v2 carries an ordered withdrawal. Both stores keep the
+  human decision separate from any native receipt. Reconnect uses the
+  withdrawal sequence to match the server cursor. The web history shows
+  the withdrawal in both languages.
+  `cargo test --locked -p akaito-protocol`, daemon driver, journal, runner,
+  Codex, link and store tests, server daemon suites and HTTP tests and
+  `bun run test approvals.spec.ts client.spec.ts data.spec.ts labels.spec.ts threads.spec.ts`
+  cover replay, the next approval, input and start, and stale controls.
 ## Android motion · 2026-12-27 · partial
 
 - S10 benchmark (release settings, debug signature, same ID), Backend #2.

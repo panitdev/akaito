@@ -154,10 +154,12 @@ impl Driver {
                          LEFT JOIN command c USING (workspace_id,run_id,id)
                          WHERE a.workspace_id=(SELECT workspace_id FROM machine)
                            AND a.run_id=?1 AND coalesce(c.acked,0)=0
+                           AND (a.withdrawn_seq IS NULL OR a.withdrawn_seq>?2)
                            AND a.id NOT IN (
                              SELECT coalesce(json_extract(payload,'$.approval_id'),'')
                              FROM run_event WHERE workspace_id=(SELECT workspace_id FROM machine)
-                               AND run_id=?1 AND seq>?2)",
+                               AND run_id=?1 AND seq>?2
+                               AND json_extract(payload,'$.type')='request_pending')",
                     )
                     .bind(id.to_string())
                     .bind(remote.cursor)

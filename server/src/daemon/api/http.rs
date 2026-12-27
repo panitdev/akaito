@@ -84,7 +84,7 @@ async fn events(
 
 const FIELDS: &str = "
     a.id, a.run_id, r.issue_id, r.department_id, r.actor_id, a.kind, a.summary,
-    a.created_at, a.expires_at, a.decision, a.decided_by, a.decided_at, a.responded_at, a.allowed";
+    a.created_at, a.expires_at, a.decision, a.decided_by, a.decided_at, a.withdrawn_at, a.responded_at, a.allowed";
 
 const APPROVALS: &str = "
     FROM approval a JOIN run r ON r.workspace_id = a.workspace_id AND r.id = a.run_id

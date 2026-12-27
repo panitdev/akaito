@@ -452,6 +452,7 @@ export function sample() {
     decision: null,
     decided_at: null,
     decided_by: null,
+    withdrawn_at: null,
     responded_at: null,
     allowed: null,
   };

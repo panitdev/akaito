@@ -253,6 +253,10 @@ async fn withdrawn_approval_cannot_be_answered() {
     peer.send(command(&run, json!(27))).await;
     let (native, _) = pending(&mut run, "command").await;
     peer.send(resolved(json!(27))).await;
+    assert!(matches!(
+        run.event().await,
+        RuntimeEvent::RequestWithdrawn { .. }
+    ));
     // A later event proves the withdrawal has been processed.
     peer.send(scoped(
         "item/agentMessage/delta",

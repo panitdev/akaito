@@ -144,7 +144,7 @@ impl Response {
              FROM command c JOIN approval a USING (workspace_id,id,run_id)
              JOIN run r ON r.workspace_id=c.workspace_id AND r.id=c.run_id
              WHERE c.workspace_id=? AND c.run_id=? AND c.id=? AND c.kind='respond'
-               AND c.completed=0 AND a.responded=0 AND a.native_id=? AND a.expires_at=?
+               AND c.completed=0 AND a.responded=0 AND a.withdrawn_seq IS NULL AND a.native_id=? AND a.expires_at=?
                AND r.phase='launched'",
         )
         .bind(workspace)
@@ -199,7 +199,7 @@ pub async fn due_denial(
     }
     let id: Option<String> = sqlx::query_scalar(
         "SELECT a.id FROM approval a JOIN run r ON r.workspace_id=a.workspace_id AND r.id=a.run_id
-         WHERE a.workspace_id=? AND a.run_id=? AND a.responded=0 AND r.phase='launched'
+         WHERE a.workspace_id=? AND a.run_id=? AND a.responded=0 AND a.withdrawn_seq IS NULL AND r.phase='launched'
            AND (a.expires_at<=? OR r.stopping=1)
            AND NOT EXISTS (SELECT 1 FROM command c WHERE c.workspace_id=a.workspace_id AND c.id=a.id)
          ORDER BY a.expires_at,a.id LIMIT 1",
@@ -254,7 +254,7 @@ async fn claim(
     let (native_id, expires_at, stopping): (String, i64, bool) = sqlx::query_as(
         "SELECT a.native_id,a.expires_at,r.stopping FROM approval a
          JOIN run r ON r.workspace_id=a.workspace_id AND r.id=a.run_id
-         WHERE a.workspace_id=? AND a.run_id=? AND a.id=? AND a.responded=0 AND r.phase='launched'",
+         WHERE a.workspace_id=? AND a.run_id=? AND a.id=? AND a.responded=0 AND a.withdrawn_seq IS NULL AND r.phase='launched'",
     )
     .bind(workspace)
     .bind(run_id.to_string())
@@ -291,7 +291,7 @@ pub async fn responded(store: &Store, response: &Response, allowed: bool) -> Res
     let updated = sqlx::query(
         "UPDATE approval SET responded=1,allowed=?
          WHERE workspace_id=? AND run_id=? AND id=? AND native_id=? AND expires_at=?
-           AND (responded=0 OR allowed=?)",
+           AND withdrawn_seq IS NULL AND (responded=0 OR allowed=?)",
     )
     .bind(allowed)
     .bind(&workspace)

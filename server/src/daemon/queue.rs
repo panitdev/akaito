@@ -109,7 +109,8 @@ async fn response(
          CROSS JOIN approval a ON a.workspace_id = r.workspace_id AND a.run_id = r.id
          WHERE r.workspace_id = ? AND r.daemon_id = ? AND r.status = 'waiting_approval'
            AND r.credential_hash IS NOT NULL AND r.ended_at IS NULL
-           AND a.decision IN ('allow_once', 'deny', 'expired') AND a.responded_at IS NULL
+           AND a.decision IN ('allow_once', 'deny', 'expired')
+           AND a.responded_at IS NULL AND a.withdrawn_at IS NULL
          ORDER BY a.created_at, a.rowid LIMIT 1",
     )
     .bind(workspace)

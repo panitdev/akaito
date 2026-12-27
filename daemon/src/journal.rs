@@ -88,7 +88,7 @@ pub async fn tool_secret(store: &Store, run_id: Uuid) -> Result<Secret> {
         "SELECT secret FROM run JOIN machine USING (workspace_id)
          WHERE id=? AND phase='launched' AND stopping=0 AND (through>acked OR turn_continues=0)
            AND NOT EXISTS (SELECT 1 FROM approval a WHERE a.workspace_id=run.workspace_id
-                           AND a.run_id=run.id AND a.responded=0)",
+                           AND a.run_id=run.id AND a.responded=0 AND a.withdrawn_seq IS NULL)",
     )
     .bind(run_id.to_string())
     .fetch_optional(store.pool())

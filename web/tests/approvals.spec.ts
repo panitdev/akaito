@@ -216,3 +216,49 @@ test("Mark done applies to the reviewed issue and leaves the approval pending", 
   await expect(page.getByRole("button", { name: "Allow once" })).toBeEnabled();
   expect(scene.posts).toHaveLength(1);
 });
+
+test("a withdrawn grant leaves history and only the next request is actionable", async ({
+  page,
+  scene,
+}, info) => {
+  const [first] = scene.data.approvals;
+  const events = scene.data.events.get(first.run_id)!;
+  await openRequest(scene);
+  const issue = page.getByRole("article");
+  const cards = issue.getByRole("group", { name: /Juniper/ });
+  const original = cards.filter({ hasText: first.summary });
+  await expect(
+    original.getByRole("button", { name: "Allow once" }),
+  ).toBeVisible();
+  const next = { ...first, id: crypto.randomUUID(), summary: "Second command" };
+  scene.data.approvals.push(next);
+  Object.assign(first, {
+    decision: "allow_once",
+    decided_at: now,
+    decided_by: scene.workspace.actor_id,
+    withdrawn_at: now,
+  });
+  events.push({
+    seq: events.length + 1,
+    created_at: now,
+    event: { type: "request_withdrawn", approval_id: first.id },
+  });
+  await expect(original.getByRole("status")).toHaveText(
+    "You allowed this once. The runtime withdrew the request.",
+  );
+  await expect(original.getByRole("button")).toHaveCount(0);
+  await expect(issue.getByText("Approval withdrawn")).toBeVisible();
+  await expect(
+    cards
+      .filter({ hasText: next.summary })
+      .getByRole("button", { name: "Allow once" }),
+  ).toBeEnabled();
+  await page.screenshot({ path: info.outputPath("withdrawal.png") });
+  await page.setViewportSize({ width: 390, height: 900 });
+  await expect(original.getByRole("status")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("withdrawal-phone.png") });
+  await issue.locator("summary").click();
+  await expect(original).toHaveCount(0);
+  await expect(cards.getByRole("button", { name: "Allow once" })).toBeEnabled();
+  expect(scene.posts).toHaveLength(0);
+});

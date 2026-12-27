@@ -14,7 +14,13 @@ import {
 } from "react";
 import { language, text } from "../text";
 import { useAction, useWorkspace, type useRun } from "./data";
-import { approvalState, matchesRun, runState, statusLabel } from "./labels";
+import {
+  approvalState,
+  awaitingResponse,
+  matchesRun,
+  runState,
+  statusLabel,
+} from "./labels";
 import type { Actor, Approval, Decision, Run, RunEvent } from "./model";
 import { StatusGlyph } from "./shared";
 import "./run.css";
@@ -48,7 +54,12 @@ function decisionText(request: Approval, remaining: number) {
     canceled: ko ? "요청이 취소되었습니다." : "The request was canceled.",
   }[request.decision];
   let result: string;
-  if (request.responded_at === null) {
+  if (request.withdrawn_at !== null) {
+    result = ko
+      ? "런타임에서 요청을 철회했습니다."
+      : "The runtime withdrew the request.";
+    if (request.decision === "canceled") return result;
+  } else if (request.responded_at === null) {
     result = ko
       ? "머신의 응답이 아직 없습니다."
       : "No response from the machine yet.";
@@ -325,6 +336,9 @@ function useTimeline(events: RunEvent[], running: boolean) {
       case "request_pending":
         label = ko ? "승인 요청" : "Approval requested";
         break;
+      case "request_withdrawn":
+        label = ko ? "승인 요청 철회" : "Approval withdrawn";
+        break;
       case "turn_finished":
         label =
           (ko ? "턴 종료 · " : "Turn ended · ") +
@@ -403,7 +417,7 @@ function Attempt({
     approvals.push(receipt || request);
   }
   if (retained.size !== receipts.size) setReceipts(retained);
-  const outstanding = (a: Approval) => live && a.responded_at === null;
+  const outstanding = (a: Approval) => live && awaitingResponse(a);
   const pending = approvals.filter(outstanding);
   const first = pending.find((a) => a.decision === null && a.expires_at > now);
   const approval = approvalState(
@@ -470,18 +484,16 @@ function Attempt({
                 run={run}
               />
             ))}
-        {expanded &&
-          !live &&
-          approvals.some((a) => a.responded_at === null) && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={progress.refresh}
-            >
-              {ko ? "머신 응답 확인" : "Check for a response"}
-            </Button>
-          )}
+        {expanded && !live && approvals.some(awaitingResponse) && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={progress.refresh}
+          >
+            {ko ? "머신 응답 확인" : "Check for a response"}
+          </Button>
+        )}
       </details>
       {status === "unknown" && (
         <p className="run-info sm">
