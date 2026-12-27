@@ -1,6 +1,6 @@
 # Akaito progress
 
-## Android motion · 2026-12-27 · in progress
+## Android motion · 2026-12-27 · partial
 
 - S10 benchmark (release settings, debug signature, same ID), Backend #2.
   Two warm-ups then six cycles per run, no package compile. Baseline
@@ -36,9 +36,66 @@
   outgoing controls. ./gradlew assembleDebug testDebugUnitTest lintDebug
   assembleBenchmark --continue passed (22 tests, including 14 motion).
 
+### Acceptance evidence · S10, Android 15, 60 Hz
 
+- `scripts/android-motion 400 430` on f02f815, two warm-ups before each
+  six-cycle sample. **Pass** for the 12% / 73 ms ceiling. Runs were 23/250
+  (9.20%, 34 ms), 24/252 (9.52%, 31 ms), 23/252 (9.13%, 29 ms). Medians
+  **9.20%, 31 ms**, above the 5% stretch target for jank. Linear 1.113.0
+  reference in DESIGN.md is 12.07%, 73 ms. No AOT compile command.
+- `adb -d shell atrace --async_start -b 16384 -a dev.akaito gfx view input dalvik`
+  and corresponding `--async_stop` around tap and Back. Final warm main-thread
+  doFrame maxima 11.8 ms opening and 17.2 ms closing in this sample.
+- Debug-only specimen `--ei rows 500`, gfxinfo reset, twice
+  `adb -d shell input swipe 530 1880 530 480 420`, then gfxinfo. Initial
+  12/226 (5.31%, p95 36 ms), updated 8/231 (3.46%, p95 32 ms). Latest
+  sample passes 5%, limited to two swipes. No release fixture.
+- Each row names a MotionTest clock test and independent review of consecutive
+  frames in ignored `.akaito/` directories. Frame indices start at 1. Positions
+  in the extracted JPEGs are quarter-size (270×570), timing uses the original
+  MP4 timestamps. Recordings were removed from the phone. `events3` and
+  `counts` use local debug fixtures, other Akaito clips below use benchmark.
+  Timing relative to the first visible press cannot prove tap-to-frame latency.
+  Tests first exposed missing behavior or failed on missing nodes. The initial
+  Back test missed its header and the first press capture timed out, so those
+  initial failures alone do not establish the original motion.
 
+| Interaction | Result | Clock and S10 evidence |
+|---|---|---|
+| Open and close an issue | Fail | sharedTitle, coldOpenKeepsBoard. finalpages 2–8 cold 99 ms to displacement and 195 ms to 95% from tint, 39–52 warm 40/217 ms, key Back 18–31 212 ms. Single title, but 83 ms cold hold and first moving frame already 161/270 px across. |
+| Back gesture | Fail | backTracksDistance, 36/72/108 px within 1 px and cancel. abort 25–30 tracked 120/200/340 px exactly and returned within 5% in 221 ms on CANCEL. cancel 31–33 held 65 ms before commit. Release velocity unproved. |
+| Press | Pass | rowTint shows tint by frame 2 (32 ms), unchanged width, spring release. pages 2–11 row red channel 253→233 in ~101 ms without shrinking. |
+| Sheet | Fail | sheetTracksAndCanBeCaught, 50 px drag within 1 px, caught 48 ms after release. sheet 73–83 within 9 px of target by 221 ms. catch 23–42 showed 292/330 px and 37 ms stationary. Touch slop or sampling may account for the gap. Could not demonstrate catching a fast fling or 10% velocity continuity. |
+| Bottom bar | Pass | selectionAndMenu at 80 ms. retest 25–39 one sliding shape, 57–70 and 89–104 rounded expansion and return. Aligned icon columns, removed choice arrows on worker and repository. |
+| Row after status change | Pass | regroup at 320/384 ms plus refresh. sheet 136–153 y99→162 in ~300 ms once, restore 84–102 reverse once. Crossing rows overlap briefly. |
+| New message | Pass | arrival at 64 ms and history anchor at 80 ms. events3 27–41 y452→393, one push. Seven history anchors stationary 337–345, new tail seen at 355. |
+| Streaming text | Pass | stream at 64 ms and 32 ms into next update. events3 72–95 only suffix fades. Earlier events 79–90 prefix minimum R40, suffix R175→68. |
+| Run and approval cards | Pass | approvalArrival and approval, 64/96 ms and four more frames. events3 241–248 controls shrink through settlement at y248, no overlap, compressed lettering at 244–247. Run changes 252–266. |
+| Counts, status and icons | Pass | digits at 64 ms in each direction. counts 3–8 and 32–37 roll 3→0→3. events3 229–233 countdown 53→52, 252–266 status swap and chevron rotation. |
+| Loading | Not verified | loading absent at 96 ms, present by 224 ms. events3 long load header stable, loader at 224 ms and gone by 1494 ms. No timed sub-150 ms phone response or arbitrary late body evidence. |
+| Keyboard | Not verified | keyboard checks nine insets between 0 and 180 px within 1 px. retest 10–11 and 19–20 IME, composer and bar change together without a later jump. No intermediate IME frames captured. |
 
+Global 10% velocity continuity, 2% overshoot and the 1 dp limit across all
+controls remain unverified. Korean 1.6× empty list with animator scale zero
+and English dark controls spot-checked. Restored font 1.0 and unset scale.
+No full reduced-motion recording. Linear opening and edge gesture compared
+in `linear`. Cold launch smoothness, crossing row readability, approval text
+compression and gesture release remain concerns despite the warmed-up results.
+
+### Final checks
+
+- `cd android && TMPDIR=$(mktemp -d /tmp/a.XXXX) ../scripts/native-flow ./gradlew --max-workers=1 lintDebug lintBenchmark testDebugUnitTest assembleDebug assembleBenchmark --continue`
+  passed, warnings only. 23 tests including LiveTest, 14 motion tests and
+  backClosesTheMenuBeforeLeavingTheScreen. `./gradlew --stop` found no daemons.
+- `adb -d install -r android/build/outputs/apk/benchmark/akaito-benchmark.apk`
+  succeeded, no DEBUGGABLE flag. Signed in through MAIN/LAUNCHER. Backend #2
+  moved to Done and back to review for evidence, leaving two activity events.
+  Left the issue list open. No Backend message or worker start.
+- `AKAITO_TEST_PORT=43176 TMPDIR=$(mktemp -d /tmp/ak.XXXX) RUST_TEST_THREADS=3 CARGO_BUILD_JOBS=2 ./scripts/check`
+  passed 385 Rust, 140 browser and six integration tests. Earlier runs
+  timed out at web/tests/approvals.spec.ts:64 (139/140), exited 143 during
+  the browser suite, then encountered occupied port 4176. Used the test
+  runner's alternative port setting. No test changes between runs.
 
 ## Android · stage one · 2026-12-27
 
