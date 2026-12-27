@@ -1,0 +1,155 @@
+name: CI
+
+# Every change is checked. A change on main that passes becomes the image that
+# akaito.panit.dev follows. The CLI and native apps are released separately.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: rust-${{ hashFiles('Cargo.lock') }}
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  # The browser tests, and the real server and daemon with the built web app.
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: "1.4.3" }
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: integration-${{ hashFiles('Cargo.lock') }}
+      - run: scripts/check-release.js
+      - run: bun install --frozen-lockfile
+        working-directory: web
+      - run: bun run format:check && bun run lint && bun run build
+        working-directory: web
+      - name: Install Chromium
+        working-directory: web
+        run: |
+          bunx playwright install --with-deps chromium
+          # The tests keep Chromium's sandbox on, which needs user namespaces.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: bun run test
+        working-directory: web
+      - run: cargo build --workspace --locked
+      - run: bun run test:integration
+        working-directory: web
+        env:
+          AKAITO_TEST_SERVER: ${{ github.workspace }}/target/debug/akaito-server
+          AKAITO_TEST_DAEMON: ${{ github.workspace }}/target/debug/akaito
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-tests
+          path: |
+            test-results
+            web/test-results
+          if-no-files-found: ignore
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: "21", cache: gradle }
+      - run: scripts/check-android-ui
+      - run: ./gradlew lintDebug testDebugUnitTest assembleRelease --continue
+        working-directory: android
+
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - name: Install Rust and libraries
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+          sudo apt-get update
+          sudo apt-get install -y clang cmake libasound2-dev libfontconfig-dev \
+            libssl-dev libvulkan1 libwayland-dev libx11-xcb-dev libxkbcommon-x11-dev
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            desktop/target
+          key: desktop-${{ hashFiles('desktop/Cargo.lock') }}
+      - run: cargo fmt -- --check
+        working-directory: desktop
+      - run: cargo clippy --all-targets --locked -- -D warnings
+        working-directory: desktop
+      - run: cargo test --locked
+        working-directory: desktop
+
+  image:
+    needs: [rust, web]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          tags: |
+            ghcr.io/panitdev/akaito:latest
+            ghcr.io/panitdev/akaito:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
