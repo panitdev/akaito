@@ -122,7 +122,11 @@ fun BottomBar(
                             contentDescription = name
                             selected = chosen
                         }
-                        .press(shape = Curve.large) {
+                        .press(
+                            shape = Curve.large,
+                            fullRow = true,
+                            ink = if (chosen) colors.onSurface else muted,
+                        ) {
                             if (!chosen)
                                 haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                             click()

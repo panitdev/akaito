@@ -13,11 +13,16 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -52,70 +57,122 @@ fun Modifier.press(
     enabled: Boolean = true,
     shape: Shape = Curve.medium,
     fullRow: Boolean = false,
+    ink: Color = colors.onSurface,
+    compact: Boolean = false,
     onClick: () -> Unit,
+): Modifier = feedback(enabled, shape, ink, compact, !fullRow, onClick)
+
+@Composable
+private fun Modifier.feedback(
+    enabled: Boolean,
+    shape: Shape,
+    ink: Color,
+    compact: Boolean = false,
+    scaleButton: Boolean = false,
+    onClick: (() -> Unit)? = null,
 ): Modifier {
-    val source = remember { MutableInteractionSource() }
-    val focus by source.collectIsFocusedAsState()
-    val hover by source.collectIsHoveredAsState()
-    val pressed by source.collectIsPressedAsState()
+    val input = LocalInputModeManager.current
     val scope = rememberCoroutineScope()
-    val amount = remember { Animatable(0f) }
-    var touching by remember { mutableStateOf(false) }
-    LaunchedEffect(focus, hover, pressed, enabled) {
-        if (!touching)
-            amount.animateTo(
-                if (!enabled) 0f else if (pressed) 1f else if (focus || hover) .5f else 0f,
-                Motion.press(),
-            )
-    }
-    // The immediate tint also covers a tap shorter than one frame. Size
-    // starts at rest and responds only to the continuous press spring.
+    val reduced = scope.coroutineContext[MotionDurationScale]?.scaleFactor == 0f
+    val waves = remember { MutableInteractionSource() }
+    val clicks = remember { MutableInteractionSource() }
+    var focused by remember { mutableStateOf(false) }
+    var pointerFocus by remember { mutableStateOf(false) }
+    var hover by remember { mutableStateOf(false) }
+    var surface by remember { mutableStateOf(IntSize.Zero) }
+    val pressed by waves.collectIsPressedAsState()
+    val keyboard = focused && !pointerFocus && input.inputMode == InputMode.Keyboard
+    // Forward keyboard activation only. Pointer feedback starts on down even
+    // when clickable waits for a scrolling parent to decide the gesture.
+    if (keyboard && onClick != null)
+        LaunchedEffect(clicks) {
+            clicks.interactions.collect { if (it is PressInteraction) waves.emit(it) }
+        }
     val scale by
         animateFloatAsState(
-            if (!fullRow && enabled && (touching || pressed)) .975f else 1f,
+            if (scaleButton && enabled && pressed && !reduced) .975f else 1f,
             Motion.press(),
             visibilityThreshold = .00005f,
             label = "press scale",
         )
-    val ink = colors.onSurface
     return sizeIn(minWidth = targetSize, minHeight = targetSize)
+        .onFocusChanged {
+            focused = it.isFocused
+            if (!focused) pointerFocus = false
+        }
+        .onPreviewKeyEvent {
+            pointerFocus = false
+            false
+        }
+        .pointerInput(enabled) {
+            if (!enabled) return@pointerInput
+            try {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.first()
+                        hover =
+                            change.type != PointerType.Touch &&
+                                !change.pressed &&
+                                (event.type == PointerEventType.Enter ||
+                                    event.type == PointerEventType.Move)
+                        if (!change.changedToDownIgnoreConsumed()) continue
+                        pointerFocus = focused
+                        val inset = Alignment.Center.align(surface, size, LayoutDirection.Ltr)
+                        val point = change.position - inset.toOffset()
+                        val down =
+                            PressInteraction.Press(
+                                Offset(
+                                    point.x.coerceIn(0f, surface.width.toFloat()),
+                                    point.y.coerceIn(0f, surface.height.toFloat()),
+                                )
+                            )
+                        waves.tryEmit(down)
+                        var up = false
+                        try {
+                            up = waitForUpOrCancellation(PointerEventPass.Initial) != null
+                        } finally {
+                            // Give even a sub-frame tap a draw before releasing
+                            // the native ripple. Never delay clickable or a cancellation.
+                            if (up)
+                                scope.launch {
+                                    withFrameNanos {}
+                                    withFrameNanos {}
+                                    waves.emit(PressInteraction.Release(down))
+                                }
+                            else waves.tryEmit(PressInteraction.Cancel(down))
+                        }
+                    }
+                }
+            } finally {
+                hover = false
+            }
+        }
+        .then(
+            if (onClick == null) Modifier
+            else
+                Modifier.clickable(
+                    interactionSource = clicks,
+                    indication = null,
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+        )
+        .then(if (compact) Modifier.wrapContentSize() else Modifier)
+        .onSizeChanged { surface = it }
         .graphicsLayer {
-            scaleX = scale
+            scaleX = if (reduced) 1f else scale
             scaleY = scaleX
             alpha = if (enabled) 1f else .42f
         }
         .clip(shape)
-        .then(if (focus) Modifier.border(2.dp, ink, shape) else Modifier)
+        .then(if (enabled && keyboard) Modifier.border(2.dp, ink, shape) else Modifier)
         .drawWithContent {
             drawContent()
-            drawRect(ink, alpha = .1f * amount.value)
+            if (enabled && hover && !pressed) drawRect(ink, alpha = .055f)
         }
-        .pointerInput(enabled) {
-            if (enabled)
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    touching = true
-                    scope.launch {
-                        // Mark a new touch before the first spring frame, including in a scrolling
-                        // parent.
-                        if (amount.value == 0f) amount.snapTo(.32f)
-                        amount.animateTo(1f, Motion.press())
-                    }
-                    try {
-                        waitForUpOrCancellation()
-                    } finally {
-                        touching = false
-                        scope.launch { amount.animateTo(0f, Motion.press()) }
-                    }
-                }
-        }
-        .clickable(
-            interactionSource = source,
-            indication = null,
-            enabled = enabled,
-            role = Role.Button,
-            onClick = onClick,
-        )
+        .indication(waves, ripple(bounded = true, color = ink))
 }
 
 @Composable
@@ -128,19 +185,15 @@ fun Action(
     onClick: () -> Unit,
 ) {
     val ink = if (solid) colors.onPrimary else colors.primary
-    Box(
-        Modifier.press(enabled, Curve.large, onClick = onClick),
-        contentAlignment = Alignment.Center,
+    Row(
+        Modifier.press(enabled, Curve.large, ink = ink, compact = true, onClick = onClick)
+            .background(if (solid) colors.primary else colors.surfaceVariant)
+            .padding(horizontal = Gap.l, vertical = Gap.s),
+        horizontalArrangement = Arrangement.spacedBy(Gap.s),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier.background(if (solid) colors.primary else colors.surfaceVariant, Curve.large)
-                .padding(horizontal = Gap.l, vertical = Gap.s),
-            horizontalArrangement = Arrangement.spacedBy(Gap.s),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (icon != null) Symbol(icon, ink, 18.dp)
-            Ink(text, style = Type.label, color = ink.copy(alpha = labelAlpha))
-        }
+        if (icon != null) Symbol(icon, ink, 18.dp)
+        Ink(text, style = Type.label, color = ink.copy(alpha = labelAlpha))
     }
 }
 
@@ -152,19 +205,15 @@ fun Tool(
     solid: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val ink = if (solid) colors.onPrimary else colors.onSurface
     Box(
-        Modifier.size(targetSize)
-            .semantics { contentDescription = description }
-            .press(enabled, Curve.large, onClick = onClick),
+        Modifier.semantics { contentDescription = description }
+            .press(enabled, Curve.large, ink = ink, compact = true, onClick = onClick)
+            .size(38.dp)
+            .background(if (solid) colors.primary else colors.surfaceVariant),
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            Modifier.size(38.dp)
-                .background(if (solid) colors.primary else colors.surfaceVariant, Curve.large),
-            contentAlignment = Alignment.Center,
-        ) {
-            Symbol(glyph, if (solid) colors.onPrimary else colors.onSurface)
-        }
+        Symbol(glyph, ink)
     }
 }
 
@@ -224,25 +273,23 @@ fun IssueRow(
 
 @Composable
 fun Chip(text: String, icon: Glyph? = null, status: String? = null, onClick: (() -> Unit)? = null) {
-    Box(
-        if (onClick != null) Modifier.press(onClick = onClick)
-        else Modifier.heightIn(min = targetSize),
-        contentAlignment = Alignment.Center,
+    val target =
+        if (onClick != null) Modifier.press(shape = Curve.small, compact = true, onClick = onClick)
+        else Modifier.heightIn(min = targetSize).wrapContentSize().clip(Curve.small)
+    Row(
+        target
+            .animateContentSize(Motion.settle())
+            .background(colors.surfaceVariant)
+            .padding(horizontal = Gap.m, vertical = Gap.s),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Gap.xs),
     ) {
-        Row(
-            Modifier.animateContentSize(Motion.settle())
-                .background(colors.surfaceVariant, Curve.small)
-                .padding(horizontal = Gap.m, vertical = Gap.s),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Gap.xs),
-        ) {
-            if (status != null) StatusIcon(status)
-            if (icon != null && icon != Glyph.Down) Symbol(icon, muted, 18.dp)
-            Crossfade(text, Modifier.weight(1f, false), Motion.settle(), label = "value") {
-                Ink(it, style = Type.label, maxLines = 1)
-            }
-            if (icon == Glyph.Down || status != null) Symbol(Glyph.Down, muted, 16.dp)
+        if (status != null) StatusIcon(status)
+        if (icon != null && icon != Glyph.Down) Symbol(icon, muted, 18.dp)
+        Crossfade(text, Modifier.weight(1f, false), Motion.settle(), label = "value") {
+            Ink(it, style = Type.label, maxLines = 1)
         }
+        if (icon == Glyph.Down || status != null) Symbol(Glyph.Down, muted, 16.dp)
     }
 }
 
@@ -313,12 +360,15 @@ fun Field(
     minLines: Int = 1,
     maxLines: Int = 5,
     placeholder: String = hint,
+    horizontalPadding: Dp = 0.dp,
     onChange: (String) -> Unit,
 ) {
     BasicTextField(
         value,
         onChange,
-        modifier.heightIn(min = targetSize).semantics { contentDescription = hint },
+        modifier.feedback(enabled, Curve.small, colors.onSurface).semantics {
+            contentDescription = hint
+        },
         textStyle = Type.body.copy(color = colors.onSurface),
         cursorBrush = SolidColor(colors.primary),
         singleLine = singleLine,
@@ -330,7 +380,10 @@ fun Field(
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
         decorationBox = { field ->
-            Box(contentAlignment = Alignment.CenterStart) {
+            Box(
+                Modifier.padding(horizontal = horizontalPadding),
+                contentAlignment = Alignment.CenterStart,
+            ) {
                 if (value.isEmpty() && placeholder.isNotEmpty())
                     Ink(placeholder, color = muted, maxLines = 1)
                 field()

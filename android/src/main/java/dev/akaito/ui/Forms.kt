@@ -99,11 +99,7 @@ fun FormInput(
     var focused by remember { mutableStateOf(false) }
     val outline by
         animateColorAsState(
-            when {
-                problem != null -> colors.error
-                focused -> colors.primary
-                else -> colors.outlineVariant
-            },
+            if (problem != null) colors.error else colors.outlineVariant,
             Motion.press(),
             label = "field outline",
         )
@@ -118,9 +114,9 @@ fun FormInput(
                 .fillMaxWidth()
                 .onFocusChanged { focused = it.isFocused }
                 .background(colors.surfaceContainerLow, Curve.small)
-                .border(if (focused) 2.dp else 1.dp, outline, Curve.small)
-                .padding(horizontal = Gap.m)
+                .border(1.dp, outline, Curve.small)
                 .semantics { if (problem != null) error(problem) },
+            horizontalPadding = Gap.m,
             placeholder = placeholder,
             singleLine = maxLines == 1,
             minLines = minLines,

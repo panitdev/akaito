@@ -255,7 +255,8 @@ class MotionTest {
     }
 
     @Test
-    fun rowTint() {
+    @Config(sdk = [30])
+    fun rowRipple() {
         setup()
         val row = c.onNodeWithText(issue.title)
         val width = row.fetchSemanticsNode().boundsInRoot.width
@@ -271,20 +272,28 @@ class MotionTest {
                     )
                 bitmap.eraseColor(android.graphics.Color.WHITE)
                 view.draw(android.graphics.Canvas(bitmap))
-                android.graphics.Color.red(bitmap.getPixel(320, y))
+                android.graphics.Color.red(bitmap.getPixel(180, y))
             }
         }
         val base = shade()
         row.performTouchInput { down(center) }
         step(32)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(
+            32,
+            java.util.concurrent.TimeUnit.MILLISECONDS,
+        )
         val down = shade()
         assertTrue("down $base $down", down < base)
         step(80)
         assertEquals(width, row.fetchSemanticsNode().boundsInRoot.width, .01f)
         row.performTouchInput { cancel() }
         step(64)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(
+            200,
+            java.util.concurrent.TimeUnit.MILLISECONDS,
+        )
         val up = shade()
-        assertTrue("up $base $down $up", up < base && up > down)
+        assertEquals(base, up)
     }
 
     private fun home(n: Int) =

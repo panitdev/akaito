@@ -104,6 +104,13 @@ targets and the system font size. This is not a port of Charlotte.
   Screens travel the full width and follow the back gesture. Rows move to their
   new place when a status changes. Reduced motion removes the travel.
 
+- **Control feedback** (owner update, 2026-12-28). Keep touch and accessibility
+  targets at least 48 dp in both directions. Clip all feedback to the visible
+  surface and its corners. Hover adds a quiet, even tint until exit or touch.
+  Only keyboard focus draws an outline. Use a bounded Compose ripple in the
+  content color for solid, tonal and outlined controls in both themes.
+  With reduced motion, feedback is immediate and scale stays at rest.
+
 ### Android motion acceptance
 
 Set on 2026-12-27 at the owner's request, so that easy effects are not passed
@@ -115,7 +122,7 @@ is a fail, even if it looks acceptable.
 |---|---|---|
 | Open and close an issue | Page follows one spring; the row's title travels into the issue title and back to the row it came from | Title pops or duplicates; opening waits for data; content moves after arrival |
 | Back gesture | Page position equals finger travel; release continues at the finger's velocity; cancel returns the same way | Eased or delayed tracking; a visible restart on release |
-| Press | Visible on touch down, springs back from its current value, same rule for the same kind of control; full-width rows tint without shrinking | Shows only on release; differs between screens |
+| Press | Ripple starts at the touch point and remains visible on a short tap. Buttons may spring back from a slight scale. Rows and cards ripple in place | Extra press tint, feedback outside the visible shape, or a missed tap |
 | Sheet | Tracks the finger 1:1, keeps velocity both when settling and when dismissing, can be caught midway | Release velocity lost; cannot be caught |
 | Bottom bar | One selection shape slides between tabs; the menu grows out of the bar and returns into it | Two backgrounds crossfade; menu appears as a separate panel |
 | Row after a status change | On return, the row is seen moving from its old group to the new one, once | It moved while hidden, or replays on refresh |
@@ -130,7 +137,7 @@ is a fail, even if it looks acceptable.
 
 - Press shows within 2 frames of touch down. Navigation shows movement within
   100 ms of the tap.
-- 95% of the travel completes within 120 ms for press, 300 ms for pages and
+- 95% of the travel completes within 120 ms for button scale, 300 ms for pages and
   350 ms for sheets. Overshoot is at most 2%.
 - When interrupted, the next frame continues from the shown position, and the
   starting velocity is within 10% of the previous one. No reset to 0 or 1.

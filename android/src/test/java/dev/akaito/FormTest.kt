@@ -137,6 +137,7 @@ class FormTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [30])
     fun pickerShowsAFullRowPressBeforeRelease() {
         val account = Account("me", "Mina", listOf(Workspace("w", "Studio", "me")))
         c.setContent { AkaitoTheme { Picker(remember { Session() }, account) } }
@@ -151,24 +152,27 @@ class FormTest {
                 c.activity
                     .findViewById<android.view.View>(android.R.id.content)
                     .draw(Canvas(bitmap))
-                Color.red(bitmap.getPixel(bounds.right.toInt() - 40, bounds.center.y.toInt()))
+                Color.red(bitmap.getPixel(bounds.center.x.toInt() + 10, bounds.center.y.toInt()))
             }
         val rest = red()
         row.performTouchInput { down(center) }
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(
+            32,
+            java.util.concurrent.TimeUnit.MILLISECONDS,
+        )
         step(2)
         val first = red()
         step(6)
         val pressed = red()
         assertEquals(bounds, row.fetchSemanticsNode().boundsInRoot)
         row.performTouchInput { cancel() }
-        step(4)
-        val releasing = red()
-        step(24)
-        assertTrue(
-            "row $rest → $first → $pressed → $releasing",
-            first < rest && pressed <= first && releasing > pressed && releasing < rest,
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(
+            180,
+            java.util.concurrent.TimeUnit.MILLISECONDS,
         )
+        step(4)
         assertEquals(rest, red())
+        assertTrue("row $rest → $first → $pressed", first < rest && pressed <= first)
         bitmap.recycle()
     }
 }

@@ -1,5 +1,23 @@
 # Akaito progress
 
+## Android · control feedback · 2026-12-28 KST
+
+The owner changed the press requirement in design/DESIGN.md. The outer
+target owns semantics and input. The inner surface owns fill, clipping,
+hover, keyboard outline, ripple and optional button scale. Press starts
+before scroll arbitration. A short tap gets a draw before ripple release
+without delaying the action. Rows, cards, tabs and fields stay at rest.
+
+- `scripts/check-android-ui`, ktfmt Kotlin style and `git diff --check` passed.
+- In android, `./gradlew --offline --max-workers=1 testDebugUnitTest --tests '*FormTest*picker*' --tests '*ContinuityTest.pressed' --tests '*MotionTest.buttonPress*' --tests '*MotionTest.rowRipple' --tests '*FeedbackTest*'`
+  passed all seven tests. Inspected build/screens/controls-{light,dark}.png
+  with 17 targets in idle, hover, keyboard focus and press. The 1 ms tap
+  showed a ripple and returned to idle after hover. API 35 skips patterned
+  ripples on a software canvas, so ripple pixel tests use Robolectric API 30.
+- `./gradlew --offline --max-workers=1 lintDebug lintBenchmark assembleRelease assembleBenchmark` passed before shrinking.
+- Press motion on the phone remains unverified. The previous tint result
+  below predates this change. No device or adb use at the owner's request.
+
 ## Android · shared screens and S10 retest · 2026-12-27 to 28 KST
 
 Part 1 landed first in `7a943cd`. The trace, both sets of five benchmark
