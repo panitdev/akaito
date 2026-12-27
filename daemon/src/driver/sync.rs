@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use akaito_protocol::{
     Client, LocalCursor, Outcome, PAGE_SIZE, RemoteCursor, RunStatus, RuntimeEvent, Server,
 };
@@ -28,20 +30,27 @@ impl Driver {
             check_page(&sent, &runs, after, next, server_done)?;
             // Fence all affected live owners before awaiting any journal
             // or Lost replies. The actual Stop can be several polls away.
+            let mut waiting = HashSet::new();
             for remote in &runs {
                 if remote.status == RunStatus::Canceling
                     && let Some(owner) = self.owners.get(&remote.run_id)
                 {
+                    // Revocation clears readiness. Preserve proof of an idle
+                    // owner only for this page's lost continuation ack.
+                    if remote.turn_continues && owner.can_continue() {
+                        waiting.insert(remote.run_id);
+                    }
                     self.canceling.insert(remote.run_id);
                     owner.revoke();
                 }
             }
             let mut lost = Vec::new();
             for remote in runs {
+                let was_waiting = waiting.contains(&remote.run_id);
                 // Extra local batches must use after=None, but the active
                 // page repeated in reply must not restart remote pagination.
                 if (!server_done || sent.iter().any(|item| item.run_id == remote.run_id))
-                    && let Some(id) = self.reconcile(remote).await?
+                    && let Some(id) = self.reconcile(remote, was_waiting).await?
                 {
                     lost.push(id);
                 }
@@ -66,7 +75,7 @@ impl Driver {
         }
     }
 
-    async fn reconcile(&mut self, remote: RemoteCursor) -> Result<Option<Uuid>> {
+    async fn reconcile(&mut self, remote: RemoteCursor, was_waiting: bool) -> Result<Option<Uuid>> {
         use RunStatus::*;
         let id = remote.run_id;
         let Some(state) = journal::state(&self.store, id).await? else {
@@ -177,7 +186,8 @@ impl Driver {
         if !consistent {
             return Err(Error::JournalConflict);
         }
-        self.acknowledge(id, remote.cursor, remote.turn_continues)
+        let live = was_waiting || self.owners.get(&id).is_some_and(Handle::can_continue);
+        self.acknowledge(id, remote.cursor, remote.turn_continues, live)
             .await?;
         Ok(None)
     }
@@ -187,8 +197,8 @@ impl Driver {
         id: Uuid,
         cursor: i64,
         continues: bool,
+        live: bool,
     ) -> Result<()> {
-        let live = self.owners.get(&id).is_some_and(Handle::can_continue);
         match journal::acknowledge(&self.store, id, cursor, continues, live).await? {
             Ack::Missing => return Err(Error::JournalConflict),
             Ack::Stored => {}

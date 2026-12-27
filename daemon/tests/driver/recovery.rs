@@ -584,3 +584,146 @@ async fn cancellation_is_durable_before_reporting_a_lower_missing_run() {
     ));
     assert!(!f.store.dir().join("worktrees").exists());
 }
+
+#[tokio::test]
+async fn offline_stop_cancels_only_a_live_worker_waiting_for_a_lost_continuation_ack() {
+    use tokio::io::AsyncReadExt;
+
+    timeout(Duration::from_secs(15), async {
+        let f = Fixture::new().await;
+        let start = codex::worker(&f).await;
+        let id = start.run_id;
+        let (mut daemon, socket, mut peer) = codex::start_daemon(&f, &start).await;
+        peer.launch(&start).await;
+        let thread = Uuid::new_v4();
+        let cwd = f
+            .store
+            .dir()
+            .join("worktrees")
+            .join(start.issue.as_ref().unwrap().worktree_id.to_string());
+        let (mut native, mut relay) = codex::app_server(&socket, &cwd, thread, start.role).await;
+        // A poll advertising steering can race the first event.
+        let mut started = false;
+        loop {
+            match peer.read().await {
+                Client::Poll { .. } => peer.send(Server::Work { job: Job::Idle {} }).await,
+                Client::Event {
+                    run_id,
+                    seq: 1,
+                    event: RuntimeEvent::TurnStarted { .. },
+                } if run_id == id && !started => {
+                    started = true;
+                    peer.send(Server::EventAck {
+                        run_id,
+                        cursor: 1,
+                        turn_continues: false,
+                    })
+                    .await;
+                    codex::send(
+                        native.get_mut(),
+                        json!({"method":"turn/completed","params":{
+                            "threadId":thread,"turn":{"id":"turn-1","status":"completed","items":[]}
+                        }}),
+                    )
+                    .await;
+                }
+                Client::Event {
+                    run_id,
+                    seq: 2,
+                    event:
+                        RuntimeEvent::TurnFinished {
+                            outcome: Outcome::Succeeded,
+                            ..
+                        },
+                } if run_id == id && started => break,
+                _ => panic!("expected worker start and success"),
+            }
+        }
+        // The server commits success and a queued follow-up. Its reply is
+        // lost before the daemon can learn of that follow-up or send it.
+        drop(peer);
+        let mut peer = codex::login(&f).await;
+        let local = peer.local(None).await;
+        assert_eq!((local[0].acked, local[0].through), (1, 2));
+        peer.send(Server::Synced {
+            runs: vec![RemoteCursor {
+                turn_continues: true,
+                ..remote(id, Canceling, 2)
+            }],
+            next: None,
+        })
+        .await;
+        peer.registration(&start, "project").await;
+        let outcome = peer.event(id, 3).await;
+        peer.revoke().await;
+        assert!(!daemon.wait().await.unwrap().success());
+        assert!(relay.wait().await.unwrap().success());
+        let mut leftover = Vec::new();
+        native.read_to_end(&mut leftover).await.unwrap();
+        assert!(leftover.is_empty(), "unexpected second turn");
+        let RuntimeEvent::TurnFinished { outcome, .. } = outcome else {
+            panic!("expected turn outcome");
+        };
+        assert_eq!(outcome, Outcome::Canceled);
+        let state = journal::state(&f.store, id).await.unwrap().unwrap();
+        assert_eq!((state.acked, state.phase), (3, Phase::Terminal));
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn offline_stop_after_owner_loss_still_reserves_the_checkout() {
+    let f = Fixture::new().await;
+    let mut start = codex::worker(&f).await;
+    let id = start.run_id;
+    journal::start(&f.store, &start).await.unwrap();
+    journal::launch(&f.store, id, start.command_id, true)
+        .await
+        .unwrap()
+        .unwrap();
+    journal::append(
+        &f.store,
+        id,
+        RuntimeEvent::TurnFinished {
+            outcome: Outcome::Succeeded,
+            native_stop_reason: None,
+            result: "Saved".into(),
+        },
+    )
+    .await
+    .unwrap();
+
+    // On restart the same server cursor arrives with no live native owner.
+    let task = f.run(json!({}));
+    let mut peer = f
+        .open(
+            &start,
+            Some(RemoteCursor {
+                turn_continues: true,
+                ..remote(id, Canceling, 1)
+            }),
+        )
+        .await;
+    assert!(matches!(
+        peer.event(id, 2).await,
+        RuntimeEvent::TurnFinished {
+            outcome: Outcome::Unknown,
+            ..
+        }
+    ));
+    peer.revoke().await;
+    f.ends(task, Error::Revoked).await;
+    assert_eq!(
+        journal::state(&f.store, id).await.unwrap().unwrap().phase,
+        Phase::Unknown
+    );
+    start.run_id = Uuid::new_v4();
+    start.command_id = Uuid::new_v4();
+    start.session_id = Uuid::new_v4();
+    start.actor_id = Uuid::new_v4();
+    assert_eq!(
+        journal::start(&f.store, &start).await,
+        Err(Error::JournalConflict)
+    );
+}
