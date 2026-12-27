@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Measure a release --features specimen binary. No desktop-wide input."""
+import json
+import os
+import re
+import select
+import subprocess
+import sys
+from collections import Counter
+from time import sleep
+
+
+failures = []
+
+
+def send(command):
+    print(command, file=app.stdin, flush=True)
+
+
+def sample():
+    send("sample")
+    if not select.select([app.stdout], [], [], 3)[0]:
+        sys.exit("No sample. Check --features specimen.")
+    line = app.stdout.readline().strip()
+    if line == "inactive":
+        sys.exit("Inactive window. Discard this run.")
+    return json.loads(line)
+
+
+def refresh():
+    ns = sample()["refresh"]
+    if ns:
+        return ns
+    # GPUI on X11 does not report a refresh interval.
+    outputs = subprocess.check_output(["xrandr", "--current"], text=True)
+    rates = set(re.findall(r"(\d+\.\d+)\*", outputs))
+    if len(rates) != 1 or float(next(iter(rates))) <= 0:
+        sys.exit("No unique active refresh rate. Discard this run.")
+    return 1e9 / float(rates.pop())
+
+
+def measure(label, command, delay=0.32, **expected):
+    before = sample()
+    if command:
+        send(command)
+    sleep(delay)
+    if label == "reverse":
+        if not sample()["issue"]:
+            sys.exit("Opening never started. Discard reversal.")
+        send("escape")
+        sleep(0.32)
+    after = sample()
+    intervals = Counter(dict(after["intervals"])) - Counter(dict(before["intervals"]))
+    n = intervals.total()
+    if label == "idle":
+        print("idle draws", after["draws"] - before["draws"])
+    late = sum(count for ns, count in intervals.items() if ns > 1.5 * period)
+    worst = max(intervals, default=0) / 1e6
+    if (any(after[key] != value for key, value in expected.items())
+            or (label.startswith(("dialog", "menu", "selection")) and
+                (not after["focus"] or before["focus"] == after["focus"]))):
+        sys.exit(f"{label} did not reach expected state. Discard this sample.")
+    if label == "idle":
+        if after["draws"] != before["draws"]:
+            failures.append(label)
+    elif not n or late / n > 0.05 or worst > 50:
+        failures.append(label)
+    print(f"{label} {late}/{n} late, max {worst:.2f} ms" if n else f"{label} no intervals")
+
+
+app = subprocess.Popen([sys.argv[1]], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                       text=True, env=dict(os.environ, AKAITO_DESKTOP_TIMING="1"))
+try:
+    sleep(1)
+    period = refresh()
+    print(f"{1e9 / period:.2f} Hz")
+    send("430 840")
+    sleep(0.15)
+    measure("busy", "f1", busy=True)
+    send("f1")
+    sleep(0.15)
+    measure("expand", "f2", 0.38, expanded=True)
+    measure("collapse", "f2", 0.38, expanded=False)
+    measure("stream", "f3", 0.58, events=14)
+    measure("arrival", "f5", approval=False)
+    measure("decision", "f6", approval=True)
+    send("draft")
+    sleep(0.15)
+    measure("send", "enter", 0.5, messages=2)
+    card = "1300 154"
+    measure("open", card, issue=True)
+    measure("close", "735 28", issue=False)
+    measure("reverse", card, 0.09, issue=False)
+    measure("selection", "146 246")
+    measure("menu", "88 28", popup=True)
+    measure("menu-close", "escape", popup=False)
+    send("f7")
+    sleep(0.12)
+    measure("reduced", card, 0.22, issue=True, reduced=True)
+    send("735 28")
+    sleep(0.12)
+    send("430 840")
+    sleep(0.12)
+    send("f7")
+    sleep(0.12)
+    send("f11")
+    sleep(0.25)
+    send("75 162")
+    sleep(0.4)
+    measure("dialog", "514 176", machines=True, reduced=False)
+    measure("dialog-close", "escape")
+    sleep(0.5)
+    measure("idle", None, 0.5, active_runs=0)
+finally:
+    app.terminate()
+    app.wait()
+
+if failures:
+    sys.exit("Missing intervals or over budget: " + ", ".join(failures))

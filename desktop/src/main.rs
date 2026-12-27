@@ -1,13 +1,13 @@
 use akaito_desktop::local;
 mod motion;
+#[cfg(feature = "specimen")]
+mod specimen;
 mod views;
 
 use akaito_desktop::{Error, Index, Owner, Progress, Result, Session, model::*};
+use charlotte_gpui::{OverlayHost, OverlayStack, Root, TextState, Theme};
 use gpui::{prelude::*, *};
-use gpui_component::{
-    Root, Theme, ThemeMode,
-    input::{InputState, TextareaState},
-};
+use gpui_component::{ThemeMode, input::InputState};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
@@ -38,7 +38,7 @@ struct Route {
     page: Page,
 }
 
-#[derive(Default)]
+#[derive(Default, PartialEq)]
 struct Data {
     index: Index,
     home: Option<Home>,
@@ -116,26 +116,28 @@ struct WorkspaceView {
     ready: bool,
     expanded: HashSet<Uuid>,
     depth: HashMap<Uuid, u8>,
-    scroll: HashMap<Uuid, ScrollHandle>,
-    drafts: HashMap<Uuid, Entity<TextareaState>>,
+    sending: Option<(Uuid, SharedString)>,
+    drafts: HashMap<Uuid, Entity<TextState>>,
     pending: HashMap<String, Uuid>,
     decisions: HashMap<Uuid, bool>,
     pairing: Option<Pairing>,
     repository: Option<Uuid>,
     runtime: String,
-    confirm: Option<Uuid>,
-    mentions: Option<Uuid>,
     motion: motion::Motion,
 }
 
 struct Desktop {
+    focus: FocusHandle,
+    overlays: Entity<OverlayHost>,
+    stack: OverlayStack,
     session: Option<Session>,
     view: WorkspaceView,
-    fields: HashMap<&'static str, Entity<InputState>>,
+    fields: HashMap<&'static str, Entity<TextState>>,
+    password: Option<Entity<InputState>>,
+    working: Option<String>,
     ko: bool,
     dark: bool,
     drawer: bool,
-    menu: bool,
     busy: bool,
     refreshing: bool,
     generation: u64,
@@ -177,14 +179,21 @@ impl Desktop {
             }
         })
         .detach();
-        Self {
+        let (overlays, stack) = OverlayHost::new(window, cx);
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        let app = Self {
+            focus,
+            overlays,
+            stack,
             session: None,
             view: WorkspaceView::default(),
             fields: HashMap::new(),
+            password: None,
+            working: None,
             ko,
             dark,
             drawer: false,
-            menu: false,
             busy: false,
             refreshing: false,
             generation: 0,
@@ -192,13 +201,17 @@ impl Desktop {
             error: None,
             poll_error: None,
             notice: None,
-        }
+        };
+        #[cfg(feature = "specimen")]
+        let app = specimen::install(app, window, cx);
+        app
     }
     fn reset(&mut self) {
         self.view = WorkspaceView::default();
         self.fields.clear();
+        self.password = None;
+        self.working = None;
         self.drawer = false;
-        self.menu = false;
         self.busy = false;
         self.refreshing = false;
         self.generation += 1;
@@ -234,9 +247,16 @@ impl Desktop {
                     return;
                 }
                 app.busy = false;
+                app.working = None;
                 match result {
-                    Ok(value) => apply(app, value, w, cx),
-                    Err(error) => app.failure(error),
+                    Ok(value) => {
+                        app.view.sending = None;
+                        apply(app, value, w, cx)
+                    }
+                    Err(error) => {
+                        app.restore_draft(w, cx);
+                        app.failure(error)
+                    }
                 }
                 app.refresh_at = Instant::now();
                 cx.notify();
@@ -288,7 +308,10 @@ impl Desktop {
                                 });
                         app.refresh_at =
                             Instant::now() + Duration::from_millis(if active { 450 } else { 1100 });
-                        app.poll_error = None;
+                        // Polling an unchanged workspace must not wake a still window.
+                        if app.poll_error.take().is_none() && view.ready && data == view.data {
+                            return;
+                        }
                         if data
                             .index
                             .machines
@@ -304,10 +327,6 @@ impl Desktop {
                             .into_iter()
                             .chain(data.detail.as_ref().map(|d| (d.issue.id, &d.thread)))
                         {
-                            let scroll = view.scroll.entry(id).or_default();
-                            if scroll.max_offset().y + scroll.offset().y <= px(3.) {
-                                scroll.scroll_to_bottom();
-                            }
                             view.motion.arrivals(id, thread, &data.progress);
                         }
                         if !view.ready && route == Route::default() {
@@ -347,10 +366,9 @@ impl Desktop {
             .motion
             .navigate(self.view.route.issue, route.issue);
         self.view.route = route;
+        #[cfg(feature = "specimen")]
+        specimen::detail(self);
         self.view.pairing = None;
-        self.view.confirm = None;
-        self.view.mentions = None;
-        self.menu = false;
         self.drawer = false;
         self.error = None;
         self.notice = None;
@@ -358,12 +376,8 @@ impl Desktop {
         self.refresh_at = Instant::now();
     }
     fn back(&mut self) {
-        if self.menu {
-            self.menu = false;
-        } else if self.drawer {
+        if self.drawer {
             self.drawer = false;
-        } else if self.view.confirm.is_some() {
-            self.view.confirm = None;
         } else if let Some(route) = self.view.history.pop() {
             self.show(route);
         }
@@ -371,17 +385,24 @@ impl Desktop {
     fn value(&self, key: &str, cx: &App) -> String {
         self.fields
             .get(key)
-            .map(|input| input.read(cx).value().to_string())
+            .map(|input| input.read(cx).value(cx).to_string())
             .unwrap_or_default()
     }
     fn login(&mut self, cx: &mut Cx) {
+        if cfg!(feature = "specimen") {
+            return;
+        }
         if self.busy {
             return;
         }
         let server = self.value("server", cx);
         let user = self.value("user", cx);
-        let password = self.value("password", cx);
-        self.fields.remove("password");
+        let password = self
+            .password
+            .take()
+            .map(|p| p.read(cx).value().to_string())
+            .unwrap_or_default();
+        self.working = Some("login".into());
         self.task(
             cx,
             move || Session::login(&server, &user, &password),
@@ -420,18 +441,8 @@ impl Desktop {
         self.task(
             cx,
             move || owner.action(key, &sent),
-            move |app, receipt, window, cx| {
+            move |app, receipt, _, _| {
                 app.view.pending.remove(&payload);
-                if let Some(text) = body["body"].as_str()
-                    && matches!(body["action"].as_str(), Some("chat" | "comment"))
-                    && let Some(input) = app
-                        .view
-                        .drafts
-                        .get(&receipt.issue_id.unwrap_or(receipt.department_id))
-                    && input.read(cx).value().as_ref() == text
-                {
-                    input.update(cx, |field, cx| field.set_value("", window, cx));
-                }
                 if app.view.route == route
                     && matches!(
                         body["action"].as_str(),
@@ -448,19 +459,41 @@ impl Desktop {
             },
         );
     }
-    fn send(&mut self, id: Uuid, issue: bool, cx: &mut Cx) {
-        let text = self.view.drafts[&id].read(cx).value().to_string();
-        if text.trim().is_empty() {
+    fn send(&mut self, id: Uuid, issue: bool, text: SharedString, w: &mut Window, cx: &mut Cx) {
+        #[cfg(feature = "specimen")]
+        if self.view.client.is_none() {
+            specimen::send(self, id, &text, w, cx);
+            cx.notify();
             return;
         }
+        self.view.sending = Some((id, text.clone()));
         self.submit(
             if issue {
-                json!({"action":"comment","issue_id":id,"body":text})
+                json!({"action":"comment","issue_id":id,"body":text.as_ref()})
             } else {
-                json!({"action":"chat","department_id":id,"body":text})
+                json!({"action":"chat","department_id":id,"body":text.as_ref()})
             },
             cx,
         );
+        if !self.busy {
+            self.restore_draft(w, cx);
+        }
+        cx.notify();
+    }
+    fn restore_draft(&mut self, w: &mut Window, cx: &mut Cx) {
+        if let Some((id, text)) = self.view.sending.take()
+            && let Some(draft) = self.view.drafts.get(&id)
+        {
+            draft.update(cx, |field, cx| {
+                let next = field.value(cx);
+                let value = if next.is_empty() {
+                    text
+                } else {
+                    format!("{text}\n{next}").into()
+                };
+                field.set_value(value, w, cx);
+            });
+        }
     }
     fn decide(&mut self, id: Uuid, allow: bool, cx: &mut Cx) {
         if self.busy
@@ -495,6 +528,9 @@ impl Desktop {
         );
     }
     fn local(&mut self, operation: local::Operation, cx: &mut Cx) {
+        if cfg!(feature = "specimen") {
+            return;
+        }
         self.task(
             cx,
             move || operation.run().map_err(|_| Error::Status(0)),
@@ -510,7 +546,7 @@ impl Desktop {
 
 fn main() {
     gpui_platform::application().run(|cx| {
-        gpui_component::init(cx);
+        charlotte_gpui::init(cx);
         let reduced = std::process::Command::new("gsettings")
             .args(["get", "org.gnome.desktop.interface", "enable-animations"])
             .output()
@@ -536,8 +572,8 @@ fn main() {
                 ..Default::default()
             },
             |window, cx| {
-                Theme::change(window.appearance(), Some(window), cx);
                 let app = cx.new(|cx| Desktop::new(window, cx));
+                app.read(cx).theme().apply(cx);
                 cx.new(|cx| Root::new(app, window, cx))
             },
         )

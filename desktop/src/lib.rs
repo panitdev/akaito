@@ -188,7 +188,7 @@ pub struct Owner {
     workspace: Workspace,
 }
 
-#[derive(Default, Clone)]
+#[derive(Default, Clone, PartialEq)]
 pub struct Index {
     pub departments: Vec<Department>,
     pub issues: Vec<Issue>,
@@ -197,7 +197,7 @@ pub struct Index {
     pub partial: bool,
 }
 
-#[derive(Default, Clone)]
+#[derive(Default, Clone, PartialEq)]
 pub struct Progress {
     pub events: Vec<Event>,
     pub approvals: Vec<Approval>,

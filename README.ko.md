@@ -167,8 +167,8 @@ Linux에서 그래픽 드라이버, Fontconfig, FreeType, XKB와 Wayland 또는 
 라이브러리가 있는 그래픽 환경을 사용하세요. 프로젝트 루트에서 실행합니다.
 
 ```bash
-cargo build --locked --manifest-path desktop/Cargo.toml
-desktop/target/debug/akaito-desktop
+cargo build --release --locked -j 4 --manifest-path desktop/Cargo.toml
+"${CARGO_TARGET_DIR:-desktop/target}/release/akaito-desktop"
 ```
 
 새 머신을 연결하려면 **기기**에서 CLI 경로 입력란에
@@ -181,6 +181,14 @@ CLI에 `AKAITO_DAEMON_DIR` 설정이 적용됩니다. 데몬이 이미 실행 �
 
 시작할 때 GNOME 애니메이션 설정을 읽습니다. 다른 데스크톱 환경에서는 앱의
 **동작 줄이기**를 사용하세요.
+
+데스크톱은 Charlotte GPUI의 Labs 기능을 사용합니다. 처음 빌드할 때는
+Git과 GitHub에 고정된 리비전에 대한 접근이 필요합니다. 워크스페이스
+메뉴에서 언어, 테마, 동작을 바꿀 수 있습니다. Enter는 전송, Shift+Enter는
+줄바꿈입니다. **한글 입력 주의** — X11에서 Fcitx5 한글 입력기를 쓰면
+Enter로 마지막 글자의 조합을 끝낼 때 메시지가 바로 전송될 수 있습니다.
+먼저 테스트용 대화에서 확인하세요. [알려진 문제](QUESTIONS.md)와
+[프레임 검사 결과](PROGRESS.md)를 참고하세요.
 
 ### Android용 Jetpack Compose 앱
 

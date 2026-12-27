@@ -98,7 +98,7 @@ impl Desktop {
             .text_size(px(17.))
             .font_weight(FontWeight::SEMIBOLD)
             .child(symbol);
-        if status == "running" {
+        if status == "running" && !self.view.motion.reduced {
             div().child(glyph.with_animation(
                 "pulse",
                 Animation::new(Duration::from_millis(1200)).repeat_synced(),
@@ -127,7 +127,7 @@ impl Desktop {
         let dep = issue.department_id;
         let state = issue_state(issue);
         let (previous, t) = self.view.motion.status(id, state, true);
-        let title = issue.title.clone();
+
         let mut facts = row()
             .gap_1()
             .child(self.small(format!("{} #{}", issue.department_name, issue.number)));
@@ -136,14 +136,24 @@ impl Desktop {
                 .child(self.mark(worker))
                 .child(self.small(&worker.name).truncate());
         }
+        let origin = std::rc::Rc::new(std::cell::Cell::new(Point::<Pixels>::default()));
+        let measured = origin.clone();
+        let flying = self.view.motion.flying(id);
         let card = self
             .box_card()
+            .py(px(11.))
+            .when(self.view.route.issue == Some(id), |v| {
+                v.border_color(self.c().thread)
+            })
+            .on_children_prepainted(move |bounds, _, _| measured.set(bounds[0].origin))
             .flex_row()
             .items_start()
             .gap_2()
             .child(
                 div()
                     .relative()
+                    .w(px(16.))
+                    .opacity(if flying { 0. } else { 1. })
                     .child(self.status_icon(state).opacity(t))
                     .when(t < 1., |v| {
                         v.child(
@@ -161,8 +171,9 @@ impl Desktop {
                     .child(
                         div()
                             .font_weight(FontWeight::MEDIUM)
+                            .opacity(if flying { 0. } else { 1. })
                             .line_clamp(2)
-                            .child(title.clone()),
+                            .child(issue.title.clone()),
                     )
                     .child(
                         facts.child(
@@ -181,11 +192,12 @@ impl Desktop {
                         ),
                     ),
             );
-        self.hit(card, format!("card-{id}"), cx, move |a, e, _, _| {
+        self.hit(card, format!("card-{id}"), cx, move |a, _, w, cx| {
+            a.focus.focus(w, cx);
             let motion = &mut a.view.motion;
-            motion.card_x = f32::from(e.position().x);
-            motion.card_y = f32::from(e.position().y);
-            motion.card = Some((id, title.clone()));
+            motion.card_x = origin.get().x.into();
+            motion.card_y = origin.get().y.into();
+            motion.card = Some(id);
             a.navigate(Route {
                 department: Some(dep),
                 issue: Some(id),
@@ -277,6 +289,13 @@ impl Desktop {
                 self.tr("No issues yet.", "아직 이슈가 없습니다.")
             }));
         }
+        // Keep the returning headline clear of the group heading.
+        let p = self.view.motion.position;
+        let contents = contents.when(self.view.motion.moving, |v| {
+            v.relative()
+                .left(px(16. * p))
+                .opacity((1. - p * 4.).max(0.))
+        });
         pane().child(header).child(scroll("issues").child(contents))
     }
     fn approval(&self, a: &Approval, run: &Run, cx: &Cx) -> Div {
@@ -285,12 +304,15 @@ impl Desktop {
             && a.expires_at > now()
             && run.status == "waiting_approval"
             && a.actor_id == run.actor.id;
-        let mut card = self
+        let t = self
+            .view
+            .motion
+            .toggle(&format!("decision-{id}"), pending, 160., pending);
+        let c = self.c();
+        let card = self
             .box_card()
-            .when(pending, |v| {
-                v.bg(self.c().attention.opacity(0.10))
-                    .border_color(self.c().attention)
-            })
+            .bg(c.card.blend(c.attention.opacity(0.10 * t)))
+            .border_color(c.line.blend(c.attention.opacity(t)))
             .child(
                 row()
                     .child(self.actor(&run.actor))
@@ -303,27 +325,31 @@ impl Desktop {
                     .p_2()
                     .child(a.summary.clone()),
             );
-        let t = self
-            .view
-            .motion
-            .toggle(&format!("decision-{id}"), pending, 160., pending);
+        let mut footer = div().relative().h(px(21. + 13. * t)).overflow_hidden();
         if t > 0. {
-            let mut buttons = row().h(px(34. * t)).overflow_hidden().opacity(t);
             let retry = self.view.decisions.get(&id);
-            if pending && retry != Some(&false) {
-                buttons = buttons.child(self.primary(self.button(
-                    self.tr("Allow once", "한 번 허용"),
-                    cx,
-                    move |app, _, cx| app.decide(id, true, cx),
-                )));
-            }
-            if pending && retry != Some(&true) {
-                buttons =
-                    buttons.child(self.button(self.tr("Deny", "거부"), cx, move |app, _, cx| {
-                        app.decide(id, false, cx)
-                    }));
-            }
-            card = card.child(buttons);
+            let allow = self.keyed_button(
+                format!("allow-{id}"),
+                self.tr("Allow once", "한 번 허용"),
+                cx,
+                move |a, _, cx| a.decide(id, true, cx),
+            );
+            let deny = self.keyed_button(
+                format!("deny-{id}"),
+                self.tr("Deny", "거부"),
+                cx,
+                move |a, _, cx| a.decide(id, false, cx),
+            );
+            footer = footer.child(
+                row()
+                    .absolute()
+                    .opacity(t)
+                    .child(
+                        self.primary(allow)
+                            .disabled(!pending || retry == Some(&false)),
+                    )
+                    .child(deny.disabled(!pending || retry == Some(&true))),
+            );
         }
         if !pending {
             let label = match a.decision.as_deref() {
@@ -339,109 +365,107 @@ impl Desktop {
                 _ if a.expires_at <= now() => self.tr("Expired", "만료됨"),
                 _ => self.tr("Closed", "종료됨"),
             };
-            let name = if a.decided_by == self.view.client.as_ref().map(|o| o.workspace().actor_id)
+            let name = if a.decided_by.is_some()
+                && a.decided_by == self.view.client.as_ref().map(|o| o.workspace().actor_id)
             {
                 &self.session.as_ref().unwrap().account().name
             } else {
                 self.tr("System", "시스템")
             };
-            card = card.child(self.small(format!("{name} · {label}")).opacity(1. - t));
+            footer = footer.child(
+                self.small(format!("{name} · {label}"))
+                    .truncate()
+                    .opacity(1. - t),
+            );
         }
-        self.view.motion.arrival(id, card)
+        self.view.motion.arrival(id, card.child(footer))
     }
     fn run(&self, run: &Run, cx: &Cx) -> Div {
         let id = run.id;
         let expanded = self.view.expanded.contains(&id);
 
-        let summary = row()
-            .py_1()
-            .child(if expanded { "⌄" } else { "›" })
-            .child(self.actor(&run.actor))
-            .child(self.transition_status(id, &run.status));
-        let mut view =
-            col().gap_1().child(
-                self.hit(summary, format!("run-{id}"), cx, move |app, _, _, _| {
-                    if !app.view.expanded.remove(&id) {
-                        app.view.expanded.insert(id);
-                    }
-                    app.refresh_at = Instant::now();
-                }),
-            );
+        let mut view = col().gap_1().child(
+            row()
+                .child(self.actor(&run.actor))
+                .child(self.transition_status(id, &run.status)),
+        );
+        let mut steps = col().gap_1().child(self.small(format!(
+            "{} · {}",
+            self.tr("Initiated by", "시작한 사람"),
+            run.initiated_by.name
+        )));
+        let mut text = String::new();
         if let Some(progress) = self.view.data.progress.get(&id) {
+            if progress.truncated {
+                steps = steps
+                    .child(self.small(self.tr("Showing recent steps.", "최근 단계만 표시됩니다.")));
+            }
             if progress.history_lost {
                 view = view.child(self.small(self.tr(
                     "Session history lost. Started from recent messages.",
                     "세션 기록을 복구할 수 없어 최근 메시지로 다시 시작했습니다.",
                 )));
             }
-            let t = self
-                .view
-                .motion
-                .toggle(&format!("detail-{id}"), expanded, 160., false);
-            if t > 0. {
-                let mut steps = col()
-                    .pl_3()
-                    .ml_2()
-                    .gap_1()
-                    .border_l_1()
-                    .border_color(self.c().line)
-                    .opacity(t)
-                    .child(self.small(format!(
-                        "{} · {}",
-                        self.tr("Initiated by", "시작한 사람"),
-                        run.initiated_by.name
-                    )));
-                if progress.truncated {
-                    steps = steps.child(
-                        self.small(self.tr("Showing recent steps.", "최근 단계만 표시됩니다.")),
-                    );
-                }
-                for e in &progress.events {
-                    let line = match &e.event {
-                        Step::ToolStarted { summary }
-                        | Step::ToolUpdated { summary }
-                        | Step::ToolFinished { summary } => summary.clone(),
-                        Step::Usage {
-                            input_tokens,
-                            output_tokens,
-                        } => format!(
-                            "{} · {input_tokens} ↑ {output_tokens} ↓",
-                            self.tr("Tokens", "토큰")
-                        ),
-                        Step::TurnFinished { outcome } => self.status(outcome).into(),
-                        Step::RuntimeDisconnected { .. } => {
-                            self.tr("Runtime disconnected", "런타임 연결 끊김").into()
-                        }
-                        _ => continue,
-                    };
-                    steps =
-                        steps.child(self.small(line).opacity(self.view.motion.stream(id, e.seq)));
-                }
-                view = view.child(steps.when(t < 1., |v| v.max_h(px(240. * t)).overflow_hidden()));
-            }
-            if expanded || run.active() {
-                let mut text = String::new();
-                let mut highlights = Vec::new();
-                for e in &progress.events {
-                    if let Step::TextDelta { text: delta } = &e.event {
-                        let start = text.len();
+            let mut timeline = AgentRun::new("events", self.theme())
+                .node_size(26.)
+                .reveal_on_mount(false);
+            for e in &progress.events {
+                let line = match &e.event {
+                    Step::TextDelta { text: delta } => {
                         text.push_str(delta);
-                        let alpha = self.view.motion.stream(id, e.seq);
-                        if alpha < 1. {
-                            highlights.push((
-                                start..text.len(),
-                                HighlightStyle {
-                                    color: Some(self.c().ink.opacity(alpha).into()),
-                                    ..Default::default()
-                                },
-                            ));
-                        }
+                        continue;
                     }
-                }
-                if !text.is_empty() {
-                    view = view.child(StyledText::new(text).with_highlights(highlights));
-                }
+                    Step::ToolStarted { summary }
+                    | Step::ToolUpdated { summary }
+                    | Step::ToolFinished { summary } => summary.clone(),
+                    Step::Usage {
+                        input_tokens,
+                        output_tokens,
+                    } => format!(
+                        "{} · {input_tokens} ↑ {output_tokens} ↓",
+                        self.tr("Tokens", "토큰")
+                    ),
+                    Step::TurnFinished { outcome } => self.status(outcome).into(),
+                    Step::RuntimeDisconnected { .. } => {
+                        self.tr("Runtime disconnected", "런타임 연결 끊김").into()
+                    }
+                    _ => continue,
+                };
+                timeline =
+                    timeline.message(SharedString::from(e.seq.to_string()), self.small(line));
             }
+            steps = steps.child(timeline);
+        }
+        if !run.active() && !text.is_empty() {
+            steps = steps.child(StreamText::new("transcript", text.clone()).instant(true));
+        }
+        view = view.child(
+            Collapsible::new("run", self.tr("Run steps", "실행 단계"))
+                .theme(self.theme())
+                .open(expanded)
+                .on_open_change(cx.processor(move |app, open: bool, _, cx| {
+                    if open {
+                        app.view.expanded.insert(id);
+                    } else {
+                        app.view.expanded.remove(&id);
+                    }
+                    app.refresh_at = Instant::now();
+                    cx.notify();
+                }))
+                .child(steps),
+        );
+        if run.active() {
+            view = view.child(StreamText::new("live", text).streaming(true).options(
+                StreamOptions {
+                    tick: 48,
+                    max_lag: 360,
+                    burst_threshold: None,
+                    fade: 90,
+                    ..Default::default()
+                },
+            ));
+        }
+        if let Some(progress) = self.view.data.progress.get(&id) {
             for a in &progress.approvals {
                 view = view.child(
                     div()
@@ -450,76 +474,65 @@ impl Desktop {
                 );
             }
         }
-        self.view.motion.arrival(id, view)
+        view
     }
-    fn conversation(&self, id: Uuid, t: &Thread, issue: bool, cx: &Cx) -> Div {
-        let mut log = col().gap(px(16.)).w_full().flex_shrink_0();
+    fn draft(&mut self, id: Uuid, hint: String, w: &mut Window, cx: &mut Cx) {
+        self.view.drafts.entry(id).or_insert_with(|| {
+            let input = cx.new(|cx| {
+                TextState::textarea()
+                    .max_rows(5)
+                    .placeholder(hint)
+                    .build(w, cx)
+            });
+            cx.observe(&input, |_, _, cx| cx.notify()).detach();
+            input
+        });
+    }
+    fn conversation(
+        &self,
+        id: Uuid,
+        t: &Thread,
+        issue: bool,
+        mut log: AgentChat,
+        cx: &Cx,
+    ) -> AgentChat {
         if has_older(t) {
-            if self.view.depth.get(&id).copied().unwrap_or_default() < 5 {
-                log = log.child(self.button(
-                    self.tr("Load earlier", "이전 기록 보기"),
-                    cx,
-                    move |a, _, _| {
-                        *a.view.depth.entry(id).or_default() += 1;
-                        a.refresh_at = Instant::now();
-                    },
-                ));
+            log = if self.view.depth.get(&id).copied().unwrap_or_default() < 5 {
+                log.turn(
+                    "earlier",
+                    self.button(
+                        self.tr("Load earlier", "이전 기록 보기"),
+                        cx,
+                        move |a, _, _| {
+                            *a.view.depth.entry(id).or_default() += 1;
+                            a.refresh_at = Instant::now();
+                        },
+                    ),
+                )
             } else {
-                log = log.child(self.small(self.tr(
-                    "Showing the latest 300 entries.",
-                    "최근 300개 항목만 표시됩니다.",
-                )));
-            }
+                log.turn(
+                    "earlier",
+                    self.small(self.tr(
+                        "Showing the latest 300 entries.",
+                        "최근 300개 항목만 표시됩니다.",
+                    )),
+                )
+            };
+        }
+        enum Entry<'a> {
+            Message(&'a Message),
+            Turn(AnyElement),
         }
         let mut items = vec![];
         for m in &t.messages.items {
-            let me = m.actor.kind == "human";
-            let mut entry = col()
-                .gap_1()
-                .max_w(relative(0.9))
-                .when(me, |v| v.self_end().items_end())
-                .when(!me, |v| v.self_start())
-                .child(self.actor(&m.actor))
-                .child(
-                    div()
-                        .px(px(14.))
-                        .py(px(10.))
-                        .rounded(px(18.))
-                        .bg(if me { self.c().me } else { self.c().muted })
-                        .child(if m.body.is_empty() && m.linked_issue_id.is_some() {
-                            self.tr("Issue update", "이슈 업데이트").to_string()
-                        } else {
-                            m.text()
-                        }),
-                );
-            if m.delivery != "none" {
-                entry = entry.child(self.small(match m.delivery.as_str() {
-                    "delivered" => self.tr("Delivered", "전달됨"),
-                    "queued" => self.tr("Queued", "대기 중"),
-                    _ => self.tr("Awaiting delivery", "전달 확인 중"),
-                }));
-            }
-            if !issue {
-                for linked in self.view.data.index.issues.iter().filter(|i| {
-                    Some(i.id) == m.linked_issue_id || i.origin_message_id == Some(m.id)
-                }) {
-                    entry = entry.child(self.card(linked, cx));
-                }
-            }
-            items.push((
-                m.created_at,
-                m.id,
-                self.view.motion.arrival(
-                    m.id,
-                    col()
-                        .when(me, |v| v.items_end())
-                        .when(!me, |v| v.items_start())
-                        .child(entry),
-                ),
-            ));
+            items.push((m.created_at, m.id, Entry::Message(m)));
         }
         for run in &t.attempts.items {
-            items.push((run.created_at, run.id, self.run(run, cx)));
+            items.push((
+                run.created_at,
+                run.id,
+                Entry::Turn(self.run(run, cx).into_any_element()),
+            ));
         }
         for a in &t.activity.items {
             let description = match a.action.as_str() {
@@ -539,135 +552,83 @@ impl Desktop {
                 .flex_wrap()
                 .child(self.actor(&a.actor))
                 .child(self.small(description));
-            items.push((a.created_at, a.id, self.view.motion.arrival(a.id, line)));
+            items.push((a.created_at, a.id, Entry::Turn(line.into_any_element())));
         }
         if items.is_empty() {
-            log = log.child(self.small(if issue {
-                self.tr(
-                    "No worker yet. Start this issue to assign one.",
-                    "아직 작업자가 없습니다. 이슈를 시작해 배정하세요.",
-                )
-            } else {
-                self.tr(
-                    "Send a message to your coordinator.",
-                    "코디네이터에게 메시지를 보내세요.",
-                )
-            }));
+            log = log.turn(
+                "empty",
+                self.small(if issue {
+                    self.tr(
+                        "No worker yet. Start this issue to assign one.",
+                        "아직 작업자가 없습니다. 이슈를 시작해 배정하세요.",
+                    )
+                } else {
+                    self.tr(
+                        "Send a message to your coordinator.",
+                        "코디네이터에게 메시지를 보내세요.",
+                    )
+                }),
+            );
         }
         items.sort_by_key(|i| i.0);
         for (_, key, entry) in items {
-            log = log.child(div().id(SharedString::from(key.to_string())).child(entry));
-        }
-        log
-    }
-    fn composer(
-        &mut self,
-        id: Uuid,
-        issue: bool,
-        hint: String,
-        w: &mut Window,
-        cx: &mut Cx,
-    ) -> Div {
-        let input = self
-            .view
-            .drafts
-            .entry(id)
-            .or_insert_with(|| {
-                let input = cx.new(|cx| {
-                    TextareaState::new(w, cx)
-                        .auto_grow(1, 5)
-                        .submit_on_enter(true)
-                });
-                cx.subscribe(
-                    &input,
-                    move |app, _, event: &gpui_component::input::InputEvent, cx| {
-                        if let gpui_component::input::InputEvent::PressEnter {
-                            shift: false, ..
-                        } = event
-                        {
-                            if app.view.drafts.contains_key(&id) {
-                                app.send(id, issue, cx);
-                            }
-                            cx.notify();
-                        }
-                    },
-                )
-                .detach();
-                input
-            })
-            .clone();
-        let mut panel = col()
-            .mx_auto()
-            .w_full()
-            .max_w(px(740.))
-            .gap_1()
-            .px(px(16.))
-            .pb(px(12.))
-            .flex_shrink_0();
-        if self.view.mentions == Some(id) {
-            let mut menu = row().flex_wrap();
-            let coordinator = self
-                .view
-                .data
-                .home
-                .as_ref()
-                .map(|h| &h.department.coordinator);
-            let worker = self
-                .view
-                .data
-                .detail
-                .as_ref()
-                .and_then(|d| d.issue.worker.as_ref());
-            for actor in coordinator.into_iter().chain(worker) {
-                let name = actor.name.clone();
-                menu = menu.child(self.button(format!("@{name}"), cx, move |a, w, cx| {
-                    let quoted = serde_json::to_string(&name).unwrap();
-                    a.view.drafts[&id].update(cx, |input, cx| {
-                        input.set_value(format!("{} @{quoted} ", input.value()), w, cx);
-                        input.focus(w, cx);
-                    });
-                    a.view.mentions = None;
-                }));
-            }
-            panel = panel.child(menu.with_animation(
-                "mentions",
-                Animation::new(Duration::from_millis(160)),
-                |v, t| v.opacity(t),
-            ));
-        }
-        let mut line = row()
-            .border_1()
-            .border_color(self.c().line)
-            .bg(self.c().card)
-            .rounded(px(20.))
-            .p(px(6.))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(Textarea::new(&input).bordered(false)),
-            );
-        if issue {
-            line = line.child(self.button("@", cx, move |a, _, _| {
-                a.view.mentions = if a.view.mentions == Some(id) {
-                    None
-                } else {
-                    Some(id)
+            let key = SharedString::from(key.to_string());
+            let m = match entry {
+                Entry::Message(m) => m,
+                Entry::Turn(turn) => {
+                    log = log.turn(key, turn);
+                    continue;
                 }
-            }));
+            };
+            let text = if m.body.is_empty() && m.linked_issue_id.is_some() {
+                self.tr("Issue update", "이슈 업데이트").to_string()
+            } else {
+                m.text()
+            };
+            if m.actor.kind == "human" {
+                log = log.user(key.clone(), text, m.delivery == "queued");
+            } else {
+                log = log
+                    .turn(
+                        (ElementId::from(key.clone()), "actor"),
+                        self.actor(&m.actor),
+                    )
+                    .reply(key.clone(), Some(text.into()), false);
+            }
+            if m.delivery != "none" {
+                log = log.turn(
+                    (ElementId::from(key.clone()), "delivery"),
+                    self.small(match m.delivery.as_str() {
+                        "delivered" => self.tr("Delivered", "전달됨"),
+                        "queued" => self.tr("Queued", "대기 중"),
+                        _ => self.tr("Awaiting delivery", "전달 확인 중"),
+                    }),
+                );
+            }
+            if !issue {
+                for linked in self.view.data.index.issues.iter().filter(|i| {
+                    Some(i.id) == m.linked_issue_id || i.origin_message_id == Some(m.id)
+                }) {
+                    log = log.turn(
+                        SharedString::from(format!("{key}-{}", linked.id)),
+                        self.card(linked, cx),
+                    );
+                }
+            }
         }
-        panel
-            .child(self.small(hint))
-            .child(
-                line.child(
-                    self.primary(self.button("↑", cx, move |a, _, cx| a.send(id, issue, cx))),
-                ),
-            )
+        log.composer(
+            &self.view.drafts[&id],
+            cx.processor(move |a, text, w, cx| a.send(id, issue, text, w, cx)),
+        )
+        .sending(self.busy)
     }
-    fn stop(&self, id: Uuid, cx: &Cx) -> Stateful<Div> {
-        self.button(self.tr("Stop", "중지"), cx, move |a, _, cx| {
-            a.submit(json!({"action":"stop_run","target_run_id":id}), cx)
-        })
+    fn stop(&self, id: Uuid, cx: &Cx) -> Button {
+        self.keyed_button(
+            format!("stop-{id}"),
+            self.tr("Stop", "중지"),
+            cx,
+            move |a, _, cx| a.submit(json!({"action":"stop_run","target_run_id":id}), cx),
+        )
     }
     fn machine_state(&self, repo: &Repository) -> Option<Div> {
         self.view
@@ -682,9 +643,19 @@ impl Desktop {
         let Some(home) = &self.view.data.home else {
             return pane().child(self.small(self.tr("Loading chat…", "대화 불러오는 중…")));
         };
+        let id = home.department.id;
+        self.draft(
+            id,
+            format!(
+                "{} {}",
+                self.tr("Message", "메시지 ·"),
+                home.department.coordinator.name
+            ),
+            w,
+            cx,
+        );
+        let home = self.view.data.home.as_ref().unwrap();
         let d = &home.department;
-        let id = d.id;
-        let hint = format!("{} {}", self.tr("Message", "메시지 ·"), d.coordinator.name);
         let mut header = self
             .bar()
             .child(self.mark(&d.coordinator))
@@ -713,25 +684,57 @@ impl Desktop {
         {
             header = header.child(self.stop(run.id, cx));
         }
-        let page = pane()
+        let log = AgentChat::new(SharedString::from(id.to_string()), self.theme());
+        pane()
             .child(
                 header.child(self.button(self.tr("Settings", "설정"), cx, |a, _, _| a.edit(true))),
             )
             .children(self.machine_state(&d.repository))
+            .child(fit_log(self.conversation(id, &home.thread, false, log, cx)))
+    }
+    fn issue_title(&self, issue: &Issue) -> Div {
+        column().pb_2().child(self.headline(issue, 1.).opacity(
+            if self.view.motion.flying(issue.id) {
+                0.
+            } else {
+                1.
+            },
+        ))
+    }
+    pub(super) fn headline(&self, issue: &Issue, t: f32) -> Div {
+        row()
+            .items_start()
+            .child(self.status_icon(issue_state(issue)).w(px(16.)))
             .child(
-                scroll("chat").track_scroll(&self.view.scroll[&id]).child(
-                    column()
-                        .mt_auto()
-                        .child(self.conversation(id, &home.thread, false, cx)),
-                ),
-            );
-        page.child(self.composer(id, false, hint, w, cx))
+                div()
+                    .flex_1()
+                    .line_clamp(2)
+                    .font_weight(if t < 0.5 {
+                        FontWeight::MEDIUM
+                    } else {
+                        FontWeight::SEMIBOLD
+                    })
+                    .text_size(px(14. + 7. * t))
+                    .line_height(px(21. + 7. * t))
+                    .child(issue.title.clone()),
+            )
     }
     pub(super) fn issue(&mut self, w: &mut Window, cx: &mut Cx) -> Div {
-        let mut bar = self.bar().child(self.button("‹", cx, |a, _, _| a.back()));
+        let mut bar = self.bar().child(self.button("‹", cx, |a, w, cx| {
+            a.focus.focus(w, cx);
+            a.back()
+        }));
         let Some(detail) = &self.view.data.detail else {
+            let issue = self
+                .view
+                .data
+                .index
+                .issues
+                .iter()
+                .find(|i| Some(i.id) == self.view.route.issue);
             return pane()
-                .child(bar.child(self.small(self.tr("Loading issue…", "이슈 불러오는 중…"))));
+                .child(bar.child(self.small(self.tr("Loading issue…", "이슈 불러오는 중…"))))
+                .children(issue.map(|i| self.issue_title(i)));
         };
         let issue = &detail.issue;
         let id = issue.id;
@@ -794,37 +797,21 @@ impl Desktop {
                 .child(self.small(self.tr("Initiated by", "시작한 사람")))
                 .child(self.actor(&issue.initiated_by));
         }
-        if issue.status != "done" {
-            facts = facts.child(self.button(
-                self.tr("Mark done", "완료 처리"),
-                cx,
-                move |a, _, cx| {
-                    a.submit(
-                        json!({"action":"set_status","issue_id":id,"status":"done"}),
-                        cx,
-                    )
-                },
-            ));
+        let (label, status) = if issue.status == "done" {
+            (self.tr("Reopen", "다시 열기"), "open")
         } else {
-            facts = facts.child(self.button(
-                self.tr("Reopen", "다시 열기"),
+            (self.tr("Mark done", "완료 처리"), "done")
+        };
+        facts = facts.child(self.button(label, cx, move |a, _, cx| {
+            a.submit(
+                json!({"action":"set_status","issue_id":id,"status":status}),
                 cx,
-                move |a, _, cx| {
-                    a.submit(
-                        json!({"action":"set_status","issue_id":id,"status":"open"}),
-                        cx,
-                    )
-                },
-            ));
-        }
-        let mut body = column()
-            .child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(px(21.))
-                    .line_height(px(28.))
-                    .child(issue.title.clone()),
             )
+        }));
+        let mut body = column()
+            .pt_0()
+            .pb_2()
+            .gap_2()
             .child(facts)
             .child(self.small(format!(
                 "{} · {}",
@@ -841,11 +828,73 @@ impl Desktop {
         if !detail.body.is_empty() {
             body = body.child(detail.body.clone());
         }
-        let page = pane().child(bar).child(
-            scroll("detail")
-                .track_scroll(&self.view.scroll[&id])
-                .child(body.child(self.conversation(id, &detail.thread, true, cx))),
-        );
-        page.child(self.composer(id, true, hint.into(), w, cx))
+        let heading = self.issue_title(issue);
+        let mut menu = DropdownMenu::new("mention", self.stack.clone())
+            .theme(self.theme())
+            .label("@")
+            .size(ButtonSize::Sm);
+        for actor in self
+            .view
+            .data
+            .home
+            .as_ref()
+            .map(|h| &h.department.coordinator)
+            .into_iter()
+            .chain(issue.worker.as_ref())
+        {
+            let quoted = serde_json::to_string(&actor.name).unwrap();
+            menu = menu.item(
+                format!("@{}", actor.name),
+                Self::action(cx, move |a, w, cx| {
+                    if let Some(field) = a.view.drafts.get(&id) {
+                        field.update(cx, |input, cx| {
+                            input.set_value(format!("{} @{quoted} ", input.value(cx)), w, cx);
+                            input.focus_handle(cx).focus(w, cx);
+                        });
+                    }
+                }),
+            );
+        }
+        self.draft(id, self.tr("Comment", "댓글").into(), w, cx);
+        let log = AgentChat::new(SharedString::from(id.to_string()), self.theme());
+        let thread = &self.view.data.detail.as_ref().unwrap().thread;
+        pane()
+            .child(bar)
+            .child(heading)
+            .child(
+                scroll("description")
+                    .flex_none()
+                    .max_h(relative(0.35))
+                    .child(body.when(self.view.motion.flying(id), |v| {
+                        let distance = (self.view.motion.card_y - 80.).max(0.)
+                            * (1. - self.view.motion.position);
+                        v.relative()
+                            .top(px(distance))
+                            .opacity((1. - distance / 120.).max(0.))
+                    })),
+            )
+            .child(fit_log(self.conversation(id, thread, true, log, cx)))
+            .child(row().px_3().pb_2().child(menu).child(self.small(hint)))
     }
+}
+
+// AgentChat takes a pixel height. Lay it out in the current flex slot before
+// painting, including on its very first frame and during pane resizes.
+fn fit_log(log: AgentChat) -> impl IntoElement {
+    canvas(
+        move |bounds, w, cx| {
+            let mut panel = log.height(bounds.size.height.into()).into_any_element();
+            panel.prepaint_as_root(
+                bounds.origin,
+                bounds.size.map(AvailableSpace::Definite),
+                w,
+                cx,
+            );
+            panel
+        },
+        |_, mut panel, w, cx| panel.paint(w, cx),
+    )
+    .flex_1()
+    .min_h_0()
+    .w_full()
 }

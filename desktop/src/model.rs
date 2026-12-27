@@ -14,21 +14,21 @@ pub struct Workspace {
     pub name: String,
     pub actor_id: Uuid,
 }
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq)]
 pub struct Actor {
     pub id: Uuid,
     pub kind: String,
     pub name: String,
     pub department_id: Option<Uuid>,
 }
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq)]
 pub struct Repository {
     pub id: Uuid,
     pub name: String,
     pub daemon_id: Uuid,
     pub daemon_name: String,
 }
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq)]
 pub struct Department {
     pub id: Uuid,
     pub name: String,
@@ -39,7 +39,7 @@ pub struct Department {
     pub active_runs: u32,
     pub name_overridden: bool,
 }
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq)]
 pub struct Issue {
     pub id: Uuid,
     pub department_id: Uuid,
@@ -53,7 +53,7 @@ pub struct Issue {
     pub latest_run: Option<Run>,
     pub origin_message_id: Option<Uuid>,
 }
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq)]
 pub struct Run {
     pub id: Uuid,
     pub actor: Actor,
@@ -69,7 +69,7 @@ impl Run {
         )
     }
 }
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq)]
 pub struct Message {
     pub id: Uuid,
     pub actor: Actor,
@@ -79,7 +79,7 @@ pub struct Message {
     pub mentions: Vec<Mention>,
     pub linked_issue_id: Option<Uuid>,
 }
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq)]
 pub struct Mention {
     pub start: usize,
     pub end: usize,
@@ -103,7 +103,7 @@ impl Message {
         text
     }
 }
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq)]
 pub struct Activity {
     pub id: Uuid,
     pub action: String,
@@ -111,7 +111,7 @@ pub struct Activity {
     pub after: Option<String>,
     pub created_at: i64,
 }
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq)]
 pub struct Approval {
     pub id: Uuid,
     pub run_id: Uuid,
@@ -125,7 +125,7 @@ pub struct Approval {
     pub decided_by: Option<Uuid>,
     pub allowed: Option<bool>,
 }
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq)]
 pub struct Machine {
     pub id: Uuid,
     pub name: String,
@@ -134,28 +134,28 @@ pub struct Machine {
     pub repositories: Vec<Repo>,
     pub repositories_next_before: Option<Uuid>,
 }
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq)]
 pub struct Repo {
     pub id: Uuid,
     pub name: String,
 }
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq)]
 pub struct Page<T> {
     pub items: Vec<T>,
     pub next_before: Option<Uuid>,
 }
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq)]
 pub struct Thread {
     pub messages: Page<Message>,
     pub attempts: Page<Run>,
     pub activity: Page<Activity>,
 }
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq)]
 pub struct Home {
     pub department: Department,
     pub thread: Thread,
 }
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq)]
 pub struct Detail {
     pub issue: Issue,
     pub body: String,
@@ -163,12 +163,12 @@ pub struct Detail {
     pub branch: Option<String>,
     pub thread: Thread,
 }
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq)]
 pub struct Event {
     pub seq: u64,
     pub event: Step,
 }
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Step {
     TurnStarted {

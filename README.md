@@ -161,8 +161,8 @@ On Linux, use a graphical session with GPU drivers, Fontconfig, FreeType,
 XKB and the Wayland or X11 libraries. From the checkout root run
 
 ```bash
-cargo build --locked --manifest-path desktop/Cargo.toml
-desktop/target/debug/akaito-desktop
+cargo build --release --locked -j 4 --manifest-path desktop/Cargo.toml
+"${CARGO_TARGET_DIR:-desktop/target}/release/akaito-desktop"
 ```
 
 To set up another machine, open **Machines**. Paste the output of
@@ -175,6 +175,13 @@ daemon.
 
 The app reads GNOME's animation preference at launch. Use **Reduce motion**
 in the app on other desktops.
+
+The desktop uses Charlotte GPUI with Labs. The first build needs Git and
+access to the pinned GitHub revision. Open the workspace menu for language,
+theme and motion settings. Enter sends and Shift+Enter adds a line.
+**Korean IME warning** — on X11 with Fcitx5 Hangul, Enter can send while
+committing the last syllable. Test with a disposable draft first.
+See [desktop gaps](QUESTIONS.md) and [frame results](PROGRESS.md).
 
 ### Jetpack Compose for Android
 

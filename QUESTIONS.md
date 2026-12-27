@@ -153,3 +153,37 @@ Claude Code binary, but does not say whether a third-party daemon may drive
 that binary. The Claude runtime stays blocked until the owner chooses API
 key authentication or gets confirmation from Anthropic. The desktop and
 Android apps do not depend on this.
+
+## Desktop · Charlotte GPUI · 2026-12-27
+
+At 37123cd4, can the owner request these upstream changes or provide a
+later approved revision? Keep the affected criteria open until retested.
+
+- Build a TextState::input() and Input::new in the README example and try
+  .masked(true). Neither exposes masking. Keep the existing masked
+  gpui-component password editor until Charlotte supports secrets.
+- Open a DropdownMenu and AlertDialog as in examples/gallery/overlays.rs,
+  then press Escape. OverlayStack::close removes the layer synchronously
+  (src/overlay.rs), and Dialog::open takes focus but no origin bounds.
+  An anchored opening and closing transition needs upstream support.
+- Scroll AgentChat away from the tail in Korean. Jump to latest, New replies
+  and the composer's accessible names are fixed English strings in labs.
+  Request locale or label parameters. AgentChat also owns its ScrollHandle
+  privately with no API to save/restore an anchor after unmount.
+
+- In a light Sidebar with SidebarItem::active(true), hold the mouse down
+  over the selected department. The fill goes from gray 226 to 246 in
+  scripts/desktop-frames (x178 y246). The press lens paints with the base
+  sidebar color. Can Charlotte keep the active fill under the lens?
+- Xvfb, Fcitx5 5.1.25, XMODIFIERS=@im=fcitx, LANG=ko_KR.UTF-8, Hangul
+  input method, AgentChat::composer with TextState::textarea. Type gksrmf
+  and press Return once. The last syllable is still in XIM preedit before
+  Return. The editor reports value 한 and is_composing() false. Return
+  commits 글 and sends 한글 (one message becomes two). The check in
+  labs/stream.rs cannot distinguish this from intentional submission.
+  Can GPUI/XIM expose the preedit and commit event to Charlotte, or can
+  Charlotte offer an explicit submit shortcut policy? No replacement
+  editor, timing heuristic or global key interception was added.
+- AgentChat counts each custom turn as an unread reply. Append one actor
+  turn and one reply while reading history. The jump control reports two.
+  Request a reply header slot or a way to exclude metadata from counts.
