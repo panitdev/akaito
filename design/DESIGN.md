@@ -103,3 +103,48 @@ targets and the system font size. This is not a port of Charlotte.
   reordering. It keeps velocity, can be reversed midway and never delays input.
   Screens travel the full width and follow the back gesture. Rows move to their
   new place when a status changes. Reduced motion removes the travel.
+
+### Android motion acceptance
+
+Set on 2026-12-27 at the owner's request, so that easy effects are not passed
+off as finished motion. A row passes only when it does what "Required" says and
+has the evidence below. A fade, a tint or a snap in place of required movement
+is a fail, even if it looks acceptable.
+
+| Interaction | Required | Fails if |
+|---|---|---|
+| Open and close an issue | Page follows one spring; the row's title travels into the issue title and back to the row it came from | Title pops or duplicates; opening waits for data; content moves after arrival |
+| Back gesture | Page position equals finger travel; release continues at the finger's velocity; cancel returns the same way | Eased or delayed tracking; a visible restart on release |
+| Press | Visible on touch down, springs back from its current value, same rule for the same kind of control; full-width rows tint without shrinking | Shows only on release; differs between screens |
+| Sheet | Tracks the finger 1:1, keeps velocity both when settling and when dismissing, can be caught midway | Release velocity lost; cannot be caught |
+| Bottom bar | One selection shape slides between tabs; the menu grows out of the bar and returns into it | Two backgrounds crossfade; menu appears as a separate panel |
+| Row after a status change | On return, the row is seen moving from its old group to the new one, once | It moved while hidden, or replays on refresh |
+| New message | Arrives and pushes the tail up in one movement; someone reading history does not move | List jumps; two separate movements |
+| Streaming text | Only new text fades, once; finished text never dims | Opacity restarts on each update |
+| Run and approval cards | Size, color and content change together as one movement | Controls vanish before the card settles |
+| Counts, status and icons | Digits roll in the direction of change; glyphs morph or swap in place | Instant change |
+| Loading | Content replaces the placeholder without moving anything; no loader under 150 ms | Layout shift; flash of a loader |
+| Keyboard | Composer, list and bottom bar move with the keyboard's own animation, frame by frame | Bar or list moves separately |
+
+**Numbers, at 60 Hz:**
+
+- Press shows within 2 frames of touch down. Navigation shows movement within
+  100 ms of the tap.
+- 95% of the travel completes within 120 ms for press, 300 ms for pages and
+  350 ms for sheets. Overshoot is at most 2%.
+- When interrupted, the next frame continues from the shown position, and the
+  starting velocity is within 10% of the previous one. No reset to 0 or 1.
+- Nothing moves more than 1 dp in a frame unless an animation or finger moves it.
+- Opening and closing an issue six times on the S10, release-like build, median
+  of three runs: at most 12% janky frames and p95 at most 73 ms. That is what
+  Linear 1.113.0 measured the same way on this phone (12.07%, 73 ms). Aim for
+  5%. Scrolling 500 rows: at most 5% janky.
+- Fixed durations are allowed only for opacity up to 100 ms and the running
+  pulse. With reduced motion, state changes at once and nothing travels.
+
+**Evidence for every row:** a test that steps the clock and asserts positions or
+values on intermediate frames, not only the end state; and consecutive frames
+from the phone, looked at by someone who did not write the code. Record each row
+in `PROGRESS.md` as pass, fail or not verified, with the measured value. Still
+screenshots of end states and reading the code are not evidence. Changing a
+number or a row here needs the owner's approval.
