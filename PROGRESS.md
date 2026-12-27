@@ -77,6 +77,9 @@ is pending. No native client changes or live model checks.
   worktree. Check the commit object against the local identity and all
   three UUIDs. `cargo test --locked -p akaito-daemon --lib --test runner --test runtime_contract`
   passed. This does not establish live model behavior.
+- The old race test passed with the write notification removed. Under
+  the same mutation the new write-only case failed and coalescing still
+  passed. Restored the notification. `bun run test data.spec.ts` passed.
 
 ## Android motion · 2026-12-27 · partial
 
