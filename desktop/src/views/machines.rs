@@ -39,18 +39,17 @@ impl Desktop {
                 card = card.child(
                     row().child(
                         self.button(self.tr("Revoke", "연결 해제"), cx, move |a, w, cx| {
-                            let generation = a.generation;
+                            let generation = a.auth.generation;
                             AlertDialog::new(a.tr("Revoke access", "접근 권한 해제"))
                                 .theme(a.theme())
                                 .description(a.tr(
                                     "Permanently disconnect this machine and its runs?",
                                     "이 기기와 실행 중인 작업의 연결을 영구 해제할까요?",
                                 ))
-                                .cancel_label(a.tr("Cancel", "취소"))
                                 .confirm(
                                     a.tr("Revoke access", "접근 권한 해제"),
                                     Self::action(cx, move |a, _, cx| {
-                                        if generation == a.generation
+                                        if generation == a.auth.generation
                                             && let Some(api) = a.view.client.clone()
                                         {
                                             a.task(cx, move || api.revoke(id), |_, _, _, _| {});
@@ -95,7 +94,7 @@ impl Desktop {
                         {
                             a.local(
                                 Operation::Pair {
-                                    server: a.session.as_ref().unwrap().server().into(),
+                                    server: a.auth.session.as_ref().unwrap().server().into(),
                                     code: code.code,
                                 },
                                 cx,
@@ -201,7 +200,13 @@ impl Desktop {
                 cx,
                 move |a, _, cx| {
                     let title = a.value("title", cx);
-                    let body = a.value("body", cx);
+                    let body = a
+                        .description
+                        .as_ref()
+                        .unwrap()
+                        .read(cx)
+                        .value(cx)
+                        .to_string();
                     a.submit(
                         json!({
                             "action":"create_issue",
@@ -213,9 +218,19 @@ impl Desktop {
                     );
                 },
             );
+            let description = self
+                .description
+                .get_or_insert_with(|| {
+                    cx.new(|cx| TextareaState::builder().max_rows(6).build(w, cx))
+                })
+                .clone();
             body = body
                 .child(self.field("title", self.tr("Title", "제목"), "", w, cx))
-                .child(self.field("body", self.tr("Description", "설명"), "", w, cx))
+                .child(
+                    charlotte_gpui::Textarea::new("body", &description)
+                        .theme(self.theme())
+                        .label(self.tr("Description", "설명")),
+                )
                 .child(row().child(self.primary(create)));
         } else {
             let dep = self

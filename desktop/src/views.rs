@@ -5,7 +5,7 @@ use super::*;
 use charlotte_gpui::{
     AlertDialog, Button, ButtonSize, ButtonVariant, DropdownMenu, Select, labs::*,
 };
-use gpui_component::input::{Input, InputEvent};
+use charlotte_gpui::{Input, LabelKey, TextEvent};
 use std::panic::Location;
 
 fn col() -> Div {
@@ -87,25 +87,25 @@ impl Colors {
 impl Desktop {
     pub(super) fn theme(&self) -> Theme {
         let c = self.c();
-        Theme {
-            background: c.bg.into(),
-            foreground: c.ink.into(),
-            primary: c.action.into(),
-            primary_foreground: c.bg.into(),
-            card: c.card.into(),
-            card_foreground: c.ink.into(),
-            border: c.line.into(),
-            muted: c.muted.into(),
-            muted_foreground: c.sub.into(),
-            sidebar: c.side.into(),
-            sidebar_accent: c.line.into(),
-            sidebar_border: c.line.into(),
-            ..if self.dark {
-                Theme::dark()
-            } else {
-                Theme::light()
-            }
-        }
+        let base = if self.dark {
+            Theme::dark()
+        } else {
+            Theme::light()
+        };
+        base.customize(|t| {
+            t.background = c.bg.into();
+            t.foreground = c.ink.into();
+            t.primary = c.action.into();
+            t.primary_foreground = c.bg.into();
+            t.card = c.card.into();
+            t.card_foreground = c.ink.into();
+            t.border = c.line.into();
+            t.muted = c.muted.into();
+            t.muted_foreground = c.sub.into();
+            t.sidebar = c.side.into();
+            t.sidebar_accent = c.line.into();
+            t.sidebar_border = c.line.into();
+        })
     }
     fn c(&self) -> Colors {
         Colors::new(self.dark)
@@ -241,50 +241,31 @@ impl Desktop {
         cx: &mut Cx,
     ) -> Div {
         let theme = self.theme();
-        if key == "password" {
-            // Charlotte has no masked editor. Never expose the password as plain text.
-            let password = self.password.get_or_insert_with(|| {
-                let input = cx.new(|cx| InputState::new(w, cx).masked(true));
-                cx.subscribe(&input, |app, field, event: &InputEvent, cx| {
-                    if matches!(event, InputEvent::PressEnter { .. })
-                        && !field.read(cx).is_composing()
-                        && app.session.is_none()
-                    {
+        let password = key == "password";
+        let field = self.fields.entry(key).or_insert_with(|| {
+            let input = cx.new(|cx| {
+                InputState::builder()
+                    .masked(password)
+                    .default_value(initial.to_owned())
+                    .build(w, cx)
+            });
+            if password {
+                cx.subscribe(&input, |app, _, event: &TextEvent, cx| {
+                    if matches!(event, TextEvent::Submit(_)) && app.auth.session.is_none() {
                         app.login(cx);
                         cx.notify();
                     }
                 })
                 .detach();
-                input
-            });
-            return col()
-                .gap_1()
-                .child(label)
-                .child(Input::new(password).disabled(self.busy));
-        }
-        let field = self.fields.entry(key).or_insert_with(|| {
-            cx.new(|cx| {
-                let builder = if key == "body" {
-                    TextState::textarea().max_rows(6)
-                } else {
-                    TextState::input()
-                };
-                builder.default_value(initial.to_string()).build(w, cx)
-            })
+            }
+            input
         });
-        if key == "body" {
-            col().child(
-                charlotte_gpui::Textarea::new(key, field)
-                    .label(label)
-                    .theme(theme),
-            )
-        } else {
-            col().child(
-                charlotte_gpui::Input::new(key, field)
-                    .label(label)
-                    .theme(theme),
-            )
-        }
+        col().child(
+            Input::new(key, field)
+                .label(label)
+                .theme(theme)
+                .disabled(password && self.busy),
+        )
     }
     fn action(
         cx: &Cx,
@@ -318,7 +299,7 @@ impl Desktop {
                 "Local command failed. Check the CLI, pairing and paths.",
                 "로컬 명령에 실패했습니다. CLI와 연결, 경로를 확인하세요.",
             ),
-            Error::Status(401 | 400) if self.session.is_none() => self.tr(
+            Error::Status(401 | 400) if self.auth.session.is_none() => self.tr(
                 "Check your username and password.",
                 "사용자 이름과 비밀번호를 확인하세요.",
             ),
@@ -340,15 +321,58 @@ impl Desktop {
             ),
         }
     }
+    pub(super) fn set_language(ko: bool, cx: &mut App) {
+        gpui_component::set_locale(if ko { "ko" } else { "en" });
+        charlotte_gpui::set_labels(cx, move |key| {
+            if !ko {
+                return None;
+            }
+            Some(
+                match key {
+                    LabelKey::Menu => "메뉴",
+                    LabelKey::Select => "선택",
+                    LabelKey::Close => "닫기",
+                    LabelKey::Cancel => "취소",
+                    LabelKey::SortedAscending => "오름차순 정렬",
+                    LabelKey::SortedDescending => "내림차순 정렬",
+                    LabelKey::Unsorted => "정렬 안 됨",
+                    LabelKey::Loading => "불러오는 중",
+                    LabelKey::EmptyTable => "표시할 항목이 없습니다",
+                    LabelKey::Back => "뒤로",
+                    LabelKey::ExpandSidebar => "사이드바 펼치기",
+                    LabelKey::CollapseSidebar => "사이드바 접기",
+                    LabelKey::Collapse => "접기",
+                    LabelKey::Pending => "대기 중",
+                    LabelKey::Running => "실행 중",
+                    LabelKey::Success => "성공",
+                    LabelKey::Error => "오류",
+                    LabelKey::Thinking => "생각 중",
+                    LabelKey::Responding => "응답 중",
+                    LabelKey::Stop => "중지",
+                    LabelKey::Send => "보내기",
+                    LabelKey::Message => "에이전트에게 메시지 보내기",
+                    LabelKey::JumpToLatest => "최신 메시지로 이동",
+                    LabelKey::NewReplies(n) => return Some(format!("새 답변 {n}개").into()),
+                    _ => return None,
+                }
+                .into(),
+            )
+        });
+    }
     fn preferences(&self, label: &str, cx: &Cx) -> DropdownMenu {
         DropdownMenu::new("workspace", self.stack.clone())
             .theme(self.theme())
             .label(label.to_string())
             .item(
                 self.tr("한국어", "English"),
-                Self::action(cx, |a, _, _| {
+                Self::action(cx, |a, _, cx| {
                     a.ko = !a.ko;
-                    gpui_component::set_locale(a.tr("en", "ko"));
+                    Self::set_language(a.ko, cx);
+                    // Placeholders are set at construction. Keep any draft in progress.
+                    a.view.drafts.retain(|_, draft| {
+                        let field = draft.read(cx);
+                        field.is_composing(cx) || !field.value(cx).is_empty()
+                    });
                 }),
             )
             .item(
@@ -374,6 +398,12 @@ impl Desktop {
                 }),
             )
     }
+    fn loading(&self) -> Div {
+        pane()
+            .items_center()
+            .justify_center()
+            .child(self.small(self.tr("Loading…", "불러오는 중…")))
+    }
     fn account(&mut self, w: &mut Window, cx: &mut Cx) -> Div {
         let mut form = col()
             .w_full()
@@ -384,7 +414,7 @@ impl Desktop {
             .mx_auto()
             .flex_shrink_0()
             .child(title("Akaito").text_size(px(23.)));
-        if let Some(session) = self.session.clone() {
+        if let Some(session) = self.auth.session.clone() {
             form = form.child(title(format!(
                 "{} · {}",
                 session.account().name,
@@ -397,8 +427,9 @@ impl Desktop {
                     workspace.name.clone(),
                     cx,
                     move |a, _, cx| {
-                        if let Ok(owner) = a.session.as_ref().unwrap().open(id) {
+                        if let Ok(owner) = a.auth.session.as_ref().unwrap().open(id) {
                             a.reset();
+                            a.auth.persist(Command::Workspace(id));
                             a.view.client = Some(owner);
                             a.refresh(cx);
                         }
@@ -424,7 +455,7 @@ impl Desktop {
                             move || session.create(&name),
                             |a, session, _, _| {
                                 a.fields.clear();
-                                a.session = Some(session);
+                                a.auth.session = Some(session);
                             },
                         );
                     },
@@ -488,6 +519,7 @@ impl Desktop {
             ("machines", Page::Machines, self.tr("Machines", "기기")),
         ];
         let main = SidebarSection::new(
+            "pages",
             pages
                 .map(|(key, page, label)| {
                     let mut item = SidebarItem::new(key, label).active(view.route.page == page);
@@ -503,6 +535,7 @@ impl Desktop {
                 .into(),
         );
         let mut departments = SidebarSection::new(
+            "departments",
             view.data
                 .index
                 .departments
@@ -568,14 +601,9 @@ impl Desktop {
             )
         }
         let r = self.view.route;
-        let loading = || {
-            pane()
-                .items_center()
-                .justify_center()
-                .child(self.small(self.tr("Loading…", "불러오는 중…")))
-        };
+
         let body = if !self.view.ready {
-            loading()
+            self.loading()
         } else {
             match r.page {
                 Page::Machines => self.machines(w, cx),
@@ -735,7 +763,27 @@ impl Render for Desktop {
                 cx.stop_propagation();
                 cx.notify();
             }));
-        let error = self.error.or(self.poll_error);
+        let retry = matches!(self.auth.startup, Startup::Confirming(..)) && !self.busy;
+        let error = if retry {
+            None
+        } else {
+            self.error.or(self.poll_error)
+        };
+        if self.storage_warning {
+            let message = self.tr(
+                "Can’t save your sign-in securely. You’ll be signed out when you close Akaito.",
+                "로그인 정보를 안전하게 저장할 수 없습니다. Akaito를 닫으면 로그아웃됩니다.",
+            );
+            root = root.child(
+                row()
+                    .px_3()
+                    .py_1()
+                    .bg(c.muted)
+                    .child(message)
+                    .child(space())
+                    .child(self.button("×", cx, |a, _, _| a.storage_warning = false)),
+            );
+        }
         if error.is_some() || self.notice.is_some() || self.view.data.index.partial {
             let text = if let Some(e) = error {
                 format!("⚠  {}", self.message(e))
@@ -770,7 +818,29 @@ impl Render for Desktop {
                     )),
             );
         }
-        let body = if self.view.client.is_some() || self.view.ready {
+        let body = if retry {
+            pane()
+                .items_center()
+                .justify_center()
+                .gap_3()
+                .child(self.tr("Can’t reach the server.", "서버에 연결할 수 없습니다."))
+                .child(
+                    row()
+                        .gap_2()
+                        .child(self.primary(self.button(
+                            self.tr("Try again", "다시 시도"),
+                            cx,
+                            |a, _, cx| a.resume(cx),
+                        )))
+                        .child(
+                            self.button(self.tr("Sign out", "로그아웃"), cx, |a, _, cx| {
+                                a.sign_out(cx)
+                            }),
+                        ),
+                )
+        } else if !matches!(self.auth.startup, Startup::Done) {
+            self.loading()
+        } else if self.view.client.is_some() || self.view.ready {
             self.workspace(w, cx)
         } else {
             self.account(w, cx)
@@ -778,8 +848,10 @@ impl Render for Desktop {
         if self.view.motion.repaint.get() {
             w.request_animation_frame();
         }
-        root.relative()
-            .child(pane().child(body))
+        div()
+            .size_full()
+            .relative()
+            .child(root.child(pane().child(body)))
             .child(self.overlays.clone())
     }
 }

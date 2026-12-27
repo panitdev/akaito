@@ -150,12 +150,22 @@ Scripted tools **really create issues and change workspace data**.
 ## Native apps
 
 Use the account, workspace and department you set up above. Enter the same
-server origin and sign in with your username and password. Both apps keep
-the session in memory. Sign out to revoke it before closing. Chat, issues
+server origin and sign in with your username and password. Chat, issues
 and approval decisions are shared with the web app. The standalone daemon
 must be running on the machine that hosts the repository.
 
 ### GPUI desktop
+
+Akaito saves the session for that exact server in the Linux Secret Service
+(GNOME Keyring or KWallet). It never saves your password. On startup it
+checks the session with the server and reopens your last workspace. The
+session lasts until the server’s cookie expires, normally seven days.
+If secure storage is locked or unavailable, a notice lets you know that
+closing the app will sign you out.
+
+If the server is unreachable, choose **Try again** to keep the session.
+**Sign out** clears it locally even offline. Revoking it on the server
+requires a connection. On a shared computer, sign out before closing.
 
 On Linux, use a graphical session with GPU drivers, Fontconfig, FreeType,
 XKB and the Wayland or X11 libraries. From the checkout root run
@@ -179,9 +189,11 @@ in the app on other desktops.
 The desktop uses Charlotte GPUI with Labs. The first build needs Git and
 access to the pinned GitHub revision. Open the workspace menu for language,
 theme and motion settings. Enter sends and Shift+Enter adds a line.
-**Korean IME warning** — on X11 with Fcitx5 Hangul, Enter can send while
-committing the last syllable. Test with a disposable draft first.
-See [desktop gaps](QUESTIONS.md) and [frame results](PROGRESS.md).
+With Fcitx5 Hangul on X11, one Enter can commit the final syllable and
+send the complete message once. The unread count includes replies only.
+When you return, the start of the conversation may flash before the saved
+reading position appears.
+See [desktop acceptance](PROGRESS.md#desktop-acceptance).
 
 ### Jetpack Compose for Android
 

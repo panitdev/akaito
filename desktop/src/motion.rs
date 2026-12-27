@@ -1,4 +1,4 @@
-use super::{Div, HashMap, HashSet, Instant, Progress, Styled, Thread, Uuid, px};
+use super::{Div, HashMap, Instant, Progress, Styled, Uuid, px};
 use gpui::ParentElement;
 use std::{
     cell::{Cell, RefCell},
@@ -31,42 +31,22 @@ pub struct Motion {
     pub moving: bool,
     flight: Option<Transition>,
     statuses: RefCell<HashMap<(Uuid, bool), StatusChange>>,
-    latest: HashMap<Uuid, i64>,
-    seen: HashMap<Uuid, HashSet<Uuid>>,
     arrival: HashMap<Uuid, (Instant, Rc<Cell<f32>>)>,
     pub reduced: bool,
     pub repaint: Cell<bool>,
 }
 impl Motion {
-    pub fn arrivals(&mut self, id: Uuid, thread: &Thread, progress: &HashMap<Uuid, Progress>) {
-        let seen = self.seen.entry(id).or_default();
-        let previous = self.latest.get(&id).copied();
-        let mut latest = previous.unwrap_or_default();
+    pub fn approvals(&mut self, old: &HashMap<Uuid, Progress>, new: &HashMap<Uuid, Progress>) {
         self.arrival
             .retain(|_, (t, _)| t.elapsed().as_millis() < 160);
-        for (key, time) in thread
-            .messages
-            .items
-            .iter()
-            .map(|m| (m.id, m.created_at))
-            .chain(thread.attempts.items.iter().map(|r| (r.id, r.created_at)))
-            .chain(thread.activity.items.iter().map(|a| (a.id, a.created_at)))
-        {
-            if seen.insert(key) && previous.is_some_and(|p| time >= p) {
-                self.arrival
-                    .insert(key, (Instant::now(), Default::default()));
-            }
-            latest = latest.max(time);
-        }
-        self.latest.insert(id, latest);
-        for (_, p) in progress
-            .iter()
-            .filter(|(run, _)| thread.attempts.items.iter().any(|r| r.id == **run))
-        {
-            for a in &p.approvals {
-                if seen.insert(a.id) && previous.is_some() {
+        for (id, progress) in new {
+            for approval in &progress.approvals {
+                if old
+                    .get(id)
+                    .is_some_and(|p| !p.approvals.iter().any(|a| a.id == approval.id))
+                {
                     self.arrival
-                        .insert(a.id, (Instant::now(), Default::default()));
+                        .insert(approval.id, (Instant::now(), Default::default()));
                 }
             }
         }
@@ -195,30 +175,24 @@ mod tests {
     }
 
     #[test]
-    fn history_and_overlap_are_not_arrivals() {
-        use serde_json::json;
+    fn only_new_approvals_in_loaded_runs_arrive() {
         let mut motion = Motion::default();
-        let mut thread:Thread=serde_json::from_value(json!({
-            "attempts":{"items":[]},"messages":{"items":[]},
-            "activity":{"items":[{"id":Uuid::new_v4(),"action":"run_queued","created_at":50,"actor":{"id":Uuid::new_v4(),"kind":"human","name":"Mina"}}]}
-        })).unwrap();
+        let run = Uuid::new_v4();
         let id = Uuid::new_v4();
-        let progress = HashMap::new();
-        motion.arrivals(id, &thread, &progress);
-        assert!(motion.arrival.is_empty());
-        let mut old = thread.activity.items[0].clone();
-        old.id = Uuid::new_v4();
-        old.created_at = 30;
+        let old = HashMap::from([(run, Progress::default())]);
         let mut new = old.clone();
-        new.id = Uuid::new_v4();
-        new.created_at = 55;
-        thread.activity.items.extend([old, new.clone()]);
-        motion.arrivals(id, &thread, &progress);
-        assert_eq!(motion.arrival.len(), 1);
-        assert!(motion.arrival.contains_key(&new.id));
-        motion.arrival.clear();
-        motion.arrivals(id, &thread, &progress);
+        new.get_mut(&run).unwrap().approvals.push(
+            serde_json::from_value(serde_json::json!({
+                "id":id, "run_id":run, "actor_id":Uuid::new_v4(), "department_id":Uuid::new_v4(),
+                "summary":"Write export.csv", "kind":"File", "expires_at":1000
+            }))
+            .unwrap(),
+        );
+        motion.approvals(&HashMap::new(), &new);
+        motion.approvals(&new, &new);
         assert!(motion.arrival.is_empty());
+        motion.approvals(&old, &new);
+        assert!(motion.arrival.contains_key(&id));
     }
     #[test]
     fn status_and_card_retarget_without_restarting() {

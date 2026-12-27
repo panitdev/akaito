@@ -368,7 +368,7 @@ impl Desktop {
             let name = if a.decided_by.is_some()
                 && a.decided_by == self.view.client.as_ref().map(|o| o.workspace().actor_id)
             {
-                &self.session.as_ref().unwrap().account().name
+                &self.auth.session.as_ref().unwrap().account().name
             } else {
                 self.tr("System", "시스템")
             };
@@ -380,7 +380,7 @@ impl Desktop {
         }
         self.view.motion.arrival(id, card.child(footer))
     }
-    fn run(&self, run: &Run, cx: &Cx) -> Div {
+    fn run(&self, run: &Run, loaded: bool, cx: &Cx) -> Div {
         let id = run.id;
         let expanded = self.view.expanded.contains(&id);
 
@@ -429,6 +429,9 @@ impl Desktop {
                     Step::RuntimeDisconnected { .. } => {
                         self.tr("Runtime disconnected", "런타임 연결 끊김").into()
                     }
+                    Step::RequestWithdrawn { .. } => {
+                        self.tr("Approval withdrawn", "승인 요청 철회").into()
+                    }
                     _ => continue,
                 };
                 timeline =
@@ -455,15 +458,18 @@ impl Desktop {
                 .child(steps),
         );
         if run.active() {
-            view = view.child(StreamText::new("live", text).streaming(true).options(
-                StreamOptions {
-                    tick: 48,
-                    max_lag: 360,
-                    burst_threshold: None,
-                    fade: 90,
-                    ..Default::default()
-                },
-            ));
+            view = view.child(
+                StreamText::new("live", text)
+                    .instant(loaded)
+                    .streaming(true)
+                    .options(
+                        StreamOptions::default()
+                            .tick(48)
+                            .max_lag(360)
+                            .burst_threshold(None)
+                            .fade(90),
+                    ),
+            );
         }
         if let Some(progress) = self.view.data.progress.get(&id) {
             for a in &progress.approvals {
@@ -477,9 +483,11 @@ impl Desktop {
         view
     }
     fn draft(&mut self, id: Uuid, hint: String, w: &mut Window, cx: &mut Cx) {
+        self.view.scrolls.entry(id).or_default();
         self.view.drafts.entry(id).or_insert_with(|| {
             let input = cx.new(|cx| {
-                TextState::textarea()
+                TextareaState::builder()
+                    .submit_on_enter(true)
                     .max_rows(5)
                     .placeholder(hint)
                     .build(w, cx)
@@ -493,12 +501,29 @@ impl Desktop {
         id: Uuid,
         t: &Thread,
         issue: bool,
-        mut log: AgentChat,
-        cx: &Cx,
+        w: &mut Window,
+        cx: &mut Cx,
     ) -> AgentChat {
+        let handle = &self.view.scrolls[&id];
+        // The tail lives only while mounted. The reading position survives navigation.
+        let tail = w.use_keyed_state(SharedString::from(format!("tail-{id}")), cx, |_, _| {
+            if (!t.messages.items.is_empty()
+                || !t.attempts.items.is_empty()
+                || !t.activity.items.is_empty())
+                && let Some(position) = handle.position()
+            {
+                handle.restore(position);
+            }
+            std::cell::Cell::new(None)
+        });
+        let previous = tail.read(cx).get();
+        let mut log =
+            AgentChat::new(SharedString::from(id.to_string()), self.theme()).scroll_handle(handle);
+        let mut rows = usize::from(has_older(t));
+
         if has_older(t) {
             log = if self.view.depth.get(&id).copied().unwrap_or_default() < 5 {
-                log.turn(
+                log.metadata(
                     "earlier",
                     self.button(
                         self.tr("Load earlier", "이전 기록 보기"),
@@ -510,7 +535,7 @@ impl Desktop {
                     ),
                 )
             } else {
-                log.turn(
+                log.metadata(
                     "earlier",
                     self.small(self.tr(
                         "Showing the latest 300 entries.",
@@ -531,7 +556,7 @@ impl Desktop {
             items.push((
                 run.created_at,
                 run.id,
-                Entry::Turn(self.run(run, cx).into_any_element()),
+                Entry::Turn(self.run(run, previous.is_none(), cx).into_any_element()),
             ));
         }
         for a in &t.activity.items {
@@ -555,7 +580,7 @@ impl Desktop {
             items.push((a.created_at, a.id, Entry::Turn(line.into_any_element())));
         }
         if items.is_empty() {
-            log = log.turn(
+            log = log.metadata(
                 "empty",
                 self.small(if issue {
                     self.tr(
@@ -571,12 +596,20 @@ impl Desktop {
             );
         }
         items.sort_by_key(|i| i.0);
+        tail.read(cx).set(items.last().map(|item| item.1));
+        // Count rendered rows, including headers, delivery labels and linked cards.
+        let mut history = 0;
         for (_, key, entry) in items {
+            let at_tail = Some(key) == previous;
+            rows += 1;
             let key = SharedString::from(key.to_string());
             let m = match entry {
                 Entry::Message(m) => m,
                 Entry::Turn(turn) => {
-                    log = log.turn(key, turn);
+                    log = log.metadata(key, turn);
+                    if at_tail {
+                        history = rows;
+                    }
                     continue;
                 }
             };
@@ -587,16 +620,23 @@ impl Desktop {
             };
             if m.actor.kind == "human" {
                 log = log.user(key.clone(), text, m.delivery == "queued");
+            } else if m.actor.kind == "system" || m.linked_issue_id.is_some() {
+                log = log.metadata(
+                    key.clone(),
+                    row().child(self.actor(&m.actor)).child(self.small(text)),
+                );
             } else {
+                rows += 1;
                 log = log
-                    .turn(
+                    .metadata(
                         (ElementId::from(key.clone()), "actor"),
                         self.actor(&m.actor),
                     )
                     .reply(key.clone(), Some(text.into()), false);
             }
             if m.delivery != "none" {
-                log = log.turn(
+                rows += 1;
+                log = log.metadata(
                     (ElementId::from(key.clone()), "delivery"),
                     self.small(match m.delivery.as_str() {
                         "delivered" => self.tr("Delivered", "전달됨"),
@@ -609,18 +649,23 @@ impl Desktop {
                 for linked in self.view.data.index.issues.iter().filter(|i| {
                     Some(i.id) == m.linked_issue_id || i.origin_message_id == Some(m.id)
                 }) {
-                    log = log.turn(
+                    rows += 1;
+                    log = log.metadata(
                         SharedString::from(format!("{key}-{}", linked.id)),
                         self.card(linked, cx),
                     );
                 }
             }
+            if at_tail {
+                history = rows;
+            }
         }
-        log.composer(
-            &self.view.drafts[&id],
-            cx.processor(move |a, text, w, cx| a.send(id, issue, text, w, cx)),
-        )
-        .sending(self.busy)
+        log.history_len(if previous.is_none() { rows } else { history })
+            .composer(
+                &self.view.drafts[&id],
+                cx.processor(move |a, text, w, cx| a.send(id, issue, text, w, cx)),
+            )
+            .sending(self.busy)
     }
     fn stop(&self, id: Uuid, cx: &Cx) -> Button {
         self.keyed_button(
@@ -684,13 +729,12 @@ impl Desktop {
         {
             header = header.child(self.stop(run.id, cx));
         }
-        let log = AgentChat::new(SharedString::from(id.to_string()), self.theme());
         pane()
             .child(
                 header.child(self.button(self.tr("Settings", "설정"), cx, |a, _, _| a.edit(true))),
             )
             .children(self.machine_state(&d.repository))
-            .child(fit_log(self.conversation(id, &home.thread, false, log, cx)))
+            .child(fit_log(self.conversation(id, &home.thread, false, w, cx)))
     }
     fn issue_title(&self, issue: &Issue) -> Div {
         column().pb_2().child(self.headline(issue, 1.).opacity(
@@ -856,7 +900,6 @@ impl Desktop {
             );
         }
         self.draft(id, self.tr("Comment", "댓글").into(), w, cx);
-        let log = AgentChat::new(SharedString::from(id.to_string()), self.theme());
         let thread = &self.view.data.detail.as_ref().unwrap().thread;
         pane()
             .child(bar)
@@ -873,7 +916,7 @@ impl Desktop {
                             .opacity((1. - distance / 120.).max(0.))
                     })),
             )
-            .child(fit_log(self.conversation(id, thread, true, log, cx)))
+            .child(fit_log(self.conversation(id, thread, true, w, cx)))
             .child(row().px_3().pb_2().child(menu).child(self.small(hint)))
     }
 }

@@ -188,7 +188,9 @@ pub enum Step {
         summary: String,
     },
     Usage {
+        #[serde(deserialize_with = "count")]
         input_tokens: u64,
+        #[serde(deserialize_with = "count")]
         output_tokens: u64,
     },
     RequestPending {
@@ -200,6 +202,26 @@ pub enum Step {
     RuntimeDisconnected {
         proven_stopped: bool,
     },
+    RequestWithdrawn {
+        approval_id: Uuid,
+    },
+    /// A newer server must not hide the rest of the page.
+    #[serde(other)]
+    Unknown,
+}
+
+// Totals above JavaScript's safe range arrive as decimal strings.
+fn count<'de, D: serde::Deserializer<'de>>(input: D) -> Result<u64, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Count {
+        Number(u64),
+        Text(String),
+    }
+    match Count::deserialize(input)? {
+        Count::Number(value) => Ok(value),
+        Count::Text(value) => value.parse().map_err(serde::de::Error::custom),
+    }
 }
 #[derive(Deserialize)]
 pub struct Receipt {

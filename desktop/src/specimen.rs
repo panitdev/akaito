@@ -22,6 +22,9 @@ fn thread() -> Thread {
 }
 
 pub fn install(mut app: Desktop, window: &mut Window, cx: &mut Cx) -> Desktop {
+    if env::var_os("AKAITO_SPECIMEN_LOGIN").is_some() {
+        return app;
+    }
     timing(window, cx);
     cx.set_reduce_motion(false);
     let view = &mut app.view;
@@ -102,7 +105,6 @@ pub fn install(mut app: Desktop, window: &mut Window, cx: &mut Cx) -> Desktop {
             text: "Checked. ".into(),
         },
     });
-    view.motion.arrivals(DEPT, &thread, &view.data.progress);
     view.data.home = Some(Home { department, thread });
     app
 }
@@ -120,10 +122,16 @@ pub fn detail(app: &mut Desktop) {
     }
 }
 
-pub fn send(app: &mut Desktop, id: Uuid, text: &str, w: &mut Window, cx: &mut Cx) {
+pub fn send(app: &mut Desktop, issue: bool, text: &str) {
+    if env::var_os("AKAITO_XVFB_FRAMES").is_some() {
+        println!("sent {}", json!(text));
+    }
     let view = &mut app.view;
-    view.drafts[&id].update(cx, |field, cx| field.set_value("", w, cx));
-    let thread = &mut view.data.home.as_mut().unwrap().thread;
+    let thread = if issue {
+        &mut view.data.detail.as_mut().unwrap().thread
+    } else {
+        &mut view.data.home.as_mut().unwrap().thread
+    };
     thread.messages.items.push(Message {
         id: Uuid::new_v4(),
         actor: human(),
@@ -133,7 +141,6 @@ pub fn send(app: &mut Desktop, id: Uuid, text: &str, w: &mut Window, cx: &mut Cx
         mentions: vec![],
         linked_issue_id: None,
     });
-    view.motion.arrivals(DEPT, thread, &view.data.progress);
 }
 
 pub fn key(app: &mut Desktop, key: &str, _w: &mut Window, cx: &mut Cx) -> bool {
@@ -159,6 +166,8 @@ pub fn key(app: &mut Desktop, key: &str, _w: &mut Window, cx: &mut Cx) -> bool {
             },
         }),
         "f5" => {
+            let old = view.data.progress.clone();
+            let progress = view.data.progress.get_mut(&RUN).unwrap();
             let run = &mut home.thread.attempts.items[0];
             run.status = "waiting_approval".into();
             progress.approvals.push(Approval {
@@ -174,6 +183,7 @@ pub fn key(app: &mut Desktop, key: &str, _w: &mut Window, cx: &mut Cx) -> bool {
                 decided_by: None,
                 allowed: None,
             });
+            view.motion.approvals(&old, &view.data.progress);
         }
         "f6" => {
             if let Some(request) = progress.approvals.first_mut() {
@@ -187,8 +197,18 @@ pub fn key(app: &mut Desktop, key: &str, _w: &mut Window, cx: &mut Cx) -> bool {
             let value = !cx.reduce_motion();
             cx.set_reduce_motion(value)
         }
+        "f8" => {
+            let mut notice = home.thread.messages.items[0].clone();
+            notice.id = Uuid::new_v4();
+            notice.actor.kind = "system".into();
+            notice.actor.name = "Akaito".into();
+            notice.body.clear();
+            notice.linked_issue_id = Some(ISSUE);
+            notice.created_at = 103;
+            home.thread.messages.items.push(notice);
+        }
         "f9" | "f10" => {
-            let range = if key == "f9" { 1..30 } else { 103..104 };
+            let range = if key == "f9" { 1..30 } else { 104..105 };
             for created_at in range {
                 let mut message = home.thread.messages.items[0].clone();
                 message.id = Uuid::new_v4();
@@ -204,8 +224,6 @@ pub fn key(app: &mut Desktop, key: &str, _w: &mut Window, cx: &mut Cx) -> bool {
         }
         _ => return false,
     }
-    view.motion
-        .arrivals(DEPT, &home.thread, &view.data.progress);
     true
 }
 

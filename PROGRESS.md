@@ -1,82 +1,125 @@
 # Akaito progress
 
-## Desktop · Charlotte GPUI · 2026-12-27
+## Desktop · session persistence · 2026-12-28
 
-**Gate open** on native/desktop-charlotte. Charlotte provides the theme,
-Root, overlays, sidebar, chat, run steps, composer and controls. Keep the
-masked gpui-component password input. See QUESTIONS.md for the missing
-APIs and interaction failures. The sandbox could not write this worktree's
-Git index, so the reviewed changes were committed from outside it.
-From desktop, `cargo tree --locked --prefix none` shows only gpui 0.3.0
-and gpui-component 1.1.0 with Charlotte 37123cd451cc4751f0602063b23589321753453f
-and labs. Switch to `charlotte-gpui = "0.1"` with labs after publication.
-The git dependency prevents publishing the app.
+Owner approved remembering desktop sessions. The desktop uses the encrypted
+D-Bus API of `oo7` 0.7.3, already in GPUI’s dependency tree. A worker orders
+reads, saves and deletions with a three-second limit per keyring operation.
+It never asks to unlock a collection. Storage failure leaves sign-in usable
+until exit and shows one dismissible English or Korean notice.
+
+The keyring holds the exact origin, cookie value and expiry. Max-Age takes
+precedence over Expires. The state file `$XDG_STATE_HOME/akaito/desktop.json`
+(default under `~/.local/state`) holds only a random lookup ID and the last
+workspace ID. Clearing invalidates that lookup before deletion. A null
+marker retries deletion at startup if the keyring was inaccessible.
+Startup stays on Loading until GET /api/session confirms the session.
+Network and server failures retain it for retry or local sign-out.
+
+The fake store exercises restart, replacement, expiry, corruption, locked
+storage, failed writes and deletion. The native flow passes a session over
+a private pipe to a fresh process without login credentials, checks both
+output streams for the cookie and confirms revocation. The first run saw
+an approval between the event and approval reads. The test now waits for
+both matching records. No owner keyring, live desktop UI, frame analysis
+or Android tests were used. The separate Charlotte gate remains open.
+
+**Desktop session checks passed.** Formatting, Clippy with warnings denied,
+15 tests each with default and all features, and the fake-runtime flow passed
+with the local checkout. The Git entry in the lockfile was restored after
+testing. The real Secret Service providers and their prompts remain unverified.
+
+```sh
+export CARGO_BUILD_JOBS=4
+export TMPDIR="$(mktemp -d /var/tmp/ak.XXXX)"
+patch_config='patch."https://github.com/panitdev/charlotte-gpui".charlotte-gpui.path="/home/usize/panit/charlotte-gpui"'
+cd desktop
+cargo --config "$patch_config" fmt --all -- --check
+cargo clippy --config "$patch_config" --offline --all-targets -- -D warnings
+cargo clippy --config "$patch_config" --offline --all-targets --all-features -- -D warnings
+cargo test --config "$patch_config" --offline
+cargo test --config "$patch_config" --offline --all-features
+cd ..
+AKAITO_TEST_SERVER="$CARGO_TARGET_DIR/debug/akaito-server" AKAITO_TEST_DAEMON="$CARGO_TARGET_DIR/debug/akaito" scripts/native-flow cargo run --config "$patch_config" --manifest-path desktop/Cargo.toml --example native_flow
+```
+
+## Desktop · Charlotte GPUI · 2026-12-28
+
+**Gate open.** Tested Charlotte GPUI 0.1.0 with Labs from local 1625529.
+The owner will update the Git pin. The old 37123cd4 pin cannot compile this
+API. The Charlotte dependency and Git pin are unchanged. Work is uncommitted.
+
+The shared Root and theme remain. Typed Charlotte inputs replace TextState
+and the separate password editor. AgentChat handles sending and clearing
+the draft. Akaito tracks arrival only for approvals in previously loaded
+runs. Actor headers, notices, activity, delivery labels, cards and run
+progress use metadata. A conversation keeps a scroll handle across mounts.
+The mounted view counts history rows through its previous tail. The overlay
+host sits outside the app key handler. Charlotte anchors synchronous button
+and menu callbacks, supplies the active press fill and translates built-in
+labels through the app's language setting.
 
 ### Desktop acceptance
 
-An independent reviewer inspected consecutive release frames for all ten
-rows. Positions are in pixels at 1380 × 880. The last column includes the
-active monitor requirement. Late percentage and maximum frame time are
-unverified in every row.
+An independent reviewer inspected consecutive 1380 × 880 release frames
+under Xvfb. The script samples wall time at 1/60 s and drops missed samples.
+It does not inject a clock into Charlotte. The retarget unit test steps time
+explicitly. No owner-monitor timing or idle result is inferred from Xvfb.
 
 | Interaction | Xvfb | Observed | Full gate |
 |---|---|---|---|
-| Work in progress | Pass | Spinner inside Stop, 0 changed header pixels. One run exercised. | Not verified |
-| Open and close an issue | Pass | Divider 1042 ↔ 703, title 1098 ↔ 749 by mouse and 1099 → 749 by keyboard. Composer at y784 from first appearance. | Not verified |
-| New message | Pass | Text leaves composer, log y502 → 434 once. History unchanged in 26 samples. Badge counts two for one reply. | Not verified |
-| Streaming | Pass | Six additions from 102 to 368 ms in 40 samples, no prefix changes or repeated fading. | Not verified |
-| Expand and collapse | Pass | y632 ↔ 68, last step 1 px each way. | Not verified |
-| Approval card | Pass | Neighbor y632 → 489, then 492, 496, 498, 500, 501, 502 on decision. | Not verified |
-| Menus and dialogs | Fail | One step each way, menu 19/20 ms and dialog 20/19 ms between samples. Escape returns focus and Enter reopens. | Fail |
-| Hover, press, selection | Fail | Hover holds gray 226. Press changes 226 → 219 → 246 and hides selection. | Fail |
-| Interruption | Pass | Divider reverses 1042 → 767 → 1042 without a reset. | Not verified |
-| Reduced motion | Pass | One divider change 1042 → 703. Composer unchanged for 24 samples after switch. | Not verified |
+| Work in progress | Pass | Spinner inside Stop, zero changed header pixels. | Not verified |
+| Open and close an issue | Pass | Divider 1042 ↔ 703, title 1098 ↔ 749 by mouse and 1099 → 749 by keyboard. | Not verified |
+| New message | Fail | One send, log y502 → 434. History still for 26 samples. Return shows part 1 at 21 ms, saved part 6 at 35 ms. | Fail |
+| Streaming | Pass | Six additions at 102–386 ms, zero prefix changes in 40 samples. | Not verified |
+| Expand and collapse | Pass | y632 ↔ 67. Opening ends 92, 80, 73, 67 and closing ends 626, 629, 631, 632. | Not verified |
+| Approval card | Pass | Neighbor y632 → 489, then 493, 497, 499, 500, 501, 502. | Not verified |
+| Menus and dialogs | Pass | Menu ink y159 → 169 → 158. Confirm center (805,448) → (822,476) → (804,448). Escape returns focus and Enter reopens both. | Not verified |
+| Hover, press, selection | Pass | Hover gray 226, press 226 → 218 → 226. | Not verified |
+| Interruption | Pass | Divider reverses 1042 → 770 → 1042 without a reset. | Not verified |
+| Reduced motion | Pass | One divider change 1042 → 703. Composer stable for 22 samples. | Not verified |
 
-Build the disconnected fixture with
-`cargo build --release --locked --features specimen -j 4 --manifest-path desktop/Cargo.toml`.
-`scripts/desktop-frames "$CARGO_TARGET_DIR/release/akaito-desktop"` **fails**
-press, menu, menu-close, dialog and dialog-close. It schedules samples at
-1/60 s under Xvfb and drops missed samples. This steps wall time and does
-not inject a clock into Charlotte. The retarget unit test uses explicit time.
-Baseline probes before replacement caught 6,859 changed busy header pixels,
-a snapping divider, stuck reversal, 82 px expansion end jump, a single
-1,643-pixel streaming burst, single-step send and approval, hover 227 → 239
-and immediate overlay dismissal. Reduced width already switched instantly.
-Added keyboard, history, focus, title and composer checks during review.
-The first review exposed a 558 px composer jump fixed by measuring and
-placing it in the same frame.
+The two six-character password samples had identical masked pixels. A
+notice left the jump label unchanged. An actor and one reply showed
+“New replies (1)” and “새 답변 1개” in the respective languages. Returning
+showed the loaded text immediately without typing. The first-frame offset
+remains blocked upstream in [QUESTIONS.md](QUESTIONS.md).
 
-`scripts/desktop-timing "$CARGO_TARGET_DIR/release/akaito-desktop"` on the
-real Wayland display found the window inactive after one second. Discarded
-the run and closed it. Keep low_power_frame_interval: None and the default
-inactive cap. Still need ≤5% over 1.5 refresh intervals and none over 50 ms
-per row, plus no idle requests. Separate Xvfb profiler draw counters stayed
-52 → 52 on Home and 59 → 59 on Machines for one second each. This cannot
-establish idle requests on the owner's monitor.
-
-**Korean composition fails** with X11 Fcitx5 5.1.25 Hangul under Xvfb.
-Before Enter the final syllable was in preedit, the draft was 한 and
-is_composing() was false. First Enter committed 글 and sent 한글. Second
-Enter did nothing. Layer responsible unresolved. Wayland IME unverified.
+**Hangul accepted.** One Enter may commit the last syllable and send the
+whole message once. Under X11 with Fcitx5 5.1.25, `gksrmf` sent 한글 once.
+Shift+Enter produced 한 and 글 on separate lines in one submission. Empty
+Enter sent nothing. Wayland and other IMEs remain unverified.
 
 ### Checks and size
 
-- In desktop with CARGO_BUILD_JOBS=4, `cargo fmt --all -- --check`,
-  `cargo clippy --locked --all-targets -- -D warnings` and
-  `cargo test --locked` passed. Clippy and tests also passed with
-  `--all-features`. Seven tests in each configuration.
-- With private TMPDIR from `mktemp -d /tmp/ak.XXXX`, BUN_TMPDIR there,
-  BUN_INSTALL_CACHE_DIR under it and RUST_TEST_THREADS=2, `./scripts/check`
-  passed 385 Rust, 140 browser and six live tests.
-- `AKAITO_TEST_SERVER=$CARGO_TARGET_DIR/debug/akaito-server AKAITO_TEST_DAEMON=$CARGO_TARGET_DIR/debug/akaito scripts/native-flow cargo run -j4 --manifest-path desktop/Cargo.toml --locked --example native_flow`
-  passed with the fake runtime and private TMPDIR.
-- Updated both READMEs. `cargo build --release --locked -j 4 --manifest-path desktop/Cargo.toml`
-  passed from a source-only export sharing the build cache. The production
-  app signed into a disposable workspace under Xvfb and opened Studio/Backend.
-  A fresh checkout of a committed revision remains unverified.
-- `wc -l desktop/src/*.rs desktop/src/views/*.rs desktop/examples/*.rs`
-  grew from 3,743 to 4,199, including 335 lines in specimen.rs. Excluding
-  that fixture, 3,864 (+121). Python probes are separate.
+From this worktree, with four build jobs, one build at a time, the following
+commands passed except the regular frame probe, which reported only
+`Failed restore`. Seven tests passed in each configuration. The dialog
+geometry probe was also replayed against the saved sequences using the
+confirm button to measure low-opacity exit frames. The native flow used
+the fake runtime. The full cross-platform suite was outside this run.
+
+```sh
+export CARGO_BUILD_JOBS=4
+export TMPDIR="$(mktemp -d /var/tmp/ak.XXXX)"
+patch_config='patch."https://github.com/panitdev/charlotte-gpui".charlotte-gpui.path="/home/usize/panit/charlotte-gpui"'
+cd desktop
+cargo build --config "$patch_config" --release --features specimen
+../scripts/desktop-frames "$CARGO_TARGET_DIR/release/akaito-desktop"
+AKAITO_HANGUL=1 ../scripts/desktop-frames "$CARGO_TARGET_DIR/release/akaito-desktop"
+cargo --config "$patch_config" fmt --all -- --check
+cargo clippy --config "$patch_config" --all-targets -- -D warnings
+cargo clippy --config "$patch_config" --all-targets --all-features -- -D warnings
+cargo test --config "$patch_config"
+cargo test --config "$patch_config" --all-features
+cargo build --config "$patch_config" --release
+cd ..
+AKAITO_TEST_SERVER="$CARGO_TARGET_DIR/debug/akaito-server" AKAITO_TEST_DAEMON="$CARGO_TARGET_DIR/debug/akaito" scripts/native-flow cargo run --config "$patch_config" --manifest-path desktop/Cargo.toml --example native_flow
+```
+
+`wc -l desktop/src/*.rs desktop/src/views/*.rs desktop/examples/*.rs`
+went from 4,199 to 4,267 (+68). Excluding specimen.rs, 3,864 → 3,914
+(+50). The frame script grew from 226 to 339 lines (+113).
 
 ## Android motion · 2026-12-27 · in progress
 
@@ -154,8 +197,7 @@ Enter did nothing. Layer responsible unresolved. Wayland IME unverified.
 ## Current milestone · native clients · gates passed
 
 Shared contract in docs/native.md, motion in design/DESIGN.md. The existing
-Pyratite password flow and cursor reads cover both clients. In-memory sessions
-avoid persisting secrets. Separate desktop Cargo package keeps the CLI and
+Pyratite password flow and cursor reads cover both clients. At that gate both apps kept sessions in memory. Separate desktop Cargo package keeps the CLI and
 server build independent of window libraries. Both apps merged. Both READMEs
 have commands. No open native blocker. Q6 remains separate.
 
