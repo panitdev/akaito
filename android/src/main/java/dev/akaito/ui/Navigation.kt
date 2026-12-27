@@ -19,28 +19,38 @@ import kotlin.math.roundToInt
 val barHeight = 72.dp
 
 @Composable
-fun barReserve(): Dp {
-    val density = LocalDensity.current
-    val ime = WindowInsets.ime.getBottom(density)
-    val nav = WindowInsets.navigationBars.getBottom(density)
-    return with(density) { (barHeight - (ime - nav).coerceAtLeast(0).toDp()).coerceAtLeast(0.dp) }
+fun Modifier.reserveBar(): Modifier {
+    val ime = WindowInsets.ime
+    val nav = WindowInsets.navigationBars
+    return layout { measurable, constraints ->
+        val extra = (ime.getBottom(this) - nav.getBottom(this)).coerceAtLeast(0)
+        val reserve = (barHeight.roundToPx() - extra).coerceAtLeast(0)
+        val child = measurable.measure(constraints.offset(vertical = -reserve))
+        layout(child.width, constraints.constrainHeight(child.height + reserve)) {
+            child.place(0, 0)
+        }
+    }
 }
 
 @Composable
-fun BoxScope.FloatingBar(visible: Boolean, reserve: Dp, content: @Composable () -> Unit) {
+fun BoxScope.FloatingBar(visible: Boolean, content: @Composable () -> Unit) {
+    val ime = WindowInsets.ime
+    val nav = WindowInsets.navigationBars
     Box(
-        Modifier.align(Alignment.BottomCenter)
-            .height(reserve)
-            .then(if (reserve == barHeight) Modifier else Modifier.clipToBounds())
+        Modifier.align(Alignment.BottomCenter).layout { measurable, constraints ->
+            val child = measurable.measure(constraints)
+            val extra = (ime.getBottom(this) - nav.getBottom(this)).coerceAtLeast(0)
+            layout(child.width, (child.height - extra).coerceAtLeast(0)) {
+                if (extra < child.height) child.placeWithLayer(0, 0) { clip = extra > 0 }
+            }
+        }
     ) {
         AnimatedVisibility(
             visible,
             enter = slideInVertically(Motion.travel()) { it },
             exit = slideOutVertically(Motion.travel()) { it },
         ) {
-            Box(Modifier.requiredHeight(barHeight).offset(y = (barHeight - reserve) / 2)) {
-                content()
-            }
+            content()
         }
     }
 }

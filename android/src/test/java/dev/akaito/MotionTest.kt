@@ -71,7 +71,10 @@ class MotionTest {
         setup()
         val start = title()
         c.runOnUiThread { room.navigate(detail) }
-        step(80)
+        repeat(5) {
+            step()
+            title()
+        }
         val mid = title()
         step(224)
         val end = title()
@@ -410,7 +413,7 @@ class MotionTest {
         val initial = bounds("Body 4").bottom
         val field = c.onNodeWithContentDescription("Message Backend")
         val composer = field.fetchSemanticsNode().boundsInRoot.bottom
-        for (h in listOf(24, 48, 72, 96)) {
+        for (h in listOf(24, 48, 72, 96, 180, 72, 48, 24, 0)) {
             c.runOnUiThread {
                 val view = c.activity.findViewById<android.view.View>(android.R.id.content)
                 val insets =

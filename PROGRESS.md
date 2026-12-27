@@ -26,6 +26,11 @@
   the bottom and changed the countdown to roll. Menu now clips to an actual
   rounded outline. ./gradlew testDebugUnitTest assembleDebug lintDebug
   assembleBenchmark --continue passed (21 tests).
+- Strengthened the title test to check every one of the first five frames.
+  It reproduced two titles. Placing the outgoing and incoming page offscreen
+  gives the transition both bounds on first movement. Read IME in measure.
+  ./gradlew testDebugUnitTest lintDebug assembleBenchmark --continue passed.
+
 
 
 

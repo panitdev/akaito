@@ -29,10 +29,14 @@ private class Slide(route: Route) {
     val anchors = mutableStateMapOf<Pair<Route, String>, Rect>()
     val moving by derivedStateOf { dragging || position.value != 0f && position.value != 1f }
 
+    var target = 0f
+
     fun settle(scope: CoroutineScope, to: Float) {
+        if (target == to && spring?.isActive == true) return
+        target = to
         spring?.cancel()
         spring =
-            scope.launch {
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 position.animateTo(to, Motion.travel(), initialVelocity = speed) {
                     speed = velocity
                 }
@@ -127,9 +131,15 @@ fun Pages(
             slide.position.snapTo(if (reverse) 1f else 0f)
         }
     }
-    LaunchedEffect(route) {
-        prepare(route, route.screen.ordinal < slide.left.screen.ordinal)
-        slide.settle(scope, if (route == slide.right) 1f else 0f)
+    SideEffect {
+        if (!slide.dragging) {
+            prepare(route, route.screen.ordinal < slide.left.screen.ordinal)
+            val end = if (route == slide.right) 1f else 0f
+            if (
+                slide.target != end || slide.spring?.isActive != true && slide.position.value != end
+            )
+                slide.settle(scope, end)
+        }
     }
     PredictiveBackHandler(enabled = previous != null) { events ->
         val tracker = VelocityTracker()
@@ -157,6 +167,7 @@ fun Pages(
                     slide.speed = tracker.calculateVelocity().x / slide.width
                 }
             }
+            if (slide.dragging) slide.settle(scope, if (route == slide.right) 0f else 1f)
             slide.dragging = false
             back()
         } catch (cancel: CancellationException) {
@@ -187,12 +198,13 @@ fun Pages(
                         .layout { measurable, constraints ->
                             val child = measurable.measure(constraints)
                             layout(child.width, child.height) {
-                                if (visible)
-                                    child.placeWithLayer(0, 0) {
-                                        translationX =
-                                            ((if (right) 1f else 0f) - slide.position.value) *
-                                                size.width
-                                    }
+                                // Place offscreen too so the first moving frame has both title
+                                // bounds.
+                                child.placeWithLayer(0, 0) {
+                                    translationX =
+                                        ((if (right) 1f else 0f) - slide.position.value) *
+                                            size.width
+                                }
                             }
                         }
                         .onGloballyPositioned { origin.value = it }

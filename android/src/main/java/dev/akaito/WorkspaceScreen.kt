@@ -8,14 +8,14 @@ import androidx.compose.ui.*
 import androidx.compose.ui.platform.*
 import dev.akaito.ui.*
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WorkspaceScreen(room: Room, leave: () -> Unit, logout: () -> Unit) {
     val index = room.index
     val route = room.route
     var expanded by remember(route) { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
-    val reserve = barReserve()
-    val ime = reserve < barHeight
+    val ime = WindowInsets.isImeVisible
     var department by remember { mutableStateOf(route.department) }
     LaunchedEffect(route) {
         if (route.department != null && route.screen != Screen.Issue) department = route.department
@@ -57,7 +57,7 @@ fun WorkspaceScreen(room: Room, leave: () -> Unit, logout: () -> Unit) {
                             Modifier.fillMaxSize()
                                 .then(
                                     if (target.screen == Screen.Issue) Modifier
-                                    else Modifier.padding(bottom = reserve)
+                                    else Modifier.reserveBar()
                                 )
                         ) {
                             when (target.screen) {
@@ -138,7 +138,7 @@ fun WorkspaceScreen(room: Room, leave: () -> Unit, logout: () -> Unit) {
                     Choice(t("Sign out", "로그아웃"), false, icon = Glyph.Logout, onClick = logout)
                 }
             }
-            FloatingBar(route.screen != Screen.Issue, reserve) {
+            FloatingBar(route.screen != Screen.Issue) {
                 BottomBar(
                     if (route.screen == Screen.Issue) room.backTarget?.screen ?: Screen.Board
                     else route.screen,
