@@ -2,6 +2,7 @@ package dev.akaito
 
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.*
+import androidx.core.content.edit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
@@ -34,46 +35,148 @@ fun Throwable.problem() =
         else -> Problem.Unexpected
     }
 
-class Session : ViewModel() {
+// Serialize file operations across activity recreation, including a pending logout.
+private val disk = Dispatchers.IO.limitedParallelism(1)
+
+class Session(
+    private val store: SessionFile? = null,
+    private val preferences: android.content.SharedPreferences? = null,
+    private val connect: (String) -> Api = { Api(it) },
+) : ViewModel() {
     var account by mutableStateOf<Account?>(null)
     var room by mutableStateOf<Room?>(null)
     var error by mutableStateOf<Problem?>(null)
     var busy by mutableStateOf(false)
+    var restoring by mutableStateOf(store != null)
+        private set
+
+    var unavailable by mutableStateOf(false)
+        private set
+
+    var memoryOnly by mutableStateOf(false)
+        private set
+
+    private var warned = false
+
+    fun takeWarning(): Boolean {
+        if (warned || !memoryOnly || account == null) return false
+        warned = true
+        return true
+    }
+
     private var api: Api? = null
+    private var attempt: Job? = null
+    private var expiry: Job? = null
+
+    init {
+        if (store != null) retry()
+    }
+
+    private suspend fun <T> storage(action: SessionFile.() -> T): T? {
+        val file = store ?: return null
+        return try {
+            withContext(disk) { file.action() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            memoryOnly = true
+            null
+        }
+    }
+
+    fun retry() {
+        if (attempt?.isActive == true || !restoring) return
+        unavailable = false
+        attempt =
+            viewModelScope.launch {
+                val saved = api?.ticket ?: storage { read() }
+                if (saved == null) {
+                    restoring = false
+                    return@launch
+                }
+                if (saved.expired) {
+                    logout(expired = true)
+                    return@launch
+                }
+                watch(saved)
+                val client = connect(saved.server)
+                api = client
+                try {
+                    val owned = client.restore(saved)
+                    ensureActive()
+                    accept(client, owned, preferences?.getString("workspace", null))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: SessionEnded) {
+                    logout(expired = true)
+                } catch (e: Exception) {
+                    unavailable = true
+                }
+            }
+    }
 
     fun login(origin: String, user: String, password: String) {
         if (busy) return
         val client =
             try {
-                Api(origin)
+                connect(origin)
             } catch (e: IllegalArgumentException) {
                 error = Problem.InvalidOrigin
                 return
             }
+        reset()
         busy = true
-        error = null
-        viewModelScope.launch {
-            try {
-                val owned = client.login(user, password)
-                api = client
-                account = owned
-                owned.workspaces.singleOrNull()?.let { open(it) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                error = e.problem()
-            } finally {
-                busy = false
+        attempt =
+            viewModelScope.launch {
+                try {
+                    storage { clear() }
+                    val owned = client.login(user, password)
+                    val ticket = checkNotNull(client.ticket)
+                    if (ticket.expires != Long.MAX_VALUE) {
+                        memoryOnly = storage { save(ticket) } == null
+                    } else memoryOnly = true
+                    ensureActive()
+                    accept(client, owned, null)
+                    watch(ticket)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: SessionEnded) {
+                    logout(expired = true)
+                } catch (e: Exception) {
+                    error = e.problem()
+                } finally {
+                    if (isActive) busy = false
+                }
             }
+    }
+
+    private fun watch(ticket: Ticket) {
+        expiry?.cancel()
+        expiry =
+            viewModelScope.launch {
+                delay(ticket.expires - System.currentTimeMillis())
+                logout(expired = true)
+            }
+    }
+
+    private fun accept(client: Api, owned: Account, last: String?) {
+        if (client.ticket?.expired != false) throw SessionEnded()
+        api = client
+        account = owned
+        restoring = false
+        (owned.workspaces.firstOrNull { it.id == last } ?: owned.workspaces.singleOrNull())?.let {
+            open(it)
         }
     }
 
     fun open(workspace: Workspace) {
         val client = checkNotNull(api)
         client.select(workspace)
+        preferences?.edit { putString("workspace", workspace.id) }
+        leave()
         room =
             Room(client, workspace, checkNotNull(account).name, viewModelScope) {
-                logout(expired = true)
+                if (api === client && room?.workspace == workspace) logout(expired = true)
             }
     }
 
@@ -82,13 +185,27 @@ class Session : ViewModel() {
         room = null
     }
 
-    fun logout(expired: Boolean = false) {
-        val previous = api
+    private fun reset() {
+        attempt?.cancel()
+        expiry?.cancel()
         leave()
+        preferences?.edit { remove("workspace") }
         account = null
         api = null
-        error = if (expired) Problem.Expired else null
-        if (previous != null) viewModelScope.launch { runCatching { previous.logout() } }
+        busy = false
+        restoring = false
+        unavailable = false
+        error = null
+    }
+
+    fun logout(expired: Boolean = false) {
+        val previous = api
+        reset()
+        if (expired) error = Problem.Expired
+        viewModelScope.launch {
+            withContext(NonCancellable) { storage { clear() } }
+            if (previous != null) runCatching { previous.logout() }
+        }
     }
 }
 

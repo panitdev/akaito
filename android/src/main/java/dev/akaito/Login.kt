@@ -16,6 +16,19 @@ import androidx.compose.ui.text.input.KeyboardType
 import dev.akaito.ui.*
 
 @Composable
+fun Restoring(session: Session) {
+    if (!session.unavailable) {
+        Loading()
+        return
+    }
+    Form(centered = true) {
+        Notice(t("Can’t reach the server.", "서버에 연결할 수 없습니다."), error = true)
+        Action(t("Try again", "다시 시도"), solid = true, onClick = session::retry)
+        Action(t("Sign out", "로그아웃"), icon = Glyph.Logout) { session.logout() }
+    }
+}
+
+@Composable
 fun SignIn(session: Session) {
     val context = LocalContext.current
     val preferences =

@@ -10,6 +10,26 @@ excluded by extraction.xml for both cloud backup and device transfer.
 - In android, `TMPDIR=$(mktemp -d /var/tmp/ak.XXXX) ../scripts/native-flow ./gradlew --offline --max-workers=1 testDebugUnitTest --tests '*SessionFileTest' --tests '*LiveTest' --tests '*ApiTest' lintDebug --continue`
   passed. Six tests included a fresh client restoring the encrypted record
   against the disposable server. JVM tests substitute an AES key.
+- Startup confirms the saved cookie before opening an owned workspace.
+  The workspace ID is a preference, separate from the encrypted session.
+  Account changes cancel sign-in and restore jobs. File operations run
+  in order so a pending save cannot undo a sign-out.
+- The first Robolectric run timed out at the first asynchronous wait in
+  six new tests. The helper now drains the paused Android main looper.
+  Tests cover restart, expiry, offline retry and logout, rejected access,
+  late responses, storage failures, origin changes, and checks for the
+  cookie in ciphertext, Android logs, preferences and UI semantics.
+- `scripts/check-android-ui`, ktfmt Kotlin style and `git diff --check` passed.
+- In android, `TMPDIR=$(mktemp -d /var/tmp/ak.XXXX) ../scripts/native-flow ./gradlew --offline --max-workers=1 testDebugUnitTest lintDebug lintBenchmark assembleDebug assembleBenchmark --continue`
+  passed, including the fixture's server checks. All 69 tests passed,
+  none skipped. Both lint reports had 0 errors and 12 existing warnings.
+  Checked the benchmark mapping against APK DEX descriptors for Ticket,
+  SessionFile, Session, Api and the Flow, Account and Workspace models
+  and serializers. Binary UTF and long I/O, Keystore and AES-GCM strings
+  and API field names survived R8. No reflection or extra keep rules.
+- No device or adb use. Real Keystore creation, invalidation, process
+  restart, backup/transfer behavior and running the minified APK on
+  Android remain unverified.
 
 ## Android · release shrinking · 2026-12-28 KST
 

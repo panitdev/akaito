@@ -1,6 +1,7 @@
 package dev.akaito
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -12,11 +13,24 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.akaito.ui.AppTheme
 import dev.akaito.ui.appColors
+import java.io.File
 
 class MainActivity : ComponentActivity() {
-    private val session by viewModels<Session>()
+    private val session by
+        viewModels<Session> {
+            viewModelFactory {
+                initializer {
+                    Session(
+                        SessionFile(File(application.noBackupFilesDir, "session")),
+                        application.getSharedPreferences("connection", MODE_PRIVATE),
+                    )
+                }
+            }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -31,7 +45,20 @@ class MainActivity : ComponentActivity() {
                 ) {
                     val room = session.room
                     val account = session.account
+                    if (session.memoryOnly && account != null) {
+                        val message =
+                            t(
+                                "Can’t save your sign-in securely. You’ll be signed out when you close the app.",
+                                "로그인 정보를 안전하게 저장할 수 없습니다. 앱을 닫으면 로그아웃됩니다.",
+                            )
+                        LaunchedEffect(session) {
+                            if (session.takeWarning())
+                                Toast.makeText(applicationContext, message, Toast.LENGTH_LONG)
+                                    .show()
+                        }
+                    }
                     when {
+                        session.restoring -> Restoring(session)
                         room != null ->
                             key(room) {
                                 LifecycleResumeEffect(room) {
