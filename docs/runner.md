@@ -52,6 +52,13 @@ before adapter startup. A Stop during checkout creation lets Git reach a
 safe boundary so a later manual Continue can verify the retained checkout.
 No session starts when preparation fails or the run is already stopping.
 
+A pinned base and a claim to run `git worktree add` are separate durable
+steps. On explicit Continue, an unclaimed pin can use the original base
+after verifying the registration. The worktree and its Git metadata
+must be absent. Its private receipt must be absent or empty. Once
+claimed, require the original creation proof. Never repeat the add,
+even if no files remain. Treat pins from older versions as claimed.
+
 A successful turn keeps its adapter for a possible continuation. Each
 submitted turn must start once before it can succeed. A lost producer,
 invalid turn order or ambiguous native submission without proof of

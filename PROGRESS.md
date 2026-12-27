@@ -3,8 +3,8 @@
 ## Pre-release review fixes · fix/review
 
 Using scripted peers and fake runs only. Each Rust change runs Cargo fmt,
-Clippy with warnings denied and the affected locked tests. The full gate
-is pending. No native client changes or live model checks.
+Clippy with warnings denied and the affected locked tests. No native
+client changes or live model checks.
 
 - #1 reproduced an accept after cancellation with the adapter queue held.
   Fence Stop before journaling it and serialize revocation with each
@@ -106,6 +106,29 @@ is pending. No native client changes or live model checks.
   message, run or session. Keep the deferred foreign key for either
   insertion order. Valid populated upgrades and integrity checks passed
   with `cargo test --locked -p akaito-server --test product_schema --test daemon_events --test daemon_schema --test product_issues --test daemon_queue --test product_views --test product_runs`.
+
+### Review gate
+
+**Passed, exit 0.** With a private `TMPDIR` from `mktemp -d /tmp/ak.XXXX`,
+`CARGO_BUILD_JOBS=3 RUST_TEST_THREADS=3 AKAITO_TEST_PORT=43276 ./scripts/check`
+passed formatting, lint, builds, 412 Rust tests, 147 web tests and 6
+fake integrations. The direct rerun held the same exclusive Cargo lock.
+`git diff --check` and `bash -n` on the Bash examples in both READMEs
+and the daemon guide passed.
+
+- The first `./scripts/check` stopped on a scripted-peer timeout in
+  `preserves_terminal_status_and_answer_without_native_error_details`.
+  Eight isolated repeats passed. Limited Rust test concurrency to three
+  for this shared machine. No deadlines changed or tests excluded.
+- The next run reached the final integration summary with every suite
+  passing. A zsh wrapper then failed while recording the exit status.
+- The independent reviewer checked approvals, cancellation, continuation
+  recovery and checkout claims. The extra claim and partial-frame cases
+  above cover the issues raised in review.
+- Q7 proposes retention rules for #11. Q8 and Q9 leave contact addresses
+  and bundled notices for the owner. No retention, packaging identity or
+  history changes. The native clients, real Codex, publishing and the
+  separate notices inventory are outside this verification.
 
 ## Android motion · 2026-12-27 · partial
 

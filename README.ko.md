@@ -106,7 +106,7 @@ machine=$(mktemp -d "${TMPDIR:-/tmp}/ak-local.XXXXXXXX") &&
 daemon="$PWD/target/debug/akaito"
 export AKAITO_DAEMON_DIR="${machine:?}/daemon"
 (
-  read -rsp 'Code? ' code && printf '\n' &&
+  read -rsp '연결 코드? ' code && printf '\n' &&
     printf '%s\n' "$code" | AKAITO_SERVER=http://localhost:3210 "$daemon" pair --stdin
 )
 ```

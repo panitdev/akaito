@@ -21,7 +21,7 @@ provide a checkout with writable Git metadata, or authorize serial changes
 with reviewed, uncommitted checkpoints? No remote operation is needed.
 
 **Owner decision, 2026-12-25 18:44 UTC.** Local Git writes are authorized in
-`/home/usize/panit/akaito` for staging, commits to `main`, local branches,
+the Akaito checkout for staging, commits to `main`, local branches,
 merges and creating or removing worktrees under `.worktrees/`. Commit the
 reviewed work first, then use the planned worktrees. No pushes, remotes,
 history rewriting, hook changes or global configuration changes.
@@ -153,3 +153,33 @@ Claude Code binary, but does not say whether a third-party daemon may drive
 that binary. The Claude runtime stays blocked until the owner chooses API
 key authentication or gets confirmation from Anthropic. The desktop and
 Android apps do not depend on this.
+
+## Q7 · Retention of completed prompts (review 11, proposed)
+
+May the server and daemon compact frozen prompts after a proven terminal
+outcome and acknowledgement of all commands, events and receipts? Keep
+the scoped IDs, a versioned payload fingerprint, final cursors and
+receipts so duplicates can still be checked without launching work.
+Keep conversation and audit history intact. Preserve full payloads while
+any acknowledgement or ownership is uncertain, including unknown runs.
+Before changing the append-only rules, decide how long to retain exact
+prompts for audits and test interrupted compaction and replay on upgrades.
+No compaction is implemented.
+
+## Q8 · Public contact details (open)
+
+The package maintainer address differs from the author and committer
+address in Git history. Are both intended to be public? Publication
+would expose historical metadata even if current files changed. Confirm
+both identities before release or choose a separate publication plan.
+The machine-specific checkout path in Q1 has been removed. Packaging
+identities and Git history are unchanged.
+
+## Q9 · Third-party notices (open)
+
+The package stages Akaito's license. Which third-party notices should
+ship with each artifact? Before release, inventory the actual bundled
+fonts (including Pretendard and Geist Mono), web assets and linked
+dependencies offline. Match them to the license and notice files of the
+versions shipped, then decide where to include those files and how to
+check them in packaging tests. The inventory is still open.
