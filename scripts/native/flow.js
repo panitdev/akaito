@@ -79,7 +79,7 @@ const listener = Bun.listen({
 const bind = "127.0.0.1:" + listener.port;
 listener.stop(true);
 const origin = "http://" + bind;
-const root = mkdtempSync("/tmp/ak-");
+const root = mkdtempSync(resolve(process.env.TMPDIR || "/tmp", "ak-"));
 const children = [];
 
 function launch(cmd, options) {
