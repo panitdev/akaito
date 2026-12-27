@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import dev.akaito.ui.*
 import java.text.DateFormat
 import java.util.Date
 
@@ -51,57 +52,13 @@ fun label(status: String): String =
 
 @Composable
 fun Status(status: String) {
-    Crossfade(status, animationSpec = change(), label = "status") { value ->
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            val symbol =
-                when (value) {
-                    "running" -> "∿"
-                    "queued" -> "◌"
-                    "starting" -> "▷"
-                    "waiting_approval" -> "!"
-                    "in_review" -> "◎"
-                    "succeeded",
-                    "done" -> "✓"
-                    "failed" -> "×"
-                    "canceling" -> "◧"
-                    "canceled",
-                    "stopped" -> "■"
-                    "interrupted" -> "Ⅱ"
-                    "in_progress" -> "◐"
-                    "open" -> "○"
-                    else -> "?"
-                }
-            val night = colors.surface.luminance() < .5
-            val tone =
-                when (value) {
-                    "running" -> if (night) Color(0xffff6067) else Color(0xffd41534)
-                    "waiting_approval",
-                    "in_review" -> colors.onTertiaryContainer
-                    "done",
-                    "succeeded" -> if (night) Color(0xff67ca94) else Color(0xff167347)
-                    else -> muted
-                }
-            val animation =
-                if (value == "running")
-                    rememberInfiniteTransition(label = "running")
-                        .animateFloat(
-                            1f,
-                            .45f,
-                            infiniteRepeatable(tween(600, easing = easing), RepeatMode.Reverse),
-                            label = "pulse",
-                        )
-                else null
-            Text(
-                symbol,
-                Modifier.clearAndSetSemantics {}.graphicsLayer { alpha = animation?.value ?: 1f },
-                color = tone,
-                fontWeight = FontWeight.Bold,
-                fontSize = 16.sp,
-            )
-            Text(label(value), style = small, color = tone)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Gap.xs),
+    ) {
+        StatusIcon(status)
+        Crossfade(status, animationSpec = Motion.settle(), label = "status label") {
+            Ink(label(it), style = Type.meta, color = statusTone(it))
         }
     }
 }
@@ -170,24 +127,7 @@ fun By(
 
 @Composable
 fun Modifier.feedback(onClick: () -> Unit): Modifier {
-    val interactions = remember { MutableInteractionSource() }
-    val pressed by interactions.collectIsPressedAsState()
-    val hovered by interactions.collectIsHoveredAsState()
-    val focused by interactions.collectIsFocusedAsState()
-    val opacity by
-        animateFloatAsState(
-            if (pressed) .14f else if (focused || hovered) .08f else 0f,
-            tween(90, easing = easing),
-            label = "feedback",
-        )
-    return clip(shape)
-        .background(colors.primary.copy(alpha = opacity))
-        .border(
-            if (focused) 2.dp else 1.dp,
-            if (focused) colors.primary else colors.outlineVariant,
-            shape,
-        )
-        .clickable(interactionSource = interactions, indication = null, onClick = onClick)
+    return border(1.dp, colors.outlineVariant, shape).press(onClick = onClick)
 }
 
 @Composable

@@ -1,5 +1,13 @@
 # Akaito progress
 
+## Android · stage one · 2026-12-27
+
+- Shared controls, original stroked vectors, five text styles, six spacing steps,
+  three radii and light/dark roles in dev.akaito.ui. Compose springs retarget
+  on press and placement. No new app dependencies.
+- Foundation passed `cd android && ./gradlew lintDebug testDebugUnitTest assembleDebug --continue`
+  after ktfmt 0.58 --kotlinlang-style and git diff --check.
+
 ## Current milestone · native clients · gates passed
 
 Shared contract in docs/native.md, motion in design/DESIGN.md. The existing

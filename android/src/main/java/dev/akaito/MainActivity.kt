@@ -10,19 +10,18 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import dev.akaito.ui.*
 
 class MainActivity : ComponentActivity() {
     private val session by viewModels<Session>()
@@ -57,49 +56,19 @@ class MainActivity : ComponentActivity() {
 
 val easing = CubicBezierEasing(.2f, 0f, 0f, 1f)
 
-fun <T> change() = tween<T>(160, easing = easing)
+fun <T> change() = Motion.settle<T>()
 
-fun <T> move() = tween<T>(240, easing = easing)
+fun <T> move() = Motion.travel<T>()
 
-val light =
-    lightColorScheme(
-        primary = Color(0xff221c1b),
-        onPrimary = Color.White,
-        surface = Color(0xfffffdfd),
-        onSurface = Color(0xff1c1716),
-        surfaceVariant = Color(0xfff5f3f2),
-        onSurfaceVariant = Color(0xff6d6462),
-        outline = Color(0xff837a79),
-        outlineVariant = Color(0xffe6e1e0),
-        secondaryContainer = Color(0xffe5efff),
-        onSecondaryContainer = Color(0xff18253a),
-        tertiaryContainer = Color(0xfffff2d8),
-        onTertiaryContainer = Color(0xff85560b),
-        error = Color(0xff992747),
-    )
-val dark =
-    darkColorScheme(
-        primary = Color(0xfff1ebea),
-        onPrimary = Color(0xff201919),
-        surface = Color(0xff131010),
-        onSurface = Color(0xfff4efee),
-        surfaceVariant = Color(0xff272222),
-        onSurfaceVariant = Color(0xffafa5a3),
-        outline = Color(0xff978e8e),
-        outlineVariant = Color(0xff362f2e),
-        secondaryContainer = Color(0xff202f4a),
-        onSecondaryContainer = Color(0xffe5efff),
-        tertiaryContainer = Color(0xff3a2813),
-        onTertiaryContainer = Color(0xfff0c660),
-        error = Color(0xffffb0c0),
-    )
+val light = palette(false)
+val dark = palette(true)
 val colors
     @Composable get() = MaterialTheme.colorScheme
 val muted
     @Composable get() = colors.onSurfaceVariant
 val small
-    @Composable get() = MaterialTheme.typography.bodySmall
-val shape = RoundedCornerShape(16.dp)
+    @Composable get() = Type.meta
+val shape = Curve.medium
 
 @Composable
 fun AkaitoTheme(night: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
