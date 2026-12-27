@@ -1,6 +1,7 @@
-//! Akaito desktop's origin-bound, in-memory client.
+//! Akaito desktop's origin-bound client.
 pub mod local;
 pub mod model;
+pub mod storage;
 
 use model::*;
 use reqwest::{
@@ -11,7 +12,10 @@ use reqwest::{
 };
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use std::{io::Read, time::Duration};
+use std::{
+    io::Read,
+    time::{Duration, SystemTime},
+};
 use uuid::Uuid;
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -37,13 +41,83 @@ fn origin(input: &str) -> Result<String> {
     Ok(canonical)
 }
 
+fn expired(expires: Option<SystemTime>) -> bool {
+    expires.is_some_and(|t| t <= SystemTime::now())
+}
+
+fn expiry<'a>(attributes: impl Iterator<Item = &'a str>, now: SystemTime) -> Option<SystemTime> {
+    let mut date = None;
+    let mut age = None;
+    for attr in attributes {
+        let Some((name, value)) = attr.trim().split_once('=') else {
+            continue;
+        };
+        if name.eq_ignore_ascii_case("max-age") {
+            if let Ok(seconds) = value.trim().parse::<i64>() {
+                age = Some(seconds.max(0) as u64);
+            }
+        } else if name.eq_ignore_ascii_case("expires") {
+            date = httpdate::parse_http_date(value.trim()).ok();
+        }
+    }
+    match age {
+        Some(seconds) => now.checked_add(Duration::from_secs(seconds)),
+        None => date,
+    }
+}
+
+// RFC 6265 cookie-octet. A saved value must never inject a second cookie.
+fn valid_cookie(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .bytes()
+            .all(|b| matches!(b, 0x21 | 0x23..=0x2b | 0x2d..=0x3a | 0x3c..=0x5b | 0x5d..=0x7e))
+}
+
 #[derive(Clone)]
 struct Connection {
     http: Client,
     origin: String,
     cookie: Option<HeaderValue>,
+    expires: Option<SystemTime>,
 }
 impl Connection {
+    fn new(server: &str) -> Result<Self> {
+        Ok(Self {
+            origin: origin(server)?,
+            http: Client::builder()
+                .redirect(Policy::none())
+                .timeout(Duration::from_secs(20))
+                .build()
+                .map_err(|_| Error::Offline)?,
+            cookie: None,
+            expires: None,
+        })
+    }
+
+    fn authenticate(&mut self, value: &str, expires: Option<SystemTime>) -> Result<()> {
+        if !valid_cookie(value) {
+            return Err(Error::Invalid);
+        }
+        let mut header = HeaderValue::from_str(&format!("pyratite_session={value}"))
+            .map_err(|_| Error::Invalid)?;
+        header.set_sensitive(true);
+        self.cookie = Some(header);
+        self.expires = expires;
+        Ok(())
+    }
+
+    fn confirm(self) -> Result<Session> {
+        let account = decode(self.send("/api/session", None, None, None)?)?;
+        if expired(self.expires) {
+            return Err(Error::Ended);
+        }
+        Ok(Session {
+            connection: self,
+            account,
+        })
+    }
+
     fn send(
         &self,
         path: &str,
@@ -51,6 +125,13 @@ impl Connection {
         identity: Option<Uuid>,
         key: Option<Uuid>,
     ) -> Result<Response> {
+        if expired(self.expires) {
+            return Err(Error::Ended);
+        }
+        // Accept only absolute paths within the authenticated origin.
+        if !path.starts_with('/') || path.starts_with("//") {
+            return Err(Error::Origin);
+        }
         let url = format!("{}{path}", self.origin);
         let mut req = if let Some(body) = body {
             self.http
@@ -89,15 +170,7 @@ pub struct Session {
 }
 impl Session {
     pub fn login(server: &str, user: &str, password: &str) -> Result<Self> {
-        let mut connection = Connection {
-            origin: origin(server)?,
-            http: Client::builder()
-                .redirect(Policy::none())
-                .timeout(Duration::from_secs(20))
-                .build()
-                .map_err(|_| Error::Offline)?,
-            cookie: None,
-        };
+        let mut connection = Connection::new(server)?;
         #[derive(Deserialize)]
         struct Flow {
             flow_id: String,
@@ -132,20 +205,15 @@ impl Session {
             .get_all(SET_COOKIE)
             .iter()
             .filter_map(|h| h.to_str().ok())
-            .map(|s| s.split(';').next().unwrap_or_default())
-            .find(|s| {
-                s.strip_prefix("pyratite_session=")
-                    .is_some_and(|v| !v.is_empty())
-            })
+            .find_map(|s| s.strip_prefix("pyratite_session="))
             .ok_or(Error::Invalid)?;
-        let mut cookie = HeaderValue::from_str(cookie).map_err(|_| Error::Invalid)?;
-        cookie.set_sensitive(true);
-        connection.cookie = Some(cookie);
-        let account = decode(connection.send("/api/session", None, None, None)?)?;
-        Ok(Self {
-            connection,
-            account,
-        })
+        let mut parts = cookie.split(';');
+        let value = parts.next().ok_or(Error::Invalid)?;
+        connection.authenticate(value, expiry(parts, SystemTime::now()))?;
+        connection.confirm()
+    }
+    pub fn expired(&self) -> bool {
+        expired(self.connection.expires)
     }
     pub fn account(&self) -> &Account {
         &self.account
@@ -188,7 +256,7 @@ pub struct Owner {
     workspace: Workspace,
 }
 
-#[derive(Default, Clone)]
+#[derive(Default, Clone, PartialEq)]
 pub struct Index {
     pub departments: Vec<Department>,
     pub issues: Vec<Issue>,
@@ -197,7 +265,7 @@ pub struct Index {
     pub partial: bool,
 }
 
-#[derive(Default, Clone)]
+#[derive(Default, Clone, PartialEq)]
 pub struct Progress {
     pub events: Vec<Event>,
     pub approvals: Vec<Approval>,
@@ -397,6 +465,42 @@ mod tests {
     };
 
     #[test]
+    fn reads_withdrawn_large_and_unknown_events() {
+        let events: Vec<Event> = serde_json::from_str(
+            r#"[
+            {"seq":1,"event":{"type":"request_withdrawn","approval_id":"00000000-0000-4000-8000-000000000001"}},
+            {"seq":2,"event":{"type":"usage","input_tokens":7,"output_tokens":"9007199254740993"}},
+            {"seq":3,"event":{"type":"from_a_newer_server","field":1}}]"#,
+        )
+        .unwrap();
+        assert!(matches!(events[0].event, Step::RequestWithdrawn { .. }));
+        assert!(matches!(
+            events[1].event,
+            Step::Usage {
+                input_tokens: 7,
+                output_tokens: 9_007_199_254_740_993
+            }
+        ));
+        assert!(matches!(events[2].event, Step::Unknown));
+    }
+
+    #[test]
+    fn cookie_lifetime_uses_max_age_before_expires() {
+        let now = SystemTime::UNIX_EPOCH;
+        let date = "Expires=Wed, 21 Oct 2015 07:28:00 GMT";
+        let parse = |attrs: &[&str]| expiry(attrs.iter().copied(), now);
+        assert_eq!(parse(&[date]), Some(now + Duration::from_secs(1445412480)));
+        assert_eq!(
+            parse(&[date, " MAX-AGE=604800"]),
+            Some(now + Duration::from_secs(604800))
+        );
+        assert_eq!(parse(&["max-age=0", date]), Some(now));
+        assert_eq!(parse(&["Max-Age=-1"]), Some(now));
+        assert_eq!(parse(&["Secure", "Expires=invalid"]), None);
+        assert_eq!(parse(&["Max-Age=bad", date]), parse(&[date]));
+    }
+
+    #[test]
     fn rejects_non_origins_and_remote_plaintext() {
         for value in [
             "https://name@host",
@@ -480,6 +584,7 @@ mod tests {
             ("412 Precondition Failed", "", "{}".into()),
         ]);
         let auth = Session::login(&url, "owner", "dummy").unwrap();
+        assert!(auth.saved().is_none(), "no persistence without a lifetime");
         assert_eq!(auth.open(Uuid::new_v4()).err(), Some(Error::Ended));
         let client = auth.open(workspace).unwrap();
         assert_eq!(client.index().err(), Some(Error::Ended));

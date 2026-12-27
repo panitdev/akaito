@@ -3,6 +3,8 @@ use akaito_desktop::{Owner, Session, local::Operation, model::Step};
 use serde_json::json;
 use std::{
     env,
+    io::{self, Write},
+    process::{Command, Stdio},
     thread::sleep,
     time::{Duration, Instant},
 };
@@ -69,8 +71,44 @@ fn main() {
     let var = |name: &str| {
         env::var(format!("AKAITO_NATIVE_{name}")).expect("launch via scripts/native-flow")
     };
-    let auth = Session::login(&var("URL"), &var("USER"), &var("PASSWORD")).unwrap();
-    let client = auth.open(auth.account().workspaces[0].id).unwrap();
+    if env::args().nth(1).as_deref() != Some("--resume") {
+        let auth = Session::login(&var("URL"), &var("USER"), &var("PASSWORD")).unwrap();
+        let workspace = auth.account().workspaces[0].id;
+        let saved = auth.saved().expect("missing cookie lifetime");
+        drop(auth);
+
+        // Stand in for the keyring across a process restart. Only the private
+        // pipe carries the secret. The second process cannot repeat login.
+        let mut child = Command::new(env::current_exe().unwrap())
+            .arg("--resume")
+            .env_remove("AKAITO_NATIVE_PASSWORD")
+            .env_remove("AKAITO_NATIVE_USER")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        serde_json::to_writer(child.stdin.take().unwrap(), &(&saved, workspace)).unwrap();
+        let output = child.wait_with_output().unwrap();
+        let record = serde_json::to_value(saved).unwrap();
+        let token = record["value"].as_str().unwrap().as_bytes();
+        for log in [&output.stdout, &output.stderr] {
+            assert!(
+                !log.windows(token.len()).any(|bytes| bytes == token),
+                "session leaked in output"
+            );
+        }
+        if !output.status.success() {
+            io::stderr().write_all(&output.stderr).unwrap();
+            panic!("resumed client failed");
+        }
+        return;
+    }
+    let (saved, workspace): (akaito_desktop::storage::Saved, Uuid) =
+        serde_json::from_reader(io::stdin()).unwrap_or_else(|_| panic!("invalid test session"));
+    let auth = saved.resume().unwrap();
+    assert_eq!(auth.server(), var("URL"));
+    let client = auth.open(workspace).unwrap();
     let dep = client.index().unwrap().departments.remove(0);
     let msg = client
         .action(
@@ -104,14 +142,13 @@ fn main() {
         progress = client
             .progress(first.id, std::mem::take(&mut progress))
             .unwrap();
-        progress.approvals.first().cloned()
-    });
-    assert_eq!(approval.actor_id, first.actor.id);
-    assert!(
+        // The approval can arrive between the events and approvals requests.
+        let approval = progress.approvals.first()?;
         progress.events.iter().any(
             |e| matches!(e.event,Step::RequestPending {approval_id} if approval_id==approval.id)
-        )
-    );
+        ).then(|| approval.clone())
+    });
+    assert_eq!(approval.actor_id, first.actor.id);
     assert_eq!(
         client.decide(approval.id, true).unwrap().decided_by,
         Some(client.workspace().actor_id)
@@ -156,5 +193,6 @@ fn main() {
     );
     pair_local(&client, auth.server());
     auth.logout().unwrap();
+    assert!(matches!(saved.resume(), Err(akaito_desktop::Error::Ended)));
     assert!(matches!(client.index(), Err(akaito_desktop::Error::Ended)));
 }

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Akaito
+Comment=Chat with departments of coding agents
+Comment[ko]=코딩 에이전트 부서와 대화하기
+Exec=akaito-desktop
+Icon=akaito
+StartupWMClass=Akaito
+Categories=Development;

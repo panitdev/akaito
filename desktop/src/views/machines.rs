@@ -5,7 +5,7 @@ impl Desktop {
     pub(super) fn machines(&mut self, w: &mut Window, cx: &mut Cx) -> Div {
         let mut body = column()
             .child(self.small(self.tr("Departments organize work, not access. Agents share the daemon user's files and logins.","부서는 작업을 구분하지만 접근을 격리하지 않습니다. 에이전트는 데몬 사용자의 파일과 로그인을 공유합니다.")));
-        let owner = self.view.client.clone().unwrap();
+        let owner = self.view.client.clone();
         if self.view.data.index.machines.is_empty() {
             body = body.child(title(self.tr("Pair your first machine", "첫 기기 연결")));
         }
@@ -29,48 +29,38 @@ impl Desktop {
                 )));
             }
             if machine.status != "revoked" {
-                if self.view.confirm == Some(id) {
-                    let api = owner.clone();
-                    card = card.child(
-                        col()
-                            .gap_2()
-                            .child(self.tr(
-                                "Permanently disconnect this machine and its runs?",
-                                "이 기기와 실행 중인 작업의 연결을 영구 해제할까요?",
-                            ))
-                            .child(
-                                row()
-                                    .child(self.button(
-                                        self.tr("Cancel", "취소"),
-                                        cx,
-                                        |a, _, _| a.view.confirm = None,
-                                    ))
-                                    .child(self.button(
-                                        self.tr("Revoke access", "접근 권한 해제"),
-                                        cx,
-                                        move |a, _, cx| {
-                                            let api = api.clone();
-                                            a.task(
-                                                cx,
-                                                move || api.revoke(id),
-                                                |a, _, _, _| a.view.confirm = None,
-                                            );
-                                        },
-                                    )),
-                            )
-                            .with_animation(
-                                "confirm",
-                                Animation::new(Duration::from_millis(160)),
-                                |v, t| v.opacity(t),
-                            ),
-                    );
-                } else {
-                    card = card.child(row().child(self.button(
-                        self.tr("Revoke", "연결 해제"),
-                        cx,
-                        move |a, _, _| a.view.confirm = Some(id),
-                    )));
-                }
+                let focus = w
+                    .use_keyed_state(SharedString::from(format!("revoke-{id}")), cx, |_, cx| {
+                        cx.focus_handle().tab_stop(true)
+                    })
+                    .read(cx)
+                    .clone();
+                let restore = focus.clone();
+                card = card.child(
+                    row().child(
+                        self.button(self.tr("Revoke", "연결 해제"), cx, move |a, w, cx| {
+                            let generation = a.auth.generation;
+                            AlertDialog::new(a.tr("Revoke access", "접근 권한 해제"))
+                                .theme(a.theme())
+                                .description(a.tr(
+                                    "Permanently disconnect this machine and its runs?",
+                                    "이 기기와 실행 중인 작업의 연결을 영구 해제할까요?",
+                                ))
+                                .confirm(
+                                    a.tr("Revoke access", "접근 권한 해제"),
+                                    Self::action(cx, move |a, _, cx| {
+                                        if generation == a.auth.generation
+                                            && let Some(api) = a.view.client.clone()
+                                        {
+                                            a.task(cx, move || api.revoke(id), |_, _, _, _| {});
+                                        }
+                                    }),
+                                )
+                                .open(&a.stack, restore.clone(), w, cx);
+                        })
+                        .track_focus(&focus),
+                    ),
+                );
             }
             body = body.child(card);
         }
@@ -78,7 +68,7 @@ impl Desktop {
             self.tr("Generate code", "연결 코드 발급"),
             cx,
             move |a, _, cx| {
-                let api = owner.clone();
+                let Some(api) = owner.clone() else { return };
                 a.task(
                     cx,
                     move || api.pair(),
@@ -104,7 +94,7 @@ impl Desktop {
                         {
                             a.local(
                                 Operation::Pair {
-                                    server: a.session.as_ref().unwrap().server().into(),
+                                    server: a.auth.session.as_ref().unwrap().server().into(),
                                     code: code.code,
                                 },
                                 cx,
@@ -210,7 +200,13 @@ impl Desktop {
                 cx,
                 move |a, _, cx| {
                     let title = a.value("title", cx);
-                    let body = a.value("body", cx);
+                    let body = a
+                        .description
+                        .as_ref()
+                        .unwrap()
+                        .read(cx)
+                        .value(cx)
+                        .to_string();
                     a.submit(
                         json!({
                             "action":"create_issue",
@@ -222,9 +218,19 @@ impl Desktop {
                     );
                 },
             );
+            let description = self
+                .description
+                .get_or_insert_with(|| {
+                    cx.new(|cx| TextareaState::builder().max_rows(6).build(w, cx))
+                })
+                .clone();
             body = body
                 .child(self.field("title", self.tr("Title", "제목"), "", w, cx))
-                .child(self.field("body", self.tr("Description", "설명"), "", w, cx))
+                .child(
+                    charlotte_gpui::Textarea::new("body", &description)
+                        .theme(self.theme())
+                        .label(self.tr("Description", "설명")),
+                )
                 .child(row().child(self.primary(create)));
         } else {
             let dep = self
@@ -263,6 +269,12 @@ impl Desktop {
                 ))
                 .child(title(self.tr("Repository", "저장소")));
             let mut has_repo = false;
+            let mut repos = Select::new("repository", self.stack.clone())
+                .theme(self.theme())
+                .placeholder(self.tr("Repository", "저장소"));
+            let mut runtimes = Select::new("runtime", self.stack.clone())
+                .theme(self.theme())
+                .value(self.view.runtime.clone());
             for machine in self
                 .view
                 .data
@@ -272,43 +284,40 @@ impl Desktop {
                 .filter(|m| m.status != "revoked")
             {
                 for repo in &machine.repositories {
-                    let id = repo.id;
                     has_repo = true;
-                    let selected = self.view.repository == Some(id);
-                    let line = row()
-                        .p_2()
-                        .rounded_lg()
-                        .when(selected, |v| v.bg(self.c().muted))
-                        .child(if selected { "●" } else { "○" })
-                        .child(clip(format!("{} / {}", machine.name, repo.name)));
-                    body = body.child(self.hit(line, id.to_string(), cx, move |a, _, _, _| {
-                        a.view.repository = Some(id)
-                    }));
-                    if selected {
-                        let mut options = row().flex_wrap();
+                    repos = repos.option(
+                        repo.id.to_string(),
+                        format!("{} / {}", machine.name, repo.name),
+                    );
+                    if self.view.repository == Some(repo.id) {
+                        repos = repos.value(repo.id.to_string());
                         for runtime in &machine.runtimes {
-                            let key = runtime.clone();
-                            let name = if key == "fake" {
-                                self.tr("Simulation", "시뮬레이션")
-                            } else {
-                                runtime.as_str()
-                            };
-                            options = options.child(self.button(
-                                format!(
-                                    "{} {}",
-                                    if *runtime == self.view.runtime {
-                                        "●"
-                                    } else {
-                                        "○"
-                                    },
-                                    name
-                                ),
-                                cx,
-                                move |a, _, _| a.view.runtime = key.clone(),
-                            ));
+                            runtimes = runtimes.option(
+                                runtime.clone(),
+                                if runtime == "fake" {
+                                    self.tr("Simulation", "시뮬레이션").to_string()
+                                } else {
+                                    runtime.clone()
+                                },
+                            );
                         }
-                        body = body.child(options);
                     }
+                }
+            }
+            if has_repo {
+                body = body.child(repos.on_change(cx.processor(
+                    |a, value: SharedString, _, cx| {
+                        a.view.repository = Uuid::parse_str(&value).ok();
+                        cx.notify();
+                    },
+                )));
+                if self.view.repository.is_some() {
+                    body = body.child(runtimes.on_change(cx.processor(
+                        |a, value: SharedString, _, cx| {
+                            a.view.runtime = value.to_string();
+                            cx.notify();
+                        },
+                    )));
                 }
             }
             if !has_repo {

@@ -1,0 +1,339 @@
+#!/usr/bin/env python3
+"""Run scripts/desktop-frames BINARY, built with --features specimen.
+Needs Xvfb, xdotool, numpy and Pillow. Saves timestamped frames outside Git.
+Set AKAITO_HANGUL=1 for a separate Fcitx5 Hangul run (ko_KR.UTF-8,
+dbus-run-session, fcitx5-remote and the Hangul addon).
+These samples check geometry. Judge the sequences independently too.
+"""
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import mkdtemp
+from time import monotonic, sleep
+
+import numpy as np
+from PIL import ImageGrab
+
+
+hangul = os.getenv("AKAITO_HANGUL") == "1"
+if "AKAITO_XVFB_FRAMES" not in os.environ:
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    out = mkdtemp(prefix="ak.")
+    print(out, flush=True)
+    env = dict(os.environ, AKAITO_XVFB_FRAMES=out, LANG="C.UTF-8", LP_NUM_THREADS="4", XDG_SESSION_TYPE="x11")
+    env.pop("WAYLAND_DISPLAY", None)
+    mesa = "/usr/share/glvnd/egl_vendor.d/50_mesa.json"
+    if Path(mesa).exists():
+        env["__EGL_VENDOR_LIBRARY_FILENAMES"] = mesa
+    command = []
+    if hangul:
+        command = ["dbus-run-session", "--"]
+        env.update(HOME=out, XDG_CONFIG_HOME=out, XDG_CACHE_HOME=out, XDG_DATA_HOME=out,
+                   XDG_RUNTIME_DIR=out, LANG="ko_KR.UTF-8", LC_ALL="ko_KR.UTF-8", XMODIFIERS="@im=fcitx")
+        Path(out, "fcitx5").mkdir()
+        Path(out, "fcitx5/profile").write_text("""[Groups/0]
+Name=Default
+Default Layout=us
+DefaultIM=hangul
+
+[Groups/0/Items/0]
+Name=keyboard-us
+
+[Groups/0/Items/1]
+Name=hangul
+
+[GroupOrder]
+0=Default
+""")
+    sys.exit(subprocess.call([*command, "xvfb-run", "-a", "-s", "-screen 0 1380x880x24",
+                              sys.executable, *sys.argv, out], env=env))
+
+binary, out = sys.argv[1:]
+if os.environ["AKAITO_XVFB_FRAMES"] != out:
+    sys.exit("Expected a private Xvfb display")
+failed = []
+
+
+def x(*args):
+    return subprocess.check_output(["xdotool", *map(str, args)], text=True).strip()
+
+
+def grab():
+    return ImageGrab.grab(xdisplay=os.environ["DISPLAY"])
+
+
+def capture(label, action, seconds=0.42, reverse=False):
+    # Hold every actual image for review, including duplicate frames.
+    frames = [(0, grab())]
+    start = monotonic()
+    x(*action.split())
+    for step in range(1, round(seconds * 60) + 1):
+        delay = step / 60 - (monotonic() - start)
+        if delay > 0:
+            sleep(delay)
+        elif delay < -1 / 60:
+            continue
+        if reverse and monotonic() - start > 0.085:
+            x("key", "Escape")
+            reverse = False
+        image = grab()
+        frames.append((round((monotonic() - start) * 1000), image))
+    folder = Path(out, label)
+    folder.mkdir()
+    previous, last = None, None
+    for ms, image in frames:
+        path = folder / f"{ms:04d}.png"
+        if image == previous:
+            path.hardlink_to(last)
+        else:
+            image.save(path, compress_level=1)
+        previous, last = image, path
+    return np.array([np.asarray(image.convert("L")) for _, image in frames])
+
+
+def check(label, values, predicate):
+    print(label, list(map(int, values)), flush=True)
+    if not predicate:
+        failed.append(label)
+
+
+def divider(images):
+    return list(550 + np.argmax((images[:, 200:720, 550:1080] < 240).sum(axis=1), axis=1))
+
+
+def flight(label, frames):
+    edges = np.array(divider(frames))
+    travel(label, edges, 300)
+    # Dark title strokes, excluding the keyboard outline. The relative inset
+    # shrinks from the measured card padding to the header padding.
+    ink = frames[:, 80:152, 710:1360] < 93
+    ink[ink.sum(axis=2) > 230] = False
+    strokes = ink.sum(axis=1)
+    left = 710 + ((strokes > 4) & (strokes < 22)).argmax(axis=1)
+    inset = left - edges
+    check(label+"-title", left, min(inset) >= 41 and max(inset) <= 60)
+
+
+def travel(label, values, minimum):
+    distance = values[-1] - values[0]
+    steps = np.diff(values) * np.sign(distance)
+    check(label, values, abs(distance) >= minimum and min(steps) >= -1
+          and max(steps) < abs(distance) - 1)
+
+
+def changes(images, box):
+    x0, y0, x1, y1 = box
+    region = images[:, y0:y1, x0:x1].astype(np.int16)
+    return list((np.abs(region - region[0]) > 9).sum(axis=(1, 2)))
+
+
+def overlay(label, frames):
+    # Follow the actual surface toward/away from its trigger. A dimming
+    # backdrop alone can change nearly every pixel in one frame.
+    positions = []
+    for frame in frames:
+        if label.startswith("menu"):
+            # Right half of "Switch workspace", over blank sidebar.
+            y, _ = np.where(frame[143:183, 112:155] < 230)
+            if y.size > 10:
+                positions.append(round(143 + y.mean()))
+        else:
+            # The dark confirm button stays measurable as the surface fades.
+            backdrop = int(frame[402, 970])
+            y, x_pos = np.where(frame[420:502, 706:901] < backdrop - 4)
+            if y.size > 3000:
+                positions.append((round(706 + x_pos.mean()), round(420 + y.mean())))
+    if label.endswith("close"):
+        positions.reverse()  # Check both directions from the trigger outward.
+    axes = zip("xy", zip(*positions)) if label.startswith("dialog") else [("y", positions)]
+    for axis, values in axes:
+        values = list(values)
+        check(label + "-" + axis, values, len(set(values)) >= 3 and
+              values[-1] - values[0] >= 4 and min(np.diff(values)) >= -1)
+    if not positions:
+        failed.append(label)
+
+
+def test():
+    click = "mousemove 1300 154 click --delay 1 1"
+    header = (260, 6, 460, 48)
+    busy = capture("busy", "key F1")
+    shifts = changes(busy, header)
+    check("busy", shifts, max(shifts) == 0 and max(changes(busy, (800, 0, 1040, 56))) > 10)
+    x("key", "F1")
+    sleep(0.25)
+    for name, action in [("open", click), ("close", "mousemove 735 28 click --delay 1 1")]:
+        frames = capture(name, action)
+        flight(name, frames)
+        changes_header = changes(frames, header)
+        check(name+"-header", changes_header, max(changes_header) < 15)
+    # Find the focused card by its continuous keyboard outline.
+    x("mousemove", 430, 840, "click", 1)
+    for _ in range(18):
+        x("key", "Tab")
+        sleep(0.07)
+        card = np.asarray(grab().convert("L"))[109:200, 1050:1370]
+        if ((card < 100).sum(axis=1) > 230).any():
+            break
+    else:
+        failed.append("keyboard focus")
+    if "keyboard focus" not in failed:
+        keys = capture("keyboard", "key Return")
+        flight("keyboard", keys)
+        x("key", "Escape")
+        sleep(0.4)
+    widths = divider(capture("reverse", click, seconds=0.65, reverse=True))
+    check("reverse", widths, widths[0] == widths[-1] and 700 < min(widths) < 1038
+          and len(set(widths)) > 3)
+    x("mousemove", 430, 840, "click", 1, "key", "Escape")
+    sleep(0.5)
+    chat = (260, 80, 1010, 790)
+    for name, key in [("expand", "F2"),("collapse", "F2"),("stream", "F3"),
+                      ("arrive", "F5"),("decision", "F6")]:
+        frames = capture(name, "key " + key, 0.65)
+        if name == "stream":
+            counts = changes(frames, chat)
+            check(name, counts, counts[-1] > 100 and len(set(c // 100 for c in counts)) > 4)
+        else:
+            # First visible line above the tail moves with the log.
+            y = (frames[:, 80:790, 260:630] < 140).any(axis=2).argmax(axis=1)
+            travel(name, list(y), 250 if key == "F2" else 5)
+            if name == "expand":
+                # A clipped fixed-height preview drops the remaining height in one step.
+                deltas = np.abs(np.diff(y))
+                nonzero = deltas[deltas > 0]
+                check("expand-end", nonzero, len(nonzero) > 1 and nonzero[-1] <= nonzero[-2] + 1)
+    x("mousemove", 495, 840, "click", 1, "type", "Review the export")
+    sleep(0.3)
+    sent = capture("sent", "key Return")
+    travel("sent",(sent[:, 80:790, 260:630] < 140).any(axis=2).argmax(axis=1), 20)
+    x("key", "F9")
+    sleep(0.45)
+    x("mousemove", 480, 420, "click", "--repeat", 24, "--delay", 10, 4)
+    sleep(0.5)
+    notice = capture("notice", "key F8")
+    check("notice", changes(notice, chat), max(changes(notice, (260, 90, 1010, 815))) == 0)
+    history = capture("history", "key F10")
+    changes_log = changes(history, (265, 105, 980, 460))
+    check("history", changes_log, max(changes_log) == 0 and
+          max(changes(history, (540, 650, 770, 874))) > 20)
+    # Leave a scrolled conversation, then use the back button. Every frame
+    # that paints the restored log must show the same lines at the same y.
+    x("mousemove", 980, 28, "click", 1)
+    sleep(0.4)
+    restored = capture("restore", "mousemove 285 28 click --delay 1 1", 0.6)
+    region = (265, 105, 980, 700)
+    delta = changes(np.concatenate((history[-1:], restored)), region)[1:]
+    check("restore", delta, delta[0] > 500 and delta[-1] == 0 and
+          all(d == 0 or d == delta[0] for d in delta))
+    for name, action in [("hover", "mousemove 146 246"),("press", "mousedown 1")]:
+        frames = capture(name, action)
+        fill = list(frames[:, 246, 178])
+        check(name, fill, max(fill) <= int(fill[0]) + 1 and max(fill) < 240)
+    x("mouseup", 1)
+    sleep(0.25)
+    for name, action in [("menu", "mousemove 88 28 click --delay 1 1"),("menu-close", "key Escape")]:
+        overlay(name, capture(name, action))
+    returned = capture("menu-return", "key Return")
+    changed = changes(returned, (0, 48, 252, 240))
+    check("menu-return", changed, changed[-1] > 1000)
+    korean = capture("korean", "mousemove 55 72 click --delay 1 1")
+    badge = (510, 765, 790, 814)
+    check("korean", changes(korean, badge), changes(korean, badge)[-1] > 100)
+    capture("korean-reply", "key F10")
+    x("mousemove", 88, 28, "click", 1)
+    sleep(0.4)
+    capture("english", "mousemove 55 72 click --delay 1 1")
+    x("key", "F7")
+    sleep(0.25)
+    reduced = capture("reduced", click)
+    widths = divider(reduced)
+    settled = reduced[np.array(widths) == widths[-1]]
+    editor = changes(settled, (715, 735, 1375, 835))
+    check("reduced-composer", editor, max(editor) == 0)
+    check("reduced", widths, len(set(widths)) == 2 and widths[0] - widths[-1] > 300)
+    x("mousemove", 735, 28, "click", 1)
+    sleep(0.25)
+    x("mousemove", 430, 840, "click", 1)
+    sleep(0.25)
+    x("key", "F7")
+    sleep(0.25)
+    x("mousemove", 75, 162, "click", 1)
+    sleep(0.4)
+    for name, action in [("dialog", "mousemove 514 176 click --delay 1 1"),("dialog-close", "key Escape")]:
+        overlay(name, capture(name, action))
+
+    returned = capture("dialog-return", "key Return")
+    changed = changes(returned, (260, 70, 1080, 670))
+    check("dialog-return", changed, changed[-1] > 100000)
+
+
+def password():
+    x("mousemove", 600, 505, "click", 1)
+    first = capture("password", "type iiiiii")
+    x("key", "ctrl+a")
+    second = capture("masked", "type WWWWWW")
+    area = (520, 493, 720, 518)
+    diff = changes(np.stack([first[0], first[-1], second[-1]]), area)
+    check("masked", diff, diff[1] > 50 and
+          changes(np.stack([first[-1], second[-1]]), area)[-1] < 40)
+
+
+def compose():
+    # Give XIM a focused input context before selecting Hangul.
+    x("key", "Shift_L")
+    sleep(0.3)
+    subprocess.run(["fcitx5-remote", "-o"], check=True)
+    subprocess.run(["fcitx5-remote", "-s", "hangul"], check=True)
+    sleep(0.4)
+    if subprocess.check_output(["fcitx5-remote", "-n"], text=True).strip() != "hangul":
+        sys.exit("Fcitx5 Hangul unavailable")
+    x("key", "--delay", 110, *"gksrmf")
+    sleep(0.25)
+    capture("hangul", "key Return")
+    x("key", "--delay", 110, *"gks")
+    x("key", "shift+Return")
+    x("key", "--delay", 110, *"rmf")
+    sleep(0.25)
+    capture("multiline", "key Return")
+    capture("empty", "key Return")
+
+
+for login in ((False,) if hangul else (False, True)):
+    env = os.environ.copy()
+    if login:
+        env["AKAITO_SPECIMEN_LOGIN"] = "1"
+    if hangul:
+        ime = subprocess.Popen(["fcitx5", "-D", "--disable", "notifications,classicui"])
+        sleep(1)
+    app = subprocess.Popen([binary], env=env, stdout=subprocess.PIPE, text=True)
+    try:
+        wid = subprocess.check_output(["xdotool", "search", "--sync", "--onlyvisible", "--name", "^Akaito$"],
+                                      text=True, timeout=15).splitlines()[0]
+        if hangul:
+            sleep(1)
+        x("windowfocus", wid)
+        sleep(2)
+        if login:
+            password()
+        else:
+            x("mousemove", 430, 840, "click", 1)
+            sleep(0.3)
+            if hangul:
+                compose()
+            else:
+                test()
+    finally:
+        app.terminate()
+        output, _ = app.communicate()
+        if hangul:
+            ime.terminate()
+            ime.wait()
+    expected = ['sent "한글"', 'sent "한\\n글"'] if hangul else ['sent "Review the export"']
+    if not login and output.splitlines() != expected:
+        print("Unexpected specimen submissions", repr(output))
+        failed.append("single submission")
+if failed:
+    sys.exit("Failed " + ", ".join(failed))

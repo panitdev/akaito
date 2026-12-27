@@ -174,3 +174,9 @@ fonts (including Pretendard and Geist Mono), web assets and linked
 dependencies offline. Match them to the license and notice files of the
 versions shipped, then decide where to include those files and how to
 check them in packaging tests. The inventory is still open.
+
+## Desktop · Charlotte GPUI · 2026-12-28
+
+Resolved upstream in 06f4962, which the client now pins: the first painted
+frame of a restored conversation is meant to show the saved position. The
+new-message row stays open until scripts/desktop-frames repeats that check.

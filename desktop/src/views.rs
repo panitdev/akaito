@@ -2,7 +2,10 @@ mod machines;
 mod threads;
 
 use super::*;
-use gpui_component::input::{Input, InputEvent, Textarea};
+use charlotte_gpui::{
+    AlertDialog, Button, ButtonSize, ButtonVariant, DropdownMenu, Select, labs::*,
+};
+use charlotte_gpui::{Input, LabelKey, TextEvent};
 use std::panic::Location;
 
 fn col() -> Div {
@@ -62,7 +65,6 @@ struct Colors {
     attention: Rgba,
     thread: Rgba,
     done: Rgba,
-    me: Rgba,
 }
 impl Colors {
     fn new(dark: bool) -> Self {
@@ -79,11 +81,32 @@ impl Colors {
             attention: pick(0x925700, 0xf4c65d),
             thread: pick(0xe12635, 0xfa686e),
             done: pick(0x087545, 0x66cb93),
-            me: pick(0xe5efff, 0x1b2b46),
         }
     }
 }
 impl Desktop {
+    pub(super) fn theme(&self) -> Theme {
+        let c = self.c();
+        let base = if self.dark {
+            Theme::dark()
+        } else {
+            Theme::light()
+        };
+        base.customize(|t| {
+            t.background = c.bg.into();
+            t.foreground = c.ink.into();
+            t.primary = c.action.into();
+            t.primary_foreground = c.bg.into();
+            t.card = c.card.into();
+            t.card_foreground = c.ink.into();
+            t.border = c.line.into();
+            t.muted = c.muted.into();
+            t.muted_foreground = c.sub.into();
+            t.sidebar = c.side.into();
+            t.sidebar_accent = c.line.into();
+            t.sidebar_border = c.line.into();
+        })
+    }
     fn c(&self) -> Colors {
         Colors::new(self.dark)
     }
@@ -142,7 +165,9 @@ impl Desktop {
             .focusable()
             .tab_stop(true)
             .cursor_pointer()
-            .when(hover > 0., |d| d.bg(c.ink.opacity(0.08 * hover)))
+            .when(hover > 0., |d| {
+                d.border_color(c.line.blend(c.ink.opacity(0.22 * hover)))
+            })
             .opacity(1. - 0.25 * press)
             .focus_visible(move |s| s.border_2().border_color(c.ink))
             .on_hover(cx.listener(move |app, on, _, cx| {
@@ -179,27 +204,33 @@ impl Desktop {
         label: impl Into<String>,
         cx: &Cx,
         click: impl Fn(&mut Self, &mut Window, &mut Cx) + 'static,
-    ) -> Stateful<Div> {
-        let label = label.into();
-        let id = format!("{}-{label}", Location::caller());
-        let view = row()
-            .justify_center()
-            .rounded_full()
-            .h(px(31.))
-            .px(px(11.))
-            .text_size(px(13.))
-            .font_weight(FontWeight::MEDIUM)
-            .border_1()
-            .border_color(self.c().line)
-            .flex_shrink_0()
-            .child(clip(label));
-        self.hit(view, id, cx, move |app, _, w, cx| click(app, w, cx))
+    ) -> Button {
+        self.keyed_button(Location::caller().to_string(), label, cx, click)
     }
-    fn primary(&self, button: Stateful<Div>) -> Stateful<Div> {
-        button
-            .bg(self.c().action)
-            .text_color(self.c().bg)
-            .active(|s| s.opacity(0.75))
+    fn keyed_button(
+        &self,
+        key: String,
+        label: impl Into<String>,
+        cx: &Cx,
+        click: impl Fn(&mut Self, &mut Window, &mut Cx) + 'static,
+    ) -> Button {
+        Button::new(SharedString::from(key.clone()))
+            .theme(self.theme())
+            .size(ButtonSize::Sm)
+            .variant(ButtonVariant::Outline)
+            .label(label.into())
+            .loading(self.busy && self.working.as_ref() == Some(&key))
+            .on_click(cx.listener(move |a, _, w, cx| {
+                let busy = a.busy;
+                click(a, w, cx);
+                if !busy && a.busy {
+                    a.working = Some(key.clone());
+                }
+                cx.notify();
+            }))
+    }
+    fn primary(&self, button: Button) -> Button {
+        button.variant(ButtonVariant::Default)
     }
     fn field(
         &mut self,
@@ -209,38 +240,42 @@ impl Desktop {
         w: &mut Window,
         cx: &mut Cx,
     ) -> Div {
-        let input = self.fields.entry(key).or_insert_with(|| {
-            let field = cx.new(|cx| {
-                InputState::new(w, cx)
-                    .masked(key == "password")
-                    .default_value(initial.to_string())
+        let theme = self.theme();
+        let password = key == "password";
+        let field = self.fields.entry(key).or_insert_with(|| {
+            let input = cx.new(|cx| {
+                InputState::builder()
+                    .masked(password)
+                    .default_value(initial.to_owned())
+                    .build(w, cx)
             });
-            cx.subscribe(&field, move |app, _, event: &InputEvent, cx| {
-                match event {
-                    InputEvent::Focus => app.view.motion.focus = Some(key),
-                    InputEvent::Blur if app.view.motion.focus == Some(key) => {
-                        app.view.motion.focus = None
+            if password {
+                cx.subscribe(&input, |app, _, event: &TextEvent, cx| {
+                    if matches!(event, TextEvent::Submit(_)) && app.auth.session.is_none() {
+                        app.login(cx);
+                        cx.notify();
                     }
-                    InputEvent::PressEnter { .. } if key == "password" && app.session.is_none() => {
-                        app.login(cx)
-                    }
-                    _ => return,
-                }
-                cx.notify();
-            })
-            .detach();
-            field
+                })
+                .detach();
+            }
+            input
         });
-        let focus = self.view.motion.toggle(
-            &format!("focus-{key}"),
-            self.view.motion.focus == Some(key),
-            90.,
-            false,
-        );
-        col()
-            .gap(px(5.))
-            .child(div().opacity(0.78 + 0.22 * focus).child(label))
-            .child(Input::new(input))
+        col().child(
+            Input::new(key, field)
+                .label(label)
+                .theme(theme)
+                .disabled(password && self.busy),
+        )
+    }
+    fn action(
+        cx: &Cx,
+        f: impl Fn(&mut Self, &mut Window, &mut Cx) + 'static,
+    ) -> impl Fn(&mut Window, &mut App) + 'static {
+        let handle = cx.listener(move |app, _: &(), w, cx| {
+            f(app, w, cx);
+            cx.notify();
+        });
+        move |w, cx| handle(&(), w, cx)
     }
     fn message(&self, error: Error) -> &'static str {
         match error {
@@ -264,7 +299,7 @@ impl Desktop {
                 "Local command failed. Check the CLI, pairing and paths.",
                 "로컬 명령에 실패했습니다. CLI와 연결, 경로를 확인하세요.",
             ),
-            Error::Status(401 | 400) if self.session.is_none() => self.tr(
+            Error::Status(401 | 400) if self.auth.session.is_none() => self.tr(
                 "Check your username and password.",
                 "사용자 이름과 비밀번호를 확인하세요.",
             ),
@@ -286,45 +321,88 @@ impl Desktop {
             ),
         }
     }
-    fn preferences(&self, cx: &Cx) -> Div {
-        row()
-            .flex_wrap()
-            .child(self.button(self.tr("한국어", "English"), cx, |a, _, _| {
-                a.ko = !a.ko;
-                gpui_component::set_locale(a.tr("en", "ko"));
-            }))
-            .child(self.button(
+    pub(super) fn set_language(ko: bool, cx: &mut App) {
+        gpui_component::set_locale(if ko { "ko" } else { "en" });
+        charlotte_gpui::set_labels(cx, move |key| {
+            if !ko {
+                return None;
+            }
+            Some(
+                match key {
+                    LabelKey::Menu => "메뉴",
+                    LabelKey::Select => "선택",
+                    LabelKey::Close => "닫기",
+                    LabelKey::Cancel => "취소",
+                    LabelKey::SortedAscending => "오름차순 정렬",
+                    LabelKey::SortedDescending => "내림차순 정렬",
+                    LabelKey::Unsorted => "정렬 안 됨",
+                    LabelKey::Loading => "불러오는 중",
+                    LabelKey::EmptyTable => "표시할 항목이 없습니다",
+                    LabelKey::Back => "뒤로",
+                    LabelKey::ExpandSidebar => "사이드바 펼치기",
+                    LabelKey::CollapseSidebar => "사이드바 접기",
+                    LabelKey::Collapse => "접기",
+                    LabelKey::Pending => "대기 중",
+                    LabelKey::Running => "실행 중",
+                    LabelKey::Success => "성공",
+                    LabelKey::Error => "오류",
+                    LabelKey::Thinking => "생각 중",
+                    LabelKey::Responding => "응답 중",
+                    LabelKey::Stop => "중지",
+                    LabelKey::Send => "보내기",
+                    LabelKey::Message => "에이전트에게 메시지 보내기",
+                    LabelKey::JumpToLatest => "최신 메시지로 이동",
+                    LabelKey::NewReplies(n) => return Some(format!("새 답변 {n}개").into()),
+                    _ => return None,
+                }
+                .into(),
+            )
+        });
+    }
+    fn preferences(&self, label: &str, cx: &Cx) -> DropdownMenu {
+        DropdownMenu::new("workspace", self.stack.clone())
+            .theme(self.theme())
+            .label(label.to_string())
+            .item(
+                self.tr("한국어", "English"),
+                Self::action(cx, |a, _, cx| {
+                    a.ko = !a.ko;
+                    Self::set_language(a.ko, cx);
+                    // Placeholders are set at construction. Keep any draft in progress.
+                    a.view.drafts.retain(|_, draft| {
+                        let field = draft.read(cx);
+                        field.is_composing(cx) || !field.value(cx).is_empty()
+                    });
+                }),
+            )
+            .item(
                 if self.dark {
                     self.tr("Light", "밝게")
                 } else {
                     self.tr("Dark", "어둡게")
                 },
-                cx,
-                |a, w, cx| {
+                Self::action(cx, |a, _, cx| {
                     a.dark = !a.dark;
-                    Theme::change(
-                        if a.dark {
-                            ThemeMode::Dark
-                        } else {
-                            ThemeMode::Light
-                        },
-                        Some(w),
-                        cx,
-                    );
-                },
-            ))
-            .child(self.button(
+                    a.theme().apply(cx);
+                }),
+            )
+            .item(
                 if cx.reduce_motion() {
                     self.tr("Enable motion", "동작 켜기")
                 } else {
                     self.tr("Reduce motion", "동작 줄이기")
                 },
-                cx,
-                |_, _, cx| {
-                    let enabled = !cx.reduce_motion();
-                    cx.set_reduce_motion(enabled)
-                },
-            ))
+                Self::action(cx, |_, _, cx| {
+                    let reduced = !cx.reduce_motion();
+                    cx.set_reduce_motion(reduced)
+                }),
+            )
+    }
+    fn loading(&self) -> Div {
+        pane()
+            .items_center()
+            .justify_center()
+            .child(self.small(self.tr("Loading…", "불러오는 중…")))
     }
     fn account(&mut self, w: &mut Window, cx: &mut Cx) -> Div {
         let mut form = col()
@@ -336,7 +414,7 @@ impl Desktop {
             .mx_auto()
             .flex_shrink_0()
             .child(title("Akaito").text_size(px(23.)));
-        if let Some(session) = self.session.clone() {
+        if let Some(session) = self.auth.session.clone() {
             form = form.child(title(format!(
                 "{} · {}",
                 session.account().name,
@@ -344,13 +422,14 @@ impl Desktop {
             )));
             for workspace in &session.account().workspaces {
                 let id = workspace.id;
-                form = form.child(self.hit(
-                    self.box_card().child(title(&workspace.name)),
+                form = form.child(self.keyed_button(
                     id.to_string(),
+                    workspace.name.clone(),
                     cx,
-                    move |a, _, _, cx| {
-                        if let Ok(owner) = a.session.as_ref().unwrap().open(id) {
+                    move |a, _, cx| {
+                        if let Ok(owner) = a.auth.session.as_ref().unwrap().open(id) {
                             a.reset();
+                            a.auth.persist(Command::Workspace(id));
                             a.view.client = Some(owner);
                             a.refresh(cx);
                         }
@@ -376,7 +455,7 @@ impl Desktop {
                             move || session.create(&name),
                             |a, session, _, _| {
                                 a.fields.clear();
-                                a.session = Some(session);
+                                a.auth.session = Some(session);
                             },
                         );
                     },
@@ -397,54 +476,35 @@ impl Desktop {
                 ))
                 .child(self.field("user", self.tr("Username", "사용자 이름"), "", w, cx))
                 .child(self.field("password", self.tr("Password", "비밀번호"), "", w, cx))
-                .child(self.primary(self.button(
+                .child(self.primary(self.keyed_button(
+                    "login".into(),
                     self.tr("Sign in", "로그인"),
                     cx,
                     |a, _, cx| a.login(cx),
                 )));
         }
-        pane().child(scroll("entry").child(form.child(self.preferences(cx))))
+        pane().child(
+            scroll("entry")
+                .child(form.child(self.preferences(self.tr("Preferences", "환경 설정"), cx))),
+        )
     }
     fn navigation(&self, cx: &Cx) -> Div {
         let c = self.c();
         let view = &self.view;
-        let ws = view.client.as_ref().unwrap().workspace();
-        let mut nav = col().gap(px(3.)).w(px(248.)).p(px(10.)).flex_shrink_0();
-        nav = nav.child(
-            self.hit(
-                row()
-                    .px(px(10.))
-                    .h(px(38.))
-                    .rounded_full()
-                    .child(title(&ws.name))
-                    .child(space())
-                    .child("⌄"),
-                "workspace".into(),
-                cx,
-                |a, _, _, _| a.menu = !a.menu,
-            ),
-        );
-        if self.menu {
-            nav = nav.child(
-                self.box_card()
-                    .child(self.preferences(cx))
-                    .child(self.button(
-                        self.tr("Switch workspace", "워크스페이스 전환"),
-                        cx,
-                        |a, _, _| a.reset(),
-                    ))
-                    .child(
-                        self.button(self.tr("Sign out", "로그아웃"), cx, |a, _, cx| {
-                            a.sign_out(cx)
-                        }),
-                    )
-                    .with_animation(
-                        "menu",
-                        Animation::new(Duration::from_millis(160)),
-                        |v, t| v.opacity(t),
-                    ),
+        let ws = view
+            .client
+            .as_ref()
+            .map_or("Specimen", |o| o.workspace().name.as_str());
+        let menu = self
+            .preferences(ws, cx)
+            .item(
+                self.tr("Switch workspace", "워크스페이스 전환"),
+                Self::action(cx, |a, _, _| a.reset()),
+            )
+            .item(
+                self.tr("Sign out", "로그아웃"),
+                Self::action(cx, |a, _, cx| a.sign_out(cx)),
             );
-        }
         let count = view.data.index.approvals.len()
             + view
                 .data
@@ -453,63 +513,78 @@ impl Desktop {
                 .iter()
                 .filter(|i| i.status == "in_review")
                 .count();
-        for (page, label) in [
-            (Page::Inbox, self.tr("▱   Needs you", "▱   확인 필요")),
-            (Page::All, self.tr("☷   All issues", "☷   전체 이슈")),
-            (Page::Machines, self.tr("▭   Machines", "▭   기기")),
-        ] {
-            let line = row()
-                .h(px(36.))
-                .px(px(10.))
-                .rounded_full()
-                .when(view.route.page == page, |v| v.bg(c.line))
-                .child(label)
-                .child(space())
-                .when(page == Page::Inbox && count > 0, |v| {
-                    v.child(self.small(count.to_string()).text_color(c.attention))
-                });
-            nav = nav.child(self.hit(line, label.into(), cx, move |a, _, _, _| {
-                a.navigate(Route {
-                    page,
-                    ..Default::default()
+        let pages = [
+            ("inbox", Page::Inbox, self.tr("Needs you", "확인 필요")),
+            ("all", Page::All, self.tr("All issues", "전체 이슈")),
+            ("machines", Page::Machines, self.tr("Machines", "기기")),
+        ];
+        let main = SidebarSection::new(
+            "pages",
+            pages
+                .map(|(key, page, label)| {
+                    let mut item = SidebarItem::new(key, label).active(view.route.page == page);
+                    if page == Page::Inbox && count > 0 {
+                        item.badge = Some(
+                            self.small(count.to_string())
+                                .text_color(c.attention)
+                                .into_any_element(),
+                        );
+                    }
+                    item
                 })
-            }));
-        }
-        nav = nav.child(
-            row()
-                .mt(px(14.))
-                .pl(px(10.))
-                .child(self.small(self.tr("Departments", "부서")))
-                .child(space())
-                .child(self.button("＋", cx, |a, _, _| a.edit(false))),
+                .into(),
         );
-        for d in &view.data.index.departments {
-            let id = d.id;
-            let line = row()
-                .h(px(36.))
-                .px(px(10.))
-                .rounded_full()
-                .when(view.route.department == Some(id), |v| v.bg(c.line))
-                .child(self.mark(&d.coordinator))
-                .child(clip(&d.name))
-                .child(space())
-                .when(d.active_runs > 0, |v| {
-                    v.child(self.status_icon("running"))
-                        .child(self.small(d.active_runs.to_string()))
-                });
-            nav = nav.child(self.hit(line, id.to_string(), cx, move |a, _, _, _| {
-                a.navigate(Route {
-                    department: Some(id),
-                    ..Default::default()
+        let mut departments = SidebarSection::new(
+            "departments",
+            view.data
+                .index
+                .departments
+                .iter()
+                .map(|d| {
+                    let mut item = SidebarItem::new(d.id.to_string(), d.name.clone())
+                        .icon(self.mark(&d.coordinator))
+                        .active(view.route.department == Some(d.id));
+                    if d.active_runs > 0 {
+                        item.badge = Some(
+                            row()
+                                .child(self.status_icon("running"))
+                                .child(self.small(d.active_runs.to_string()))
+                                .into_any_element(),
+                        );
+                    }
+                    item
                 })
-            }));
-        }
+                .collect(),
+        );
+        departments.label = Some(self.tr("Departments", "부서").into());
+        let nav = Sidebar::new("sidebar", vec![main, departments])
+            .width(247.)
+            .collapsible(false)
+            .theme(self.theme())
+            .on_select(cx.listener(move |a, key: &SharedString, _, cx| {
+                let mut route = Route::default();
+                if let Some((_, page, _)) = pages.iter().find(|p| p.0 == key.as_ref()) {
+                    route.page = *page;
+                } else {
+                    route.department = Uuid::parse_str(key).ok();
+                }
+                a.navigate(route);
+                cx.notify();
+            }))
+            .new_action(
+                self.tr("New department", "새 부서"),
+                cx.listener(|a, _, _, cx| {
+                    a.edit(false);
+                    cx.notify();
+                }),
+            );
         col()
             .h_full()
             .bg(c.side)
             .border_r_1()
             .border_color(c.line)
-            .child(scroll("navigation").child(nav))
+            .child(self.bar().child(menu))
+            .child(pane().child(nav))
     }
     fn workspace(&mut self, w: &mut Window, cx: &mut Cx) -> Div {
         let width = f32::from(w.viewport_size().width);
@@ -526,51 +601,48 @@ impl Desktop {
             )
         }
         let r = self.view.route;
-        let loading = || {
-            pane()
-                .items_center()
-                .justify_center()
-                .child(self.small(self.tr("Loading…", "불러오는 중…")))
-        };
-        let mut body = if !self.view.ready {
-            loading()
+
+        let body = if !self.view.ready {
+            self.loading()
         } else {
             match r.page {
                 Page::Machines => self.machines(w, cx),
                 Page::NewIssue | Page::Edit | Page::Department => self.form(w, cx),
                 Page::All | Page::Inbox => self.board(true, cx),
                 Page::Home | Page::Board => {
+                    let p = self.view.motion.position;
+                    let available = width - if narrow { 0. } else { 248. * side };
+                    let wide = width > 1180.;
+                    let closed = if narrow {
+                        available
+                    } else if wide {
+                        340.
+                    } else {
+                        290.
+                    };
+                    let open = if wide { available * 0.6 } else { available };
                     let mut split = row().gap_0().size_full().overflow_hidden();
-                    if (r.issue.is_none() && (!narrow || r.page == Page::Home)) || width > 1180. {
+                    if !narrow || (r.page == Page::Home && r.issue.is_none()) {
                         split = split.child(self.chat(w, cx));
                     }
-                    if r.issue.is_some() {
-                        let issue = self.issue(w, cx).border_l_1().border_color(self.c().line);
-                        split = split.child(if width > 1180. {
-                            issue.flex_none().w(relative(0.60))
+                    if !narrow || r.page == Page::Board || r.issue.is_some() {
+                        let content = if r.issue.is_some() {
+                            self.issue(w, cx)
                         } else {
-                            issue
-                        });
-                    } else if !narrow || r.page == Page::Board {
-                        let board = self
-                            .board(false, cx)
-                            .border_l_1()
-                            .border_color(self.c().line);
-                        split = split.child(if narrow {
-                            board
-                        } else {
-                            board
-                                .w(px(if width > 1180. { 340. } else { 290. }))
+                            self.board(false, cx)
+                        };
+                        split = split.child(
+                            content
+                                .border_l_1()
+                                .border_color(self.c().line)
                                 .flex_none()
-                        });
+                                .w(px(closed + (open - closed) * p)),
+                        );
                     }
                     split
                 }
             }
         };
-        if !(width > 1180. && r.page == Page::Home) {
-            body = self.view.motion.page(body);
-        }
         let mut main = pane();
         if narrow {
             main = main.child(
@@ -578,7 +650,12 @@ impl Desktop {
                     .px_2()
                     .py_1()
                     .child(self.button("☰", cx, |a, _, _| a.drawer = true))
-                    .child(title(&self.view.client.as_ref().unwrap().workspace().name))
+                    .child(title(
+                        self.view
+                            .client
+                            .as_ref()
+                            .map_or("Specimen", |o| o.workspace().name.as_str()),
+                    ))
                     .child(space())
                     .when(r.department.is_some() && r.issue.is_none(), |v| {
                         v.child(self.button(
@@ -602,41 +679,27 @@ impl Desktop {
                     }),
             );
         }
-        let loaded = self.view.ready && (r.issue.is_none() || self.view.data.detail.is_some());
-        let t = self.view.motion.toggle("loading", loaded, 160., false);
-        root = root.child(main.child(body.when(loaded, |b| b.opacity(0.6 + 0.4 * t))));
-        if let Some((id, label)) = &self.view.motion.card
-            && let Some(t) = self.view.motion.card_progress()
+        root = root.child(main.child(body));
+        let m = &self.view.motion;
+        if m.moving
+            && let Some(id) = &m.card
+            && let Some(issue) = self.view.data.index.issues.iter().find(|i| i.id == *id)
         {
-            let m = &self.view.motion;
-            let x = if width > 1180. {
-                248. + (width - 248.) * 0.4
-            } else if narrow {
-                0.
+            let t = m.position;
+            let available = if narrow { width } else { width - 248. };
+            let panel = if width > 1180. {
+                available * 0.6
             } else {
-                248.
+                available
             };
-            let start = (m.card_x - 96.).clamp(0., (width - 272.).max(0.));
-            let glyph = self
-                .view
-                .data
-                .index
-                .issues
-                .iter()
-                .find(|i| i.id == *id)
-                .map(|i| self.status_icon(&i.status));
+            let x = width - panel + 1. + ((panel - 1. - 740.) * 0.5).max(0.) + 20.;
+            let y = if narrow { 120. } else { 80. };
             root = root.child(
-                row()
+                self.headline(issue, t)
                     .absolute()
-                    .left(px(start + (x + 20. - start) * t))
-                    .top(px(m.card_y - 12. + (92. - m.card_y) * t))
-                    .max_w(px(340.))
-                    .p_1()
-                    .rounded_lg()
-                    .bg(self.c().card)
-                    .opacity(0.95)
-                    .children(glyph)
-                    .child(title(label)),
+                    .left(px(m.card_x + (x - m.card_x) * t))
+                    .top(px(m.card_y + (y - m.card_y) * t))
+                    .w(px((panel - 41.).min(700.))),
             );
         }
         if narrow && side > 0. {
@@ -670,6 +733,7 @@ impl Render for Desktop {
     fn render(&mut self, w: &mut Window, cx: &mut Cx) -> impl IntoElement {
         self.view.motion.reduced = cx.reduce_motion();
         self.view.motion.repaint.set(false);
+        self.view.motion.advance(Instant::now());
         let c = self.c();
         let mut root = col()
             .size_full()
@@ -677,7 +741,14 @@ impl Render for Desktop {
             .text_color(c.ink)
             .text_size(px(14.))
             .line_height(px(21.))
-            .capture_key_down(cx.listener(|a, e: &KeyDownEvent, w, cx| {
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|a, e: &KeyDownEvent, w, cx| {
+                #[cfg(feature = "specimen")]
+                if specimen::key(a, &e.keystroke.key, w, cx) {
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
                 match e.keystroke.key.as_str() {
                     "escape" => a.back(),
                     "tab" => {
@@ -692,12 +763,30 @@ impl Render for Desktop {
                 cx.stop_propagation();
                 cx.notify();
             }));
-        let error = self.error.or(self.poll_error);
-        if error.is_some() || self.notice.is_some() || self.busy || self.view.data.index.partial {
+        let retry = matches!(self.auth.startup, Startup::Confirming(..)) && !self.busy;
+        let error = if retry {
+            None
+        } else {
+            self.error.or(self.poll_error)
+        };
+        if self.storage_warning {
+            let message = self.tr(
+                "Can’t save your sign-in securely. You’ll be signed out when you close Akaito.",
+                "로그인 정보를 안전하게 저장할 수 없습니다. Akaito를 닫으면 로그아웃됩니다.",
+            );
+            root = root.child(
+                row()
+                    .px_3()
+                    .py_1()
+                    .bg(c.muted)
+                    .child(message)
+                    .child(space())
+                    .child(self.button("×", cx, |a, _, _| a.storage_warning = false)),
+            );
+        }
+        if error.is_some() || self.notice.is_some() || self.view.data.index.partial {
             let text = if let Some(e) = error {
                 format!("⚠  {}", self.message(e))
-            } else if self.busy {
-                self.tr("Working…", "처리 중…").into()
             } else if let Some((en, ko)) = self.notice {
                 self.tr(en, ko).into()
             } else {
@@ -729,7 +818,29 @@ impl Render for Desktop {
                     )),
             );
         }
-        let body = if self.view.client.is_some() {
+        let body = if retry {
+            pane()
+                .items_center()
+                .justify_center()
+                .gap_3()
+                .child(self.tr("Can’t reach the server.", "서버에 연결할 수 없습니다."))
+                .child(
+                    row()
+                        .gap_2()
+                        .child(self.primary(self.button(
+                            self.tr("Try again", "다시 시도"),
+                            cx,
+                            |a, _, cx| a.resume(cx),
+                        )))
+                        .child(
+                            self.button(self.tr("Sign out", "로그아웃"), cx, |a, _, cx| {
+                                a.sign_out(cx)
+                            }),
+                        ),
+                )
+        } else if !matches!(self.auth.startup, Startup::Done) {
+            self.loading()
+        } else if self.view.client.is_some() || self.view.ready {
             self.workspace(w, cx)
         } else {
             self.account(w, cx)
@@ -737,6 +848,10 @@ impl Render for Desktop {
         if self.view.motion.repaint.get() {
             w.request_animation_frame();
         }
-        root.child(pane().child(body))
+        div()
+            .size_full()
+            .relative()
+            .child(root.child(pane().child(body)))
+            .child(self.overlays.clone())
     }
 }

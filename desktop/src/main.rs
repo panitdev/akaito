@@ -1,13 +1,19 @@
-use akaito_desktop::local;
+use akaito_desktop::{
+    local,
+    storage::{self, Command, Saved},
+};
+use std::sync::mpsc::{Receiver, Sender};
 mod motion;
+#[cfg(feature = "specimen")]
+mod specimen;
 mod views;
 
 use akaito_desktop::{Error, Index, Owner, Progress, Result, Session, model::*};
-use gpui::{prelude::*, *};
-use gpui_component::{
-    Root, Theme, ThemeMode,
-    input::{InputState, TextareaState},
+use charlotte_gpui::{
+    InputState, OverlayHost, OverlayStack, Root, TextareaState, Theme, labs::ChatScrollHandle,
 };
+use gpui::{prelude::*, *};
+use gpui_component::ThemeMode;
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
@@ -38,7 +44,7 @@ struct Route {
     page: Page,
 }
 
-#[derive(Default)]
+#[derive(Default, PartialEq)]
 struct Data {
     index: Index,
     home: Option<Home>,
@@ -116,29 +122,94 @@ struct WorkspaceView {
     ready: bool,
     expanded: HashSet<Uuid>,
     depth: HashMap<Uuid, u8>,
-    scroll: HashMap<Uuid, ScrollHandle>,
+    sending: Option<(Uuid, SharedString)>,
     drafts: HashMap<Uuid, Entity<TextareaState>>,
+    scrolls: HashMap<Uuid, ChatScrollHandle>,
     pending: HashMap<String, Uuid>,
     decisions: HashMap<Uuid, bool>,
     pairing: Option<Pairing>,
     repository: Option<Uuid>,
     runtime: String,
-    confirm: Option<Uuid>,
-    mentions: Option<Uuid>,
     motion: motion::Motion,
 }
 
-struct Desktop {
+enum Startup {
+    Loading,
+    Confirming(Saved, Option<Uuid>),
+    Done,
+}
+
+struct Auth {
+    generation: u64,
+    startup: Startup,
     session: Option<Session>,
+    store: Option<Sender<Command>>,
+}
+
+impl Auth {
+    fn new(store: Option<Sender<Command>>) -> Self {
+        Self {
+            generation: 0,
+            startup: if store.is_some() {
+                Startup::Loading
+            } else {
+                Startup::Done
+            },
+            session: None,
+            store,
+        }
+    }
+
+    fn persist(&self, command: Command) {
+        if let Some(store) = &self.store {
+            let _ = store.send(command);
+        }
+    }
+
+    fn forget(&mut self) {
+        self.generation += 1;
+        self.session = None;
+        self.startup = Startup::Done;
+        self.persist(Command::Clear);
+    }
+
+    fn failure(&mut self, error: Error) -> bool {
+        if error == Error::Ended {
+            self.forget();
+            return true;
+        }
+        false
+    }
+
+    fn current<T>(&self, generation: u64, response: Result<T>) -> Option<Result<T>> {
+        (generation == self.generation).then_some(response)
+    }
+
+    fn loaded(&mut self, value: Option<(Saved, Option<Uuid>)>) {
+        if matches!(self.startup, Startup::Loading) {
+            self.startup = match value {
+                Some((saved, workspace)) => Startup::Confirming(saved, workspace),
+                None => Startup::Done,
+            };
+        }
+    }
+}
+
+struct Desktop {
+    auth: Auth,
+    storage_warning: bool,
+    focus: FocusHandle,
+    overlays: Entity<OverlayHost>,
+    stack: OverlayStack,
     view: WorkspaceView,
     fields: HashMap<&'static str, Entity<InputState>>,
+    description: Option<Entity<TextareaState>>,
+    working: Option<String>,
     ko: bool,
     dark: bool,
     drawer: bool,
-    menu: bool,
     busy: bool,
     refreshing: bool,
-    generation: u64,
     refresh_at: Instant,
     error: Option<Error>,
     poll_error: Option<Error>,
@@ -146,9 +217,14 @@ struct Desktop {
 }
 
 impl Desktop {
-    fn new(window: &mut Window, cx: &mut Cx) -> Self {
+    fn new(
+        window: &mut Window,
+        cx: &mut Cx,
+        storage: Option<(Sender<Command>, Receiver<storage::Event>)>,
+    ) -> Self {
+        let (store, events) = storage.unzip();
         let ko = env::var("LANG").is_ok_and(|v| v.starts_with("ko"));
-        gpui_component::set_locale(if ko { "ko" } else { "en" });
+        Self::set_language(ko, cx);
         let dark = ThemeMode::from(window.appearance()).is_dark();
         cx.spawn_in(window, async move |this, cx| {
             loop {
@@ -157,6 +233,14 @@ impl Desktop {
                     .await;
                 if this
                     .update_in(cx, |app, window, cx| {
+                        if let Some(events) = &events {
+                            app.storage_events(events, cx);
+                        }
+                        if app.auth.session.as_ref().is_some_and(Session::expired)
+                            || matches!(&app.auth.startup, Startup::Confirming(saved, _) if saved.expired()) {
+                            app.failure(Error::Ended);
+                            cx.notify();
+                        }
                         if app
                             .view
                             .pairing
@@ -177,39 +261,72 @@ impl Desktop {
             }
         })
         .detach();
-        Self {
-            session: None,
+        let (overlays, stack) = OverlayHost::new(window, cx);
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        let app = Self {
+            auth: Auth::new(store),
+            storage_warning: false,
+            focus,
+            overlays,
+            stack,
             view: WorkspaceView::default(),
             fields: HashMap::new(),
+            description: None,
+            working: None,
             ko,
             dark,
             drawer: false,
-            menu: false,
             busy: false,
             refreshing: false,
-            generation: 0,
             refresh_at: Instant::now(),
             error: None,
             poll_error: None,
             notice: None,
+        };
+        #[cfg(feature = "specimen")]
+        let app = specimen::install(app, window, cx);
+        app
+    }
+    fn storage_events(&mut self, events: &Receiver<storage::Event>, cx: &mut Cx) {
+        use std::sync::mpsc::TryRecvError;
+        while self.auth.store.is_some() {
+            match events.try_recv() {
+                Ok(storage::Event::Loaded(value)) => {
+                    self.auth.loaded(value);
+                    self.resume(cx);
+                }
+                Ok(storage::Event::Unavailable) => self.storage_warning = true,
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    self.auth.store = None;
+                    self.auth.loaded(None);
+                    self.storage_warning = true;
+                }
+            }
+            cx.notify();
         }
     }
+
     fn reset(&mut self) {
+        self.auth.generation += 1;
+        self.reset_view();
+    }
+    fn reset_view(&mut self) {
         self.view = WorkspaceView::default();
         self.fields.clear();
+        self.description = None;
+        self.working = None;
         self.drawer = false;
-        self.menu = false;
         self.busy = false;
         self.refreshing = false;
-        self.generation += 1;
         self.error = None;
         self.poll_error = None;
         self.notice = None;
     }
     fn failure(&mut self, error: Error) {
-        if error == Error::Ended {
-            self.reset();
-            self.session = None;
+        if self.auth.failure(error) {
+            self.reset_view();
         }
         self.error = Some(error);
     }
@@ -225,18 +342,25 @@ impl Desktop {
         self.error = None;
         self.notice = None;
         self.busy = true;
-        let generation = self.generation;
+        let generation = self.auth.generation;
         let task = cx.background_executor().spawn(async move { work() });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, |app, w, cx| {
-                if app.generation != generation {
+                let Some(result) = app.auth.current(generation, result) else {
                     return;
-                }
+                };
                 app.busy = false;
+                app.working = None;
                 match result {
-                    Ok(value) => apply(app, value, w, cx),
-                    Err(error) => app.failure(error),
+                    Ok(value) => {
+                        app.view.sending = None;
+                        apply(app, value, w, cx)
+                    }
+                    Err(error) => {
+                        app.restore_draft(w, cx);
+                        app.failure(error)
+                    }
                 }
                 app.refresh_at = Instant::now();
                 cx.notify();
@@ -253,7 +377,7 @@ impl Desktop {
         };
         self.refreshing = true;
         let route = self.view.route;
-        let generation = self.generation;
+        let generation = self.auth.generation;
         let depth = self.view.depth.clone();
         let expanded = self.view.expanded.clone();
         let previous = self.view.data.progress.clone();
@@ -263,11 +387,11 @@ impl Desktop {
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |app, cx| {
-                if generation != app.generation {
+                let Some(result) = app.auth.current(generation, result) else {
                     return;
-                }
+                };
                 app.refreshing = false;
-                if route != app.view.route || app.busy {
+                if (route != app.view.route || app.busy) && !matches!(result, Err(Error::Ended)) {
                     return;
                 }
                 match result {
@@ -288,7 +412,10 @@ impl Desktop {
                                 });
                         app.refresh_at =
                             Instant::now() + Duration::from_millis(if active { 450 } else { 1100 });
-                        app.poll_error = None;
+                        // Polling an unchanged workspace must not wake a still window.
+                        if app.poll_error.take().is_none() && view.ready && data == view.data {
+                            return;
+                        }
                         if data
                             .index
                             .machines
@@ -297,19 +424,7 @@ impl Desktop {
                         {
                             view.pairing = None;
                         }
-                        for (id, thread) in data
-                            .home
-                            .as_ref()
-                            .map(|h| (h.department.id, &h.thread))
-                            .into_iter()
-                            .chain(data.detail.as_ref().map(|d| (d.issue.id, &d.thread)))
-                        {
-                            let scroll = view.scroll.entry(id).or_default();
-                            if scroll.max_offset().y + scroll.offset().y <= px(3.) {
-                                scroll.scroll_to_bottom();
-                            }
-                            view.motion.arrivals(id, thread, &data.progress);
-                        }
+                        view.motion.approvals(&view.data.progress, &data.progress);
                         if !view.ready && route == Route::default() {
                             if let Some(first) = data.index.departments.first() {
                                 view.route.department = Some(first.id);
@@ -347,10 +462,9 @@ impl Desktop {
             .motion
             .navigate(self.view.route.issue, route.issue);
         self.view.route = route;
+        #[cfg(feature = "specimen")]
+        specimen::detail(self);
         self.view.pairing = None;
-        self.view.confirm = None;
-        self.view.mentions = None;
-        self.menu = false;
         self.drawer = false;
         self.error = None;
         self.notice = None;
@@ -358,12 +472,8 @@ impl Desktop {
         self.refresh_at = Instant::now();
     }
     fn back(&mut self) {
-        if self.menu {
-            self.menu = false;
-        } else if self.drawer {
+        if self.drawer {
             self.drawer = false;
-        } else if self.view.confirm.is_some() {
-            self.view.confirm = None;
         } else if let Some(route) = self.view.history.pop() {
             self.show(route);
         }
@@ -371,32 +481,72 @@ impl Desktop {
     fn value(&self, key: &str, cx: &App) -> String {
         self.fields
             .get(key)
-            .map(|input| input.read(cx).value().to_string())
+            .map(|input| input.read(cx).value(cx).to_string())
             .unwrap_or_default()
     }
+    fn resume(&mut self, cx: &mut Cx) {
+        let Startup::Confirming(saved, workspace) = &self.auth.startup else {
+            return;
+        };
+        let saved = saved.clone();
+        let workspace = *workspace;
+        self.task(
+            cx,
+            move || saved.resume(),
+            move |app, session, _, cx| {
+                app.reset();
+                app.auth.startup = Startup::Done;
+                if let Some(id) = workspace {
+                    match session.open(id) {
+                        Ok(owner) => app.view.client = Some(owner),
+                        Err(error) => return app.failure(error),
+                    }
+                }
+                app.auth.session = Some(session);
+                app.refresh(cx);
+            },
+        );
+    }
     fn login(&mut self, cx: &mut Cx) {
+        if cfg!(feature = "specimen") {
+            return;
+        }
         if self.busy {
             return;
         }
+        if !matches!(self.auth.startup, Startup::Done) || self.auth.session.is_some() {
+            return;
+        }
+        self.auth.persist(Command::Clear);
         let server = self.value("server", cx);
         let user = self.value("user", cx);
         let password = self.value("password", cx);
         self.fields.remove("password");
+        self.working = Some("login".into());
         self.task(
             cx,
             move || Session::login(&server, &user, &password),
             |app, session, _, _| {
                 app.reset();
-                app.session = Some(session);
+                app.auth.persist(Command::Save(session.saved()));
+                app.auth.session = Some(session);
             },
         );
     }
     fn sign_out(&mut self, cx: &mut Cx) {
-        let session = self.session.take();
-        self.reset();
-        if let Some(session) = session {
-            self.task(cx, move || session.logout(), |_, _, _, _| {});
-        }
+        let session = self.auth.session.take();
+        let startup = std::mem::replace(&mut self.auth.startup, Startup::Done);
+        self.auth.forget();
+        self.reset_view();
+        cx.background_executor()
+            .spawn(async move {
+                if let Some(session) = session {
+                    let _ = session.logout();
+                } else if let Startup::Confirming(saved, _) = startup {
+                    let _ = saved.logout();
+                }
+            })
+            .detach();
     }
     fn submit(&mut self, body: Value, cx: &mut Cx) {
         if self.busy {
@@ -420,18 +570,8 @@ impl Desktop {
         self.task(
             cx,
             move || owner.action(key, &sent),
-            move |app, receipt, window, cx| {
+            move |app, receipt, _, _| {
                 app.view.pending.remove(&payload);
-                if let Some(text) = body["body"].as_str()
-                    && matches!(body["action"].as_str(), Some("chat" | "comment"))
-                    && let Some(input) = app
-                        .view
-                        .drafts
-                        .get(&receipt.issue_id.unwrap_or(receipt.department_id))
-                    && input.read(cx).value().as_ref() == text
-                {
-                    input.update(cx, |field, cx| field.set_value("", window, cx));
-                }
                 if app.view.route == route
                     && matches!(
                         body["action"].as_str(),
@@ -439,6 +579,7 @@ impl Desktop {
                     )
                 {
                     app.fields.clear();
+                    app.description = None;
                     app.show(Route {
                         department: Some(receipt.department_id),
                         issue: receipt.issue_id,
@@ -448,19 +589,41 @@ impl Desktop {
             },
         );
     }
-    fn send(&mut self, id: Uuid, issue: bool, cx: &mut Cx) {
-        let text = self.view.drafts[&id].read(cx).value().to_string();
-        if text.trim().is_empty() {
+    fn send(&mut self, id: Uuid, issue: bool, text: SharedString, w: &mut Window, cx: &mut Cx) {
+        #[cfg(feature = "specimen")]
+        if self.view.client.is_none() {
+            specimen::send(self, issue, &text);
+            cx.notify();
             return;
         }
+        self.view.sending = Some((id, text.clone()));
         self.submit(
             if issue {
-                json!({"action":"comment","issue_id":id,"body":text})
+                json!({"action":"comment","issue_id":id,"body":text.as_ref()})
             } else {
-                json!({"action":"chat","department_id":id,"body":text})
+                json!({"action":"chat","department_id":id,"body":text.as_ref()})
             },
             cx,
         );
+        if !self.busy {
+            self.restore_draft(w, cx);
+        }
+        cx.notify();
+    }
+    fn restore_draft(&mut self, w: &mut Window, cx: &mut Cx) {
+        if let Some((id, text)) = self.view.sending.take()
+            && let Some(draft) = self.view.drafts.get(&id)
+        {
+            draft.update(cx, |field, cx| {
+                let next = field.value(cx);
+                let value = if next.is_empty() {
+                    text
+                } else {
+                    format!("{text}\n{next}").into()
+                };
+                field.set_value(value, w, cx);
+            });
+        }
     }
     fn decide(&mut self, id: Uuid, allow: bool, cx: &mut Cx) {
         if self.busy
@@ -495,6 +658,9 @@ impl Desktop {
         );
     }
     fn local(&mut self, operation: local::Operation, cx: &mut Cx) {
+        if cfg!(feature = "specimen") {
+            return;
+        }
         self.task(
             cx,
             move || operation.run().map_err(|_| Error::Status(0)),
@@ -509,8 +675,11 @@ impl Desktop {
 }
 
 fn main() {
-    gpui_platform::application().run(|cx| {
-        gpui_component::init(cx);
+    let worker = (!cfg!(any(test, feature = "specimen"))).then(storage::start);
+    let shutdown = worker.as_ref().map(|(tx, _, _)| tx.clone());
+    let (storage, handle) = worker.map(|(tx, rx, h)| ((tx, rx), h)).unzip();
+    gpui_platform::application().run(move |cx| {
+        charlotte_gpui::init(cx);
         let reduced = std::process::Command::new("gsettings")
             .args(["get", "org.gnome.desktop.interface", "enable-animations"])
             .output()
@@ -535,13 +704,68 @@ fn main() {
                 low_power_frame_interval: None,
                 ..Default::default()
             },
-            |window, cx| {
-                Theme::change(window.appearance(), Some(window), cx);
-                let app = cx.new(|cx| Desktop::new(window, cx));
+            move |window, cx| {
+                let app = cx.new(|cx| Desktop::new(window, cx, storage));
+                app.read(cx).theme().apply(cx);
                 cx.new(|cx| Root::new(app, window, cx))
             },
         )
         .detach_and_log_err(cx);
         cx.activate(true);
     });
+    if let (Some(tx), Some(handle)) = (shutdown, handle) {
+        let _ = tx.send(Command::Stop);
+        let _ = handle.join();
+    }
+}
+
+#[cfg(test)]
+mod auth_tests {
+    use super::{Auth, Command, Duration, Error, Saved, Startup, SystemTime, Uuid, json};
+    use std::sync::mpsc;
+
+    fn stored() -> Saved {
+        serde_json::from_value(json!({
+            "origin": "https://example.org",
+            "value": "fixture",
+            "expires": SystemTime::now() + Duration::from_secs(60)
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn startup_keeps_retry_and_sign_out_available_after_transient_errors() {
+        let (tx, rx) = mpsc::channel();
+        let mut auth = Auth::new(Some(tx));
+        assert!(matches!(auth.startup, Startup::Loading));
+        let workspace = Uuid::new_v4();
+        auth.loaded(Some((stored(), Some(workspace))));
+        for error in [Error::Offline, Error::Status(500), Error::Status(503)] {
+            assert!(!auth.failure(error));
+            assert!(matches!(auth.startup,Startup::Confirming(_, Some(id)) if id == workspace));
+            assert!(rx.try_recv().is_err());
+        }
+        let generation = auth.generation;
+        auth.forget();
+        assert!(matches!(rx.try_recv(), Ok(Command::Clear)));
+        auth.loaded(Some((stored(), Some(workspace))));
+        assert!(matches!(auth.startup, Startup::Done));
+        assert!(auth.current(generation, Ok(stored())).is_none());
+        assert!(
+            auth.current(generation, Err::<(), _>(Error::Ended))
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn ended_session_invalidates_pending_work_and_deletes_storage() {
+        let (tx, rx) = mpsc::channel();
+        let mut auth = Auth::new(Some(tx));
+        auth.loaded(Some((stored(), None)));
+        let generation = auth.generation;
+        assert!(auth.failure(Error::Ended));
+        assert!(auth.current(generation, Ok(stored())).is_none());
+        assert!(matches!(rx.try_recv(), Ok(Command::Clear)));
+        assert!(matches!(auth.startup, Startup::Done) && auth.session.is_none());
+    }
 }
