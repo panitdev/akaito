@@ -27,6 +27,7 @@ fun Sheet(
     open: Boolean,
     title: String,
     close: () -> Unit,
+    actions: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     // Keep the dialog mounted while settling, including when a choice changes the page below it.
@@ -157,7 +158,9 @@ fun Sheet(
                             .size(32.dp, Gap.xs)
                             .background(colors.outlineVariant, Curve.large)
                     )
-                    TopBar(title) { Tool(Glyph.Close, t("Close", "닫기"), onClick = close) }
+                    if (actions == null)
+                        TopBar(title) { Tool(Glyph.Close, t("Close", "닫기"), onClick = close) }
+                    else TopBar(title, close = close, compact = true, actions = actions)
                     Column(
                         Modifier.fillMaxWidth()
                             .verticalScroll(rememberScrollState())

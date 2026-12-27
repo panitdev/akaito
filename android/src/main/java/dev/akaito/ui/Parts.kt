@@ -7,6 +7,8 @@ import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -18,6 +20,8 @@ import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import dev.akaito.*
@@ -160,13 +164,15 @@ fun TopBar(
     title: String,
     back: (() -> Unit)? = null,
     compact: Boolean = false,
+    close: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = Gap.m),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (back != null) Tool(Glyph.Back, t("Back", "뒤로"), onClick = back)
+        if (close != null) Tool(Glyph.Close, t("Close", "닫기"), onClick = close)
+        else if (back != null) Tool(Glyph.Back, t("Back", "뒤로"), onClick = back)
         Ink(
             title,
             Modifier.weight(1f).padding(horizontal = Gap.s).semantics { heading() },
@@ -286,17 +292,38 @@ fun Entry(content: @Composable RowScope.() -> Unit) {
 }
 
 @Composable
-fun Field(value: String, hint: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
+fun Field(
+    value: String,
+    hint: String,
+    modifier: Modifier = Modifier,
+    singleLine: Boolean = false,
+    enabled: Boolean = true,
+    secret: Boolean = false,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    minLines: Int = 1,
+    maxLines: Int = 5,
+    placeholder: String = hint,
+    onChange: (String) -> Unit,
+) {
     BasicTextField(
         value,
         onChange,
         modifier.heightIn(min = targetSize).semantics { contentDescription = hint },
         textStyle = Type.body.copy(color = colors.onSurface),
         cursorBrush = SolidColor(colors.primary),
-        maxLines = 5,
+        singleLine = singleLine,
+        minLines = if (singleLine) 1 else minLines,
+        maxLines = if (singleLine) 1 else maxLines,
+        enabled = enabled,
+        visualTransformation =
+            if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
         decorationBox = { field ->
             Box(contentAlignment = Alignment.CenterStart) {
-                if (value.isEmpty()) Ink(hint, color = muted, maxLines = 1)
+                if (value.isEmpty() && placeholder.isNotEmpty())
+                    Ink(placeholder, color = muted, maxLines = 1)
                 field()
             }
         },

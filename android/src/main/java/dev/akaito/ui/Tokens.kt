@@ -63,7 +63,7 @@ fun palette(dark: Boolean): ColorScheme {
     return lightColorScheme(
         primary = ink,
         onPrimary = paper,
-        primaryContainer = soft,
+        primaryContainer = tone(0xffeeebe8, 0xff484442),
         onPrimaryContainer = ink,
         inversePrimary = paper,
         secondary = secondary,

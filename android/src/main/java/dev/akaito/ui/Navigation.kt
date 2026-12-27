@@ -54,7 +54,10 @@ fun BoxScope.FloatingBar(visible: Boolean, content: @Composable () -> Unit) {
                 label = "navigation",
             )
         Box(
-            Modifier.graphicsLayer { translationY = hidden * size.height }
+            Modifier.graphicsLayer {
+                    translationY = hidden * (size.height + nav.getBottom(this))
+                    alpha = if (hidden >= 1f) 0f else 1f
+                }
                 .then(if (visible) Modifier else Modifier.clearAndSetSemantics {})
         ) {
             content()
@@ -107,7 +110,7 @@ fun BottomBar(
             Modifier.offset { IntOffset(x.roundToPx(), 0) }
                 .width(tabWidth)
                 .height(targetSize)
-                .background(colors.surfaceVariant, Curve.large)
+                .background(colors.primaryContainer, Curve.large)
                 .testTag("selection")
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
