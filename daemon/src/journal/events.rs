@@ -70,6 +70,19 @@ pub async fn append(store: &Store, run_id: Uuid, mut event: RuntimeEvent) -> Res
             .await?;
             require(updated.rows_affected() == 1)?;
         }
+        RuntimeEvent::RequestWithdrawn { approval_id } => {
+            let updated = sqlx::query(
+                "UPDATE approval SET withdrawn_seq=?
+                 WHERE workspace_id=? AND run_id=? AND id=? AND responded=0 AND withdrawn_seq IS NULL",
+            )
+            .bind(state.through + 1)
+            .bind(&workspace)
+            .bind(run_id.to_string())
+            .bind(approval_id.to_string())
+            .execute(&mut *tx)
+            .await?;
+            require(updated.rows_affected() == 1)?;
+        }
         RuntimeEvent::RequestPending {
             approval_id,
             native_id,
@@ -77,7 +90,7 @@ pub async fn append(store: &Store, run_id: Uuid, mut event: RuntimeEvent) -> Res
             ..
         } => {
             let open: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM approval WHERE workspace_id=? AND run_id=? AND responded=0",
+                "SELECT count(*) FROM approval WHERE workspace_id=? AND run_id=? AND responded=0 AND withdrawn_seq IS NULL",
             )
             .bind(&workspace)
             .bind(run_id.to_string())
@@ -222,7 +235,7 @@ pub async fn acknowledge(
         )?;
         let (fake, pending): (bool, bool) = sqlx::query_as(
             "SELECT s.runtime='fake', EXISTS (SELECT 1 FROM approval a
-               WHERE a.workspace_id=r.workspace_id AND a.run_id=r.id AND a.responded=0)
+               WHERE a.workspace_id=r.workspace_id AND a.run_id=r.id AND a.responded=0 AND a.withdrawn_seq IS NULL)
              FROM run r JOIN runtime_session s ON s.workspace_id=r.workspace_id AND s.id=r.session_id
              WHERE r.workspace_id=? AND r.id=?",
         )

@@ -18,7 +18,7 @@ test("welcome issues a private command on request and removes it at the server d
 
   const { code, expires_at } = scene.data.pairing;
   expect(await page.locator("main pre").allTextContents()).toEqual([
-    `AKAITO_SERVER='${baseURL}' akaito pair ${code}`,
+    `AKAITO_SERVER='${baseURL}' akaito pair --stdin`,
     "akaito repo add .",
     "akaito run",
   ]);
@@ -221,6 +221,13 @@ test("retrying a rename with no coordinator override after a lost receipt", asyn
     (row) => row.department.id === departmentId,
   )!;
   const [, storefront] = scene.data.machines[0].repositories;
+  const expected_settings = {
+    name: department.name,
+    coordinator_name: department.coordinator.name,
+    repository_id: department.repository.id,
+    runtime: department.runtime,
+    run_limit: department.run_limit,
+  };
   await scene.goto({ kind: "settings", departmentId });
   const coordinator = page.getByLabel("Coordinator name");
   await expect(coordinator).toHaveValue("Atlas");
@@ -242,17 +249,6 @@ test("retrying a rename with no coordinator override after a lost receipt", asyn
   await page.getByLabel("Issues running at once").fill("3");
   scene.onPost = async (path, route) => {
     expect(path).toBe("actions");
-    expect(route.request().postDataJSON()).toEqual({
-      action: "update_department",
-      department_id: departmentId,
-      settings: {
-        name: "개발",
-        coordinator_name: null,
-        repository_id: storefront.id,
-        runtime: "opencode",
-        run_limit: 3,
-      },
-    });
     if (scene.posts.length === 1) {
       // The next poll sees the saved values even though the receipt was lost.
       department.name = department.coordinator.name = "개발";
@@ -287,6 +283,20 @@ test("retrying a rename with no coordinator override after a lost receipt", asyn
   );
   await expect(page.getByPlaceholder("Message 개발")).toBeVisible();
   expect(scene.posts).toHaveLength(2);
+  for (const post of scene.posts)
+    expect(post.postDataJSON()).toEqual({
+      action: "save_department",
+      expected_settings,
+      department_id: departmentId,
+      settings: {
+        name: "개발",
+        coordinator_name: null,
+        repository_id: storefront.id,
+        runtime: "opencode",
+        run_limit: 3,
+      },
+    });
+
   expect(scene.posts[1].headers()["idempotency-key"]).toBe(
     scene.posts[0].headers()["idempotency-key"],
   );

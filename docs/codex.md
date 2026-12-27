@@ -100,7 +100,12 @@ codex_bin="$(command -v codex)"
 In the first terminal, check each requested operation on the disposable
 issue. Enter its displayed code only to allow that one request. Any other
 answer denies it. The worker's separate command test requires a denial
-and the harness sends it. The final attempt must confirm cancellation.
+and the harness sends it. It checks for progress before the decision
+and verifies that the denied command left no file. The final attempt
+requires util-linux `flock` in the sandbox and on the test host. The
+harness waits for the command to hold a lock, requests Stop and checks
+that the same lock becomes available before the sleep could finish.
+A cancellation record alone cannot pass this check.
 
 After the daemon reports revocation and exits, confirm its exit from
 the second terminal with `touch "$fixture/exited"` within two minutes.

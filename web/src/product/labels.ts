@@ -101,6 +101,10 @@ export function matchesRun(
   );
 }
 
+export function awaitingResponse(request: Approval) {
+  return request.responded_at === null && request.withdrawn_at === null;
+}
+
 // A receipt settles exactly one request. A newer request on the same
 // run can reach the index before its history refresh succeeds.
 export function approvalState(
@@ -118,7 +122,7 @@ export function approvalState(
     if (request.decision === null && request.expires_at > now)
       return progress.error ? pendingState(run.id, index) : "waiting_approval";
     closed.add(request.id);
-    waiting ||= request.responded_at === null;
+    waiting ||= awaitingResponse(request);
   }
   if (
     !index.error &&

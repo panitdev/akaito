@@ -45,11 +45,12 @@ bodies, frame contents, secrets or native references.
   new task. The grant and execution claim are durable before Git or
   adapter setup. Use the returned Start, prior `used` and `native_ref`.
   A denial queues cancellation when no terminal evidence exists.
-- On Stop, call `stop(run_id, command_id)`. A never-launched run can
-  immediately queue its sequenced cancellation. For a live run deny
-  outstanding requests, interrupt and wait for terminal evidence. If the
-  task can prove it was waiting for a continuation prompt and never
-  submitted it, append a canceled finish. StopAck confirms receipt only.
+- On Stop, fence native grants before calling `stop(run_id, command_id)`.
+  A never-launched run can queue its sequenced cancellation right away.
+  For a live run, interrupt, deny outstanding requests and wait for
+  terminal evidence. If the task can prove it was waiting for a
+  continuation prompt and never submitted it, append a canceled finish.
+  StopAck confirms receipt only.
 - A run task serializes each entire input or response operation through
   native acceptance and its durable result. Continue draining the bounded
   adapter channel concurrently. Hold outbound delivery of dependent events
@@ -91,8 +92,12 @@ Call `append(run_id, event)` before sending. The journal normalizes terminal
 text, validates fields and commits each sequence with its effects. A
 TurnStarted checks the prepared checkout and saves session usage and the
 current opaque reference. A RequestPending reserves the approval ID and
-its native binding. A terminal event moves the run to `finishing`, which
-still holds both the session and the checkout.
+its native binding. RequestWithdrawn records the sequence that closes
+that binding. Reconcile against the server cursor so a server behind
+that sequence still sees the pending request until replay. A withdrawal
+never creates a ResponseAck, even if a response had been claimed.
+A terminal event moves the run to `finishing`, which still holds both
+the session and the checkout.
 
 `pending` prioritizes StopAck, StartAck and accepted InputAck. ResponseAck
 waits for its matching RequestPending to be acknowledged. The next Event

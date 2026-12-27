@@ -91,8 +91,8 @@ AKAITO_PEPPER="$(<"$state/pepper")" \
 
 ## Pair and run in terminal 2
 
-Use a private terminal. Enter just the code at the prompt. It stays out of
-shell history but can briefly appear in the process list.
+Use a private terminal. Enter just the code at the prompt. The following Bash
+command keeps the code out of shell history and process arguments.
 
 ```bash
 set +x
@@ -104,7 +104,7 @@ daemon="$PWD/target/debug/akaito"
 export AKAITO_DAEMON_DIR="${machine:?}/daemon"
 (
   read -rsp 'Code? ' code && printf '\n' &&
-    AKAITO_SERVER=http://localhost:3210 "$daemon" pair "$code"
+    printf '%s\n' "$code" | AKAITO_SERVER=http://localhost:3210 "$daemon" pair --stdin
 )
 ```
 

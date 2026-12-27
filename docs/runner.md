@@ -19,7 +19,8 @@ An ordinary transport disconnect leaves the owner running.
    result means invalid, mismatched, full or closed. Leave the server
    job available for replay until the corresponding receipt from
    `journal::pending` is confirmed. Leave a declined steer unacknowledged.
-3. For Stop, commit `journal::stop` and immediately call `handle.stop()`.
+3. For Stop, fence native grants with `handle.fence_approvals()` before
+   committing `journal::stop`, then immediately call `handle.stop()`.
    On revoked authority call `handle.revoke()` for every live run.
    These signals bypass the queue. A command receipt alone leaves Stop
    pending. Use terminal evidence to confirm the result.
@@ -27,6 +28,9 @@ An ordinary transport disconnect leaves the owner running.
    `journal::acknowledge(&store, id, cursor, turn_continues, live)` where
    `live` is `handle.can_continue()` or false without a handle. The
    runner publishes readiness before committing a successful finish.
+   On a canceling sync page, sample readiness before revocation. Only
+   the matching successful finish can use that proof to cancel a
+   continuation. A lost owner still leaves native ownership unknown.
    Only `Ack::Continue` calls `handle.continued(cursor)`. Do so before
    dispatching the next prompt. The runner matches that exact finish
    sequence and checks the durable decision. One cursor grants one
@@ -48,6 +52,13 @@ before adapter startup. A Stop during checkout creation lets Git reach a
 safe boundary so a later manual Continue can verify the retained checkout.
 No session starts when preparation fails or the run is already stopping.
 
+A pinned base and a claim to run `git worktree add` are separate durable
+steps. On explicit Continue, an unclaimed pin can use the original base
+after verifying the registration. The worktree and its Git metadata
+must be absent. Its private receipt must be absent or empty. Once
+claimed, require the original creation proof. Never repeat the add,
+even if no files remain. Treat pins from older versions as claimed.
+
 A successful turn keeps its adapter for a possible continuation. Each
 submitted turn must start once before it can succeed. A lost producer,
 invalid turn order or ambiguous native submission without proof of
@@ -66,7 +77,8 @@ Stop interrupts before attempting any outstanding denials. An unanswered
 request is denied at its local deadline even offline. The task serializes
 final authorization and native submission. It records the runtime's actual
 answer, including a downgrade or a reply arriving after Stop. A rejected
-late response never becomes a receipt.
+late response never becomes a receipt. Unsolicited native withdrawals
+close only the corresponding request through a journaled event.
 
 The owner forwards tool calls only after a durable turn start and any
 preceding input or approval receipt. Before network dispatch, deliver

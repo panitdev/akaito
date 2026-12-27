@@ -198,15 +198,21 @@ async fn issue_code(
     let workspace = workspace.to_string();
     let now = now_ms();
     let expires_at = now + 600_000;
-    sqlx::query("DELETE FROM pairing_code WHERE workspace_id = ? AND expires_at <= ?")
-        .bind(&workspace)
-        .bind(now)
-        .execute(&mut *tx)
-        .await?;
-    // Reserve even superseded digests through expiry. A clock adjustment
-    // must not bring back an older code when time catches up.
+    // Collect expired digests even for inactive workspaces, with a
+    // bounded amount of work under the writer lock.
     sqlx::query(
-        "UPDATE pairing_code SET used_at = max(created_at, ?)
+        "DELETE FROM pairing_code WHERE rowid IN (
+             SELECT rowid FROM pairing_code WHERE expires_at <= ? ORDER BY expires_at LIMIT 64
+         )",
+    )
+    .bind(now)
+    .execute(&mut *tx)
+    .await?;
+    // Reserve superseded digests through expiry. Clamp the invalidation
+    // marker to the code's lifetime, including expired codes outside this
+    // batch, so a clock adjustment cannot revive them.
+    sqlx::query(
+        "UPDATE pairing_code SET used_at = min(expires_at - 1, max(created_at, ?))
          WHERE workspace_id = ? AND used_at IS NULL",
     )
     .bind(now)

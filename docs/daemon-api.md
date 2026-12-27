@@ -98,9 +98,14 @@ when the page is empty.
 | `tool_started`                  | `name` and `summary`                                                       |
 | `tool_updated`, `tool_finished` | `summary`                                                                  |
 | `request_pending`               | `approval_id`, `kind`, `summary` and `expires_at`                          |
-| `usage`                         | Nonnegative integer `input_tokens` and `output_tokens`                     |
+| `request_withdrawn`             | `approval_id` of the request withdrawn by the runtime                      |
+| `usage`                         | `input_tokens` and `output_tokens` (see below)                            |
 | `turn_finished`                 | `outcome` of `succeeded`, `failed`, `canceled`, `interrupted` or `unknown` |
 | `runtime_disconnected`          | Boolean `proven_stopped`                                                   |
+
+Token totals through 9,007,199,254,740,991 are nonnegative JSON integers.
+Larger totals are decimal strings without leading zeros through
+`"9223372036854775807"`. The daemon wire format still uses integers.
 
 Names and approval kinds are nonblank single lines of at most 120 Unicode
 scalar values without control characters. Text and summaries have at most
@@ -125,6 +130,7 @@ these fields.
 | `kind`, `summary`, `created_at`, `expires_at`           | Request kind, summary, creation time and exclusive deadline                         |
 | `decision`                                              | Null while pending, otherwise `allow_once`, `deny`, `expired` or `canceled`         |
 | `decided_by`, `decided_at`                              | Owner actor ID for human decisions only, and decision time. Both null while pending |
+| `withdrawn_at`                                          | Null unless the runtime withdrew the request, then the time of withdrawal           |
 | `responded_at`                                          | Null until the daemon acknowledges the response, then the acknowledgement time      |
 | `allowed`                                               | Boolean response the daemon gave the runtime, or null if unknown                    |
 
@@ -134,6 +140,11 @@ the daemon can act, the decision stays `allow_once` and the daemon
 reports `allowed: false`. Until acknowledgement, both `responded_at`
 and `allowed` are null. Older acknowledgements that recorded only the
 time retain a null `allowed`.
+
+Withdrawal removes a request from the inbox and ends delivery. An
+unanswered request closes as `canceled` or, after the deadline, `expired`.
+Existing decisions remain in history. When `withdrawn_at` is set, both
+`responded_at` and `allowed` stay null. No response is due.
 
 ## POST /approvals/{id}/decision
 

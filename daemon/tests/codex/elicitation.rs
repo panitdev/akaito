@@ -463,6 +463,10 @@ async fn no_receipt_for_wrong_resolution_or_withdrawn_request() {
         let (native, _) = pending(&mut run, "mcp").await;
         if withdrawn {
             peer.send(resolved(json!(28))).await;
+            assert!(matches!(
+                run.event().await,
+                RuntimeEvent::RequestWithdrawn { .. }
+            ));
             item(&mut run, &mut peer, "stop", "stop_run", &args, "failed").await;
             assert_eq!(
                 run.adapter.respond(&native, true).await,

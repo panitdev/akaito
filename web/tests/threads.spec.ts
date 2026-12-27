@@ -281,7 +281,7 @@ test("unknown work stays locked and an interruption requires an explicit restart
   const pane = page.getByRole("region", { name: /^Issue / });
   await expect(pane.getByText(/Work may still be running/)).toBeVisible();
   await expect(pane.getByRole("textbox")).toHaveAccessibleDescription(
-    /won’t be sent/,
+    /won’t start work.*Later runs/,
   );
   await expect(pane.getByText("Delivery unconfirmed")).toBeVisible();
   await expect(
@@ -332,4 +332,56 @@ test("unknown work stays locked and an interruption requires an explicit restart
     page.getByRole("link", { name: /system.*Tansy.*Interrupted/ }),
   ).toContainText(issue.title);
   expect(scene.posts).toHaveLength(0);
+});
+
+test("a comment submitted while stopping stays in the thread on retry after Stop", async ({
+  page,
+  scene,
+}, info) => {
+  const { issue, thread } = scene.data.issues.find(
+    ({ issue }) => issue.id === ids.reconnect,
+  )!;
+  const run = issue.latest_run!;
+  run.status = "canceling";
+  const message: Message = {
+    ...thread.messages.items[0],
+    id: randomUUID(),
+    created_at: now,
+    body: "@Backend still here",
+    delivery: "none",
+    delivery_run_id: null,
+  };
+  scene.onPost = async (_, route) => {
+    if (scene.posts.length === 1) {
+      run.status = "canceled";
+      run.ended_at = now;
+      return route.abort();
+    }
+    return route.fulfill({ json: receipt(message, issue.id) });
+  };
+  await scene.goto("issue");
+  const pane = page.getByRole("region", { name: /^Issue / });
+  const draft = pane.getByRole("textbox");
+  await expect(pane.locator(".issue-facts")).toContainText("Stopping");
+  await draft.fill(message.body);
+  await page.screenshot({ path: info.outputPath("thread-comment.png") });
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.screenshot({ path: info.outputPath("thread-comment-phone.png") });
+  await draft.press("Enter");
+  await expect(pane.getByRole("alert")).toContainText("Couldn’t confirm");
+  await expect(pane.getByRole("button", { name: "Continue" })).toBeEnabled();
+  const payload = {
+    action: "thread_comment",
+    issue_id: issue.id,
+    body: message.body,
+  };
+  expect(scene.posts[0].postDataJSON()).toEqual(payload);
+  await expect(draft).toHaveAccessibleDescription(/later.*history/i);
+  await draft.press("Enter");
+  await expect(draft).toHaveValue("");
+  expect(scene.posts[1].postDataJSON()).toEqual(payload);
+  expect(scene.posts[1].headers()["idempotency-key"]).toBe(
+    scene.posts[0].headers()["idempotency-key"],
+  );
+  await expect(draft).toHaveAccessibleDescription(/Mention.*continue/);
 });

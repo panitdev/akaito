@@ -236,8 +236,8 @@ async fn reject_binary_wrong_direction_version_untrusted_data_and_wrong_reply_ty
     for frame in [
         Message::binary(IDLE.encode().unwrap().into_bytes()),
         Message::text(POLL.encode().unwrap()),
-        Message::text(r#"{"v":2,"message":{"type":"work","job":{"type":"idle"}}}"#),
-        Message::text(r#"{"v":1,"message":{"type":"work","job":{"type":"idle","path":"secret"}}}"#),
+        Message::text(r#"{"v":1,"message":{"type":"work","job":{"type":"idle"}}}"#),
+        Message::text(r#"{"v":2,"message":{"type":"work","job":{"type":"idle","path":"secret"}}}"#),
         text(&Server::Ack {}),
     ] {
         let (mut link, mut peer) = connected().await;

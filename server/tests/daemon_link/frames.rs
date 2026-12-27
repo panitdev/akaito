@@ -68,24 +68,24 @@ async fn protocol_failures_reveal_only_a_stable_error_and_end_the_link() {
             Code::UnsupportedVersion,
         ),
         (
-            Message::text(r#"{"v":1,"message":{"type":"ack"}}"#),
+            Message::text(r#"{"v":2,"message":{"type":"ack"}}"#),
             Code::InvalidInput,
         ),
         (
             Message::text(
-                r#"{"v":1,"message":{"type":"pair","code":"private","name":"one","name":"two"}}"#,
+                r#"{"v":2,"message":{"type":"pair","code":"private","name":"one","name":"two"}}"#,
             ),
             Code::InvalidInput,
         ),
         (
             Message::text(
-                r#"{"v":1,"message":{"type":"pair","code":"private","name":"one","workspace_id":"foreign"}}"#,
+                r#"{"v":2,"message":{"type":"pair","code":"private","name":"one","workspace_id":"foreign"}}"#,
             ),
             Code::InvalidInput,
         ),
         (
             Message::text(format!(
-                r#"{{"v":1,"message":{{"type":"pair","code":"private","name":"{}"}}}}"#,
+                r#"{{"v":2,"message":{{"type":"pair","code":"private","name":"{}"}}}}"#,
                 "한".repeat(121)
             )),
             Code::TooLarge,

@@ -88,7 +88,7 @@ impl Session {
                 if self.thread.is_none() || params["threadId"].as_str() != self.thread.as_deref() {
                     return Err(LOST);
                 }
-                return self.resolved(params).map(Some);
+                return self.resolved(params).await.map(Some);
             }
             "turn/started" | "turn/completed" => {
                 let turn = self.turn.as_mut().ok_or(LOST)?;

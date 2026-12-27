@@ -44,6 +44,9 @@ impl Driver {
                 id
             }
             Job::Stop { run_id, command_id } => {
+                if let Some(owner) = self.owners.get(&run_id) {
+                    owner.fence_approvals();
+                }
                 match journal::stop(&self.store, run_id, command_id).await {
                     Ok(_) => {}
                     Err(Error::JournalFull) => return Ok(false),
@@ -145,7 +148,12 @@ impl Driver {
                 if cursor != *seq {
                     return Err(Error::JournalConflict);
                 }
-                self.acknowledge(run_id, cursor, turn_continues).await?;
+                let live = self
+                    .owners
+                    .get(&run_id)
+                    .is_some_and(runner::Handle::can_continue);
+                self.acknowledge(run_id, cursor, turn_continues, live)
+                    .await?;
             }
             (
                 Client::ResponseAck {

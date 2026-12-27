@@ -272,7 +272,14 @@ test("a hidden preview and completed run resume outstanding work and stop at the
       const items = Array.from({ length: after === 0 ? 50 : 1 }, (_, i) => ({
         seq: after + i + 1,
         created_at: i,
-        event: { type: "text_delta", text: "step" },
+        event:
+          i === 49
+            ? {
+                type: "usage",
+                input_tokens: Number.MAX_SAFE_INTEGER,
+                output_tokens: "9007199254740992",
+              }
+            : { type: "text_delta", text: "step" },
       }));
       return route.fulfill({
         json: { items, next_after: after + items.length },
@@ -295,6 +302,18 @@ test("a hidden preview and completed run resume outstanding work and stop at the
   expect(events).toEqual([0]);
   await hidden(page, false);
   await until(page, () => window.probe.run.events.length === 51);
+  expect(
+    await page.evaluate(() =>
+      window.probe.run.events.slice(-2).map((e) => e.event),
+    ),
+  ).toEqual([
+    {
+      type: "usage",
+      input_tokens: Number.MAX_SAFE_INTEGER,
+      output_tokens: "9007199254740992",
+    },
+    { type: "text_delta", text: "step" },
+  ]);
   await hidden(page, true);
   await hidden(page, false);
   await page.clock.runFor(2000);
@@ -466,59 +485,67 @@ test("focus and revalidation never replay writes and a new workspace forgets ret
   expect(keys[2]).not.toBe(keys[0]);
 });
 
-test("a slow live read cannot overwrite a write and repeated refreshes coalesce", async ({
-  page,
-}) => {
-  await freeze(page);
-  const reads: Route[] = [];
-  const receipt = {
-    issue_id: first,
-    department_id: department,
-    message_id: uuid(90),
-    run_id: null,
-    delivery: "none",
-  };
-  await setup(page, (route, url) => {
-    if (url.pathname.endsWith("/actions"))
-      return route.fulfill({ json: receipt });
-    if (url.pathname.endsWith(first)) {
-      reads.push(route);
-      return Promise.resolve();
-    }
-    return undefined;
-  });
-  await mount(page, { issueId: first, poll: true });
-  await until(page, () => !!window.probe?.issue.loading);
-  await page.clock.runFor(1);
-  await expect.poll(() => reads.length).toBe(1);
-  const result = await page.evaluate(
-    (id) =>
-      window.probe.action.submit({
-        action: "comment",
-        issue_id: id,
-        body: "new",
-      }),
-    first,
-  );
-  expect(result).toEqual(receipt);
-  await page.evaluate(() => {
-    for (let i = 0; i < 4; i++) window.probe.issue.refresh();
-  });
-  await page.clock.runFor(3000);
-  expect(reads).toHaveLength(1);
-  const issue = detail(first, new URLSearchParams());
-  await reads[0].fulfill({ json: issue });
-  await expect
-    .poll(async () => {
+for (const write of [true, false]) {
+  test(
+    write
+      ? "a slow live read cannot overwrite a write without manual refresh"
+      : "repeated refreshes coalesce during a slow live read",
+    async ({ page }) => {
+      await freeze(page);
+      const reads: Route[] = [];
+      const receipt = {
+        issue_id: first,
+        department_id: department,
+        message_id: uuid(90),
+        run_id: null,
+        delivery: "none",
+      };
+      await setup(page, (route, url) => {
+        if (url.pathname.endsWith("/actions"))
+          return route.fulfill({ json: receipt });
+        if (url.pathname.endsWith(first)) {
+          reads.push(route);
+          return Promise.resolve();
+        }
+        return undefined;
+      });
+      await mount(page, { issueId: first, poll: true });
+      await until(page, () => !!window.probe?.issue.loading);
       await page.clock.runFor(1);
-      return reads.length;
-    })
-    .toBe(2);
-  expect(await page.evaluate(() => window.probe.issue.data)).toBeNull();
-  await reads[1].fulfill({ json: { ...issue, body: "new" } });
-  await until(page, () => window.probe.issue.data?.body === "new");
-  expect(reads).toHaveLength(2);
-});
+      await expect.poll(() => reads.length).toBe(1);
+      if (write) {
+        const result = await page.evaluate(
+          (id) =>
+            window.probe.action.submit({
+              action: "comment",
+              issue_id: id,
+              body: "new",
+            }),
+          first,
+        );
+        expect(result).toEqual(receipt);
+      } else {
+        await page.evaluate(() => {
+          for (let i = 0; i < 4; i++) window.probe.issue.refresh();
+        });
+      }
+      await page.clock.runFor(3000);
+      expect(reads).toHaveLength(1);
+      const issue = detail(first, new URLSearchParams());
+      await reads[0].fulfill({ json: issue });
+      await expect
+        .poll(async () => {
+          await page.clock.runFor(1);
+          return reads.length;
+        })
+        .toBe(2);
+      expect(await page.evaluate(() => window.probe.issue.data)).toBeNull();
+      await reads[1].fulfill({ json: { ...issue, body: "new" } });
+      await until(page, () => window.probe.issue.data?.body === "new");
+      expect(reads).toHaveLength(2);
+    },
+  );
+}
 
 test.describe("Korean action errors", () => {
   test.use({ locale: "ko-KR" });

@@ -1,4 +1,4 @@
-# Daemon link v1
+# Daemon link · envelope v2
 
 The daemon opens an outbound WebSocket to `/daemon/v1/link`. Require TLS
 except on loopback. Exchange one UTF-8 text message per request and one
@@ -7,11 +7,11 @@ The server sends work only in response to a poll. A timeout or unexpected
 reply ends the connection. Reconnect and reconcile before resuming delivery.
 
 ```json
-{ "v": 1, "message": { "type": "poll", "can_start": true, "can_steer": [] } }
+{ "v": 2, "message": { "type": "poll", "can_start": true, "can_steer": [] } }
 ```
 
 ```json
-{ "v": 1, "message": { "type": "work", "job": { "type": "idle" } } }
+{ "v": 2, "message": { "type": "work", "job": { "type": "idle" } } }
 ```
 
 Use `Client::encode` and `Server::decode` on the daemon, and the reverse on
@@ -187,6 +187,7 @@ The nested `event` has its own `type`. Native IDs and references are strings.
 | `text_delta`                    | `text`                                                                                             |
 | `tool_started`                  | `native_id`, `name`, `summary`                                                                     |
 | `tool_updated`, `tool_finished` | `native_id`, `summary`                                                                             |
+| `request_withdrawn`             | `approval_id` of the pending request withdrawn by the runtime. No native decision receipt follows. |
 | `request_pending`               | `approval_id`, `native_id`, `kind`, nonblank `summary`, positive `expires_at` in Unix milliseconds |
 | `usage`                         | `input_tokens`, `output_tokens`                                                                    |
 | `turn_finished`                 | `outcome`, `native_stop_reason?`, `result`                                                         |

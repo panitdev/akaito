@@ -1,6 +1,6 @@
 use std::{
     env,
-    io::{self, ErrorKind, Write},
+    io::{self, BufRead, ErrorKind, Read, Write},
     path::{Component, Path, PathBuf},
     process::ExitCode,
 };
@@ -15,8 +15,8 @@ use akaito_protocol::{Client, ErrorCode, Server};
 
 const HELP: &str = "Akaito · Local daemon / 로컬 데몬
 
-  akaito pair CODE   Pair this machine with a workspace.
-                     연결 코드로 이 기기를 작업 공간에 연결합니다.
+  akaito pair --stdin  Read the pairing code from standard input.
+                       표준 입력에서 연결 코드를 읽어 기기를 연결합니다.
   akaito repo add .  Register the current Git root locally.
                      현재 Git 루트 디렉터리를 이 기기에 등록합니다.
   akaito run         Run the daemon in the foreground (fake by default).
@@ -62,7 +62,7 @@ enum Failure {
     )]
     SocketPath,
     #[error(
-        "Pair this machine first with akaito pair CODE. 먼저 akaito pair CODE로 기기를 연결하세요."
+        "Pair this machine first with akaito pair --stdin. 먼저 akaito pair --stdin로 기기를 연결하세요."
     )]
     Unpaired,
     #[error(
@@ -119,7 +119,21 @@ async fn execute() -> Result<()> {
             mcp::socket_path(store.dir()).map_err(|_| Failure::SocketPath)?;
             driver::run(store, config).await?;
         }
-        [command, code] if command == "pair" && !code.starts_with('-') => {
+        [command, code] if command == "pair" && (code == "--stdin" || !code.starts_with('-')) => {
+            let mut line = String::new();
+            let code = if code == "--stdin" {
+                // At most 64 Unicode scalars plus a possible CRLF. Never
+                // trim or truncate a longer input into a different code.
+                io::stdin()
+                    .lock()
+                    .take(64 * 4 + 3)
+                    .read_line(&mut line)
+                    .map_err(|_| Failure::InvalidPair)?;
+                let code = line.strip_suffix('\n').unwrap_or(&line);
+                code.strip_suffix('\r').unwrap_or(code)
+            } else {
+                code
+            };
             pair(code).await?;
             print_status("Machine paired. 기기를 연결했습니다.");
         }

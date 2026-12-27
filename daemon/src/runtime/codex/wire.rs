@@ -93,7 +93,59 @@ pub(super) struct Pipe {
     partial: Vec<u8>,
 }
 
+pub(super) enum Submission {
+    Incoming(Value),
+    Written(bool),
+}
+
 impl Pipe {
+    /// Native IDs are bounded ASCII. Keep either decision within POSIX
+    /// PIPE_BUF. A pending write has sent no bytes, so it can safely lose
+    /// to an incoming withdrawal, a changed patch, or the end of a turn.
+    pub async fn submit(
+        &mut self,
+        grant: Option<Value>,
+        denial: Value,
+        context: &super::Context,
+        expires_at: i64,
+    ) -> Result<Submission, Error> {
+        use std::{future::poll_fn, pin::Pin, task::Poll};
+        use tokio::io::AsyncWrite;
+        fn packet(message: Value) -> Result<Vec<u8>, Error> {
+            let mut bytes = mcp::json::encode(&message, 511).map_err(|_| LOST)?;
+            bytes.push(b'\n');
+            Ok(bytes)
+        }
+        let grant = grant.map(packet).transpose()?;
+        let denial = packet(denial)?;
+        let write = poll_fn(|cx| {
+            // Serialize only a nonblocking write attempt with Stop.
+            let fenced = context.fenced.lock().unwrap();
+            let current = grant
+                .as_ref()
+                .filter(|_| !*fenced && crate::now_ms() < expires_at);
+            let bytes = current.unwrap_or(&denial);
+            match Pin::new(&mut self.input).poll_write(cx, bytes) {
+                Poll::Pending => Poll::Pending,
+                Poll::Ready(Ok(n)) if n == bytes.len() => {
+                    Poll::Ready(Ok(Submission::Written(current.is_some())))
+                }
+                Poll::Ready(_) => Poll::Ready(Err(LOST)),
+            }
+        });
+        // Once even a prefix has arrived, finish that frame first. The
+        // command deadline bounds an incomplete line. Otherwise a split
+        // withdrawal could be mistaken for confirmation of our write.
+        if self.partial.is_empty() {
+            tokio::select! {
+                biased;
+                ready = self.output.fill_buf() => { ready.map_err(|_| LOST)?; }
+                result = write => return result,
+            }
+        }
+        Ok(Submission::Incoming(self.read().await?.0))
+    }
+
     pub async fn write(&mut self, message: Value) -> Result<(), Error> {
         let mut packet = mcp::json::encode(&message, MAX_FRAME_BYTES).map_err(|_| LOST)?;
         packet.push(b'\n');
@@ -136,3 +188,6 @@ impl Pipe {
         Ok((frame, size))
     }
 }
+
+#[cfg(test)]
+mod tests;

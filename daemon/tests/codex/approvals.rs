@@ -253,6 +253,10 @@ async fn withdrawn_approval_cannot_be_answered() {
     peer.send(command(&run, json!(27))).await;
     let (native, _) = pending(&mut run, "command").await;
     peer.send(resolved(json!(27))).await;
+    assert!(matches!(
+        run.event().await,
+        RuntimeEvent::RequestWithdrawn { .. }
+    ));
     // A later event proves the withdrawal has been processed.
     peer.send(scoped(
         "item/agentMessage/delta",
@@ -266,4 +270,72 @@ async fn withdrawn_approval_cannot_be_answered() {
     );
     run.adapter.close().await.unwrap();
     peer.eof().await;
+}
+
+#[tokio::test]
+async fn stop_fences_an_enqueued_grant_but_preserves_a_written_one() {
+    for before_write in [true, false] {
+        let (mut run, mut peer) = Fixture::running().await;
+        peer.send(command(&run, json!(31))).await;
+        let (native, _) = pending(&mut run, "command").await;
+        {
+            // Hold the adapter on a full event channel. The current-thread
+            // executor cannot run it during the single poll that enqueues Allow.
+            for _ in 0..=akaito_daemon::runtime::EVENT_CAPACITY {
+                peer.send(scoped(
+                    "item/agentMessage/delta",
+                    json!({"itemId":"msg","delta":"ok "}),
+                ))
+                .await;
+            }
+            within(async {
+                while run.events.len() < akaito_daemon::runtime::EVENT_CAPACITY {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await;
+            let mut answer = run.adapter.respond(&native, true);
+            std::future::poll_fn(|cx| {
+                assert!(answer.as_mut().poll(cx).is_pending());
+                std::task::Poll::Ready(())
+            })
+            .await;
+            if before_write {
+                run.context.fence_approvals();
+            }
+            run.events.recv().await.unwrap();
+            let sent = peer.next().await;
+            assert_eq!(
+                sent["result"]["decision"],
+                if before_write { "decline" } else { "accept" }
+            );
+            if !before_write {
+                run.context.fence_approvals();
+            }
+            peer.send(resolved(json!(31))).await;
+            assert_eq!(within(answer).await, Ok(!before_write));
+        }
+        run.adapter.close().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn credential_fields_decline_commands_and_never_appear_in_review_reasons() {
+    let (mut run, mut peer) = Fixture::running().await;
+    let mut request = command(&run, json!(1));
+    request["params"]["command"] = json!(r#"printf '{"access_token":"fixture-cmd"}'"#);
+    peer.send(request).await;
+    tokio::select! {
+        reply = peer.next() => assert_eq!(reply,json!({"id":1,"result":{"decision":"decline"}})),
+        _ = run.event() => panic!("unsafe command reached the human reviewer"),
+    }
+    let mut request = command(&run, json!(2));
+    request["params"]["reason"] = json!(r#"{"client_secret" : "fixture-reason"}"#);
+    peer.send(request).await;
+    let (_, summary) = pending(&mut run, "command").await;
+    assert!(
+        summary.ends_with("sh -lc 'printf akaito-denial'"),
+        "{summary}"
+    );
+    run.adapter.close().await.unwrap();
 }

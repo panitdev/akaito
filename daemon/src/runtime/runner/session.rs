@@ -448,6 +448,9 @@ impl Session {
             } => {
                 self.requests.insert(native_id, (approval_id, expires_at));
             }
+            RuntimeEvent::RequestWithdrawn { approval_id } => {
+                self.requests.retain(|_, (id, _)| *id != approval_id);
+            }
             RuntimeEvent::TurnFinished {
                 outcome: Outcome::Succeeded,
                 ..

@@ -839,7 +839,7 @@ async fn unauthorized_and_out_of_scope_writes_commit_nothing() {
     assert_eq!(scope.start_issue(issue_id, false).await, Err(Forbidden));
     assert_eq!(scope.chat(team.id, "Hi").await, Err(Forbidden));
     assert_eq!(scope.set_status(issue_id, Done).await, Err(Forbidden));
-    assert_eq!(scope.comment(sibling, "Hi").await, Err(NotFound));
+    assert_eq!(scope.comment(sibling, "Hi", false).await, Err(NotFound));
     assert_eq!(scope.request_review(sibling).await, Err(NotFound));
     drop(scope);
     let Authorized::Execute(mut scope) = Scope::agent(
@@ -854,7 +854,10 @@ async fn unauthorized_and_out_of_scope_writes_commit_nothing() {
     };
     assert_eq!(scope.start_issue(issue_id, true).await, Err(Forbidden));
     assert_eq!(scope.set_status(adjacent.issue, Done).await, Err(NotFound));
-    assert_eq!(scope.comment(adjacent.issue, "Hi").await, Err(NotFound));
+    assert_eq!(
+        scope.comment(adjacent.issue, "Hi", false).await,
+        Err(NotFound)
+    );
     assert_eq!(
         scope.create_issue(Some(adjacent.id), "Test", "").await,
         Err(Forbidden)

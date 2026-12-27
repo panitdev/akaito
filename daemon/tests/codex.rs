@@ -93,6 +93,11 @@ async fn scoped_handshake_orders_live_text_tools_usage_and_authoritative_answer(
         json!({"itemId":"msg","delta":text}),
     ))
     .await;
+    // Keep both item and turn unfinished until a real delta arrives.
+    let RuntimeEvent::TextDelta { text: mut all } = run.event().await else {
+        panic!("missing live text")
+    };
+    assert!(all.starts_with("안녕 ") && all.chars().count() <= MAX_TEXT_CHARS);
     peer.send(scoped(
         "item/completed",
         json!({"item":{
@@ -108,7 +113,6 @@ async fn scoped_handshake_orders_live_text_tools_usage_and_authoritative_answer(
     ))
     .await;
     peer.send(finish("completed")).await;
-    let mut all = String::new();
     loop {
         match run.event().await {
             RuntimeEvent::TextDelta { text } => {
@@ -663,5 +667,47 @@ async fn an_early_notification_is_not_acceptance_and_partial_lines_survive_comma
     });
     steered.unwrap();
     assert!(matches!(run.event().await,RuntimeEvent::TextDelta{text} if text=="in flight "));
+    run.adapter.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn credential_fields_are_private_across_deltas_and_final_messages() {
+    let (mut run, mut peer) = Fixture::running().await;
+    let text = concat!(
+        r#"{"access_token":"fixture-a","secret": "fixture-b fixture-c"} "#,
+        r#"'refresh_token' : 'fixture-d' API_KEY = fixture-e "#,
+        "access_token fixture-i refresh_token fixture-j client_secret fixture-k ",
+        r#"{"ok":true,"token": "fixture-l"} "#,
+        r#"{"token":"fixture-m","secret" : "fixture-n"} "#,
+        "client_secret:\nfixture-f --token fixture-g Authorization: Bearer fixture-h ",
+        "Token counts. if token == token::Kind { use_token(token); } 끝",
+    );
+    // Split inside keys, quotes, values, and across whitespace boundaries.
+    for c in text.chars() {
+        peer.send(scoped(
+            "item/agentMessage/delta",
+            json!({"itemId":"msg","delta":c}),
+        ))
+        .await;
+    }
+    let mut done = finish("completed");
+    done["params"]["turn"]["items"] = json!([{"type":"agentMessage","text":text}]);
+    peer.send(done).await;
+    let mut progress = String::new();
+    let result = loop {
+        match run.event().await {
+            RuntimeEvent::TextDelta { text } => progress.push_str(&text),
+            RuntimeEvent::TurnFinished { result, .. } => break result,
+            _ => panic!("expected public text"),
+        }
+    };
+    for public in [progress, result] {
+        assert!(!public.contains("fixture-"), "{public}");
+        assert!(public.contains("비공개"));
+        assert!(
+            public.ends_with("Token counts. if token == token::Kind { use_token(token); } 끝"),
+            "{public}"
+        );
+    }
     run.adapter.close().await.unwrap();
 }

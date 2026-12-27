@@ -23,10 +23,10 @@ async fn serve() -> Result<(), &'static str> {
     let origin = setting("AKAITO_ORIGIN", "http://localhost:3210")?;
     let data = PathBuf::from(setting("AKAITO_DATA_DIR", ".akaito")?);
     let web = PathBuf::from(setting("AKAITO_WEB_DIR", "web/dist")?);
-    let app = router(bind, &origin, &data, &web, setting("AKAITO_PEPPER", "")?).await?;
     let listener = TcpListener::bind(bind)
         .await
         .map_err(|_| "Cannot listen on AKAITO_BIND. AKAITO_BIND 주소에서 수신할 수 없습니다.")?;
+    let app = router(bind, &origin, &data, &web, setting("AKAITO_PEPPER", "")?).await?;
     println!("Akaito · {origin}");
     axum::serve(
         listener,

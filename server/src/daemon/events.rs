@@ -191,6 +191,28 @@ impl Run {
                 .execute(&mut **tx)
                 .await?;
             }
+            RuntimeEvent::RequestWithdrawn { approval_id } => {
+                // Close delivery without inventing a response. A human may
+                // already have decided while this event waited for replay.
+                let updated = sqlx::query(
+                    "UPDATE approval
+                     SET withdrawn_at = ?1,
+                         decision = coalesce(decision, CASE WHEN expires_at <= ?1 THEN 'expired' ELSE 'canceled' END),
+                         decided_at = coalesce(decided_at, min(expires_at, ?1))
+                     WHERE workspace_id = ?2 AND run_id = ?3 AND id = ?4
+                       AND responded_at IS NULL AND withdrawn_at IS NULL",
+                )
+                .bind(now)
+                .bind(&self.workspace_id)
+                .bind(&self.id)
+                .bind(approval_id.to_string())
+                .execute(&mut **tx)
+                .await?;
+                if updated.rows_affected() != 1 {
+                    return Err(ErrorCode::InvalidInput);
+                }
+                resume_after_approvals(tx, &self.workspace_id, &self.id).await?;
+            }
             RuntimeEvent::TurnFinished {
                 outcome,
                 native_stop_reason,
@@ -337,7 +359,7 @@ impl Run {
                AND kind = 'comment' AND run_id IS NULL AND actor_id = initiated_by
                AND NOT EXISTS (
                    SELECT 1 FROM approval WHERE workspace_id = ?1 AND run_id = ?2
-                     AND responded_at IS NULL
+                     AND responded_at IS NULL AND withdrawn_at IS NULL
                )
              ORDER BY outstanding DESC, seq LIMIT 1",
         )
@@ -410,7 +432,8 @@ pub async fn response_ack(
         sqlx::query_as(
             "SELECT a.decision, a.responded_at IS NOT NULL, a.allowed
              FROM approval a JOIN run r ON r.workspace_id = a.workspace_id AND r.id = a.run_id
-             WHERE a.workspace_id = ? AND r.daemon_id = ? AND a.run_id = ? AND a.id = ?",
+             WHERE a.workspace_id = ? AND r.daemon_id = ? AND a.run_id = ? AND a.id = ?
+               AND a.withdrawn_at IS NULL",
         )
         .bind(&workspace)
         .bind(connection.daemon_id.to_string())
@@ -439,19 +462,28 @@ pub async fn response_ack(
         .bind(approval)
         .execute(&mut *tx)
         .await?;
-        sqlx::query(
-            "UPDATE run SET status = 'running'
-             WHERE workspace_id = ?1 AND id = ?2 AND status = 'waiting_approval'
-               AND NOT EXISTS (
-                   SELECT 1 FROM approval WHERE workspace_id = ?1 AND run_id = ?2
-                     AND responded_at IS NULL
-               )",
-        )
-        .bind(workspace)
-        .bind(run)
-        .execute(&mut *tx)
-        .await?;
+        resume_after_approvals(&mut tx, &workspace, &run).await?;
     }
     tx.commit().await?;
+    Ok(())
+}
+
+async fn resume_after_approvals(
+    db: &mut SqliteConnection,
+    workspace: &str,
+    run: &str,
+) -> Result<(), ErrorCode> {
+    sqlx::query(
+        "UPDATE run SET status = 'running'
+         WHERE workspace_id = ?1 AND id = ?2 AND status = 'waiting_approval'
+           AND NOT EXISTS (
+               SELECT 1 FROM approval WHERE workspace_id = ?1 AND run_id = ?2
+                 AND responded_at IS NULL AND withdrawn_at IS NULL
+           )",
+    )
+    .bind(workspace)
+    .bind(run)
+    .execute(db)
+    .await?;
     Ok(())
 }

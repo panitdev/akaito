@@ -428,3 +428,97 @@ test("only the department chat draft survives switching issues", async ({
   await expect(chat).toHaveValue("");
   expect(scene.posts).toEqual([]);
 });
+
+test("a transient session failure keeps drafts private and reuses a lost write's retry key", async ({
+  page,
+  scene,
+}) => {
+  scene.onPost = (_, route) => route.abort();
+  await scene.goto("issue");
+  const chat = page.getByPlaceholder("Message Backend");
+  const comment = page.getByPlaceholder("Comment, or @ someone");
+  await comment.fill("Private comment");
+  await chat.fill("Send only once");
+  await chat.press("Enter");
+  await expect(page.getByRole("alert")).toContainText("Couldn’t confirm");
+  const key = scene.posts[0].headers()["idempotency-key"];
+  const { received } = await holdSession(page);
+  await focus(page);
+  await (await received).fulfill({ status: 503 });
+  await expect(page.getByRole("alert")).toContainText("load your workspaces");
+  await expect(chat).toBeHidden();
+  await expect(comment).toBeHidden();
+  const requests = workspaceRequests(page);
+  await page.clock.pauseAt(now + 60_000);
+  await page.clock.runFor(4000);
+  expect(requests).toHaveLength(0);
+  const retry = await holdSession(page);
+  await page.getByRole("button", { name: "Try again" }).click();
+  const check = await retry.received;
+  await expect(chat).toBeHidden();
+  expect(requests).toHaveLength(0);
+  await page.clock.resume();
+  await check.fulfill({ json: scene.data.account });
+  await expect(chat).toBeVisible();
+  expect.soft(await chat.inputValue()).toBe("Send only once");
+  expect.soft(await comment.inputValue()).toBe("Private comment");
+  expect(scene.posts).toHaveLength(1);
+  await chat.fill("Send only once");
+  await chat.press("Enter");
+  await expect.poll(() => scene.posts.length).toBe(2);
+  expect(scene.posts[1].headers()["idempotency-key"]).toBe(key);
+});
+
+test("a transient session failure allows keyboard and pointer retry over a private dialog", async ({
+  page,
+  scene,
+}) => {
+  await scene.goto("home");
+  await page.getByRole("button", { name: "New issue" }).press("Enter");
+  const title = page.getByLabel("Title", { exact: true });
+  await title.fill("Private title");
+  const first = await holdSession(page);
+  await focus(page);
+  await (await first.received).abort();
+  const retry = page.getByRole("button", { name: "Try again" });
+  await expect(retry).toBeVisible();
+  await expect(title).toBeHidden();
+  const next = await holdSession(page);
+  await retry.click();
+  await (await next.received).fulfill({ status: 503 });
+  await expect(retry).toBeVisible();
+  await expect(title).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(retry).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(retry).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(title).toBeFocused();
+  await expect(title).toHaveValue("Private title");
+  expect(scene.posts).toHaveLength(0);
+});
+
+test("a session retry with a different identity discards the suspended workspace", async ({
+  page,
+  scene,
+}) => {
+  await page.setViewportSize({ width: 390, height: 820 });
+  await scene.goto("home");
+  const chat = page.getByPlaceholder("Message Backend");
+  await chat.fill("Private draft");
+  const check = await holdSession(page);
+  await focus(page);
+  await (await check.received).abort();
+  const retry = page.getByRole("button", { name: "Try again" });
+  await expect(retry).toBeVisible();
+  await expect(page.locator(".workspace-shell[inert]")).toHaveCount(1);
+  const requests = workspaceRequests(page);
+  scene.data.account.identity_id = second.actor_id;
+  await retry.click();
+  await expect(page.getByRole("alert")).toContainText("different account");
+  await expect(page.locator(".product")).toHaveCount(0);
+  expect(requests).toHaveLength(0);
+  expect(scene.posts).toHaveLength(0);
+});

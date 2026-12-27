@@ -134,6 +134,50 @@ async fn rotation_spends_only_this_workspaces_codes_and_keeps_digests_until_expi
 }
 
 #[tokio::test]
+async fn issuance_prunes_expired_codes_globally_in_bounded_oldest_first_batches() {
+    let root = tempdir().unwrap();
+    let (app, pool, cookie, ws) = setup(root.path()).await;
+    let inactive = TestWorkspace::create(&pool, ws.identity).await;
+    let (reserved, _) = inactive.code(&app, &cookie).await;
+    let (active, _) = inactive.code(&app, &cookie).await;
+    sqlx::query(
+        "WITH RECURSIVE ages(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ages WHERE n<64)
+         INSERT INTO pairing_code (workspace_id,code_hash,created_by,created_at,expires_at,used_at)
+         SELECT ?1, randomblob(32), ?2, 0, n, 0 FROM ages
+         UNION ALL SELECT ?3, randomblob(32), ?4, 0, 100, NULL",
+    )
+    .bind(inactive.workspace_id.to_string())
+    .bind(inactive.actor_id.to_string())
+    .bind(ws.workspace_id.to_string())
+    .bind(ws.actor_id.to_string())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // The issuing workspace's own expired code is outside the first batch.
+    // Supersession must still succeed without leaving a reusable digest.
+    let expired = || {
+        sqlx::query_as::<_, (i64,Option<i64>,i64)>(
+        "SELECT count(*), min(expires_at), count(used_at) FROM pairing_code WHERE expires_at <= 100",
+    ).fetch_one(&pool)
+    };
+    ws.code(&app, &cookie).await;
+    assert_eq!(expired().await.unwrap(), (1, Some(100), 1));
+    ws.code(&app, &cookie).await;
+    assert_eq!(expired().await.unwrap(), (0, None, 0));
+
+    let spent: bool =
+        sqlx::query_scalar("SELECT used_at IS NOT NULL FROM pairing_code WHERE code_hash=?")
+            .bind(Sha256::digest(reserved.as_bytes()).as_slice())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(spent);
+    assert!(matches!(machines::pair(&pool,&active,"A").await.unwrap(),
+        Server::Paired { workspace_id, .. } if workspace_id == inactive.workspace_id));
+}
+
+#[tokio::test]
 async fn owner_routes_enforce_login_identity_csrf_and_workspace_before_changes() {
     let root = tempdir().unwrap();
     let (app, pool, mina, ws) = setup(root.path()).await;

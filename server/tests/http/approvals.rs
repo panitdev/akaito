@@ -310,7 +310,7 @@ async fn every_read_decision_and_replay_checks_the_owner_and_workspace_even_with
             "id":id, "run_id":run, "department_id":owner.team.id, "issue_id":owner.team.issue,
             "actor_id":owner.team.worker_id, "kind":"command", "summary":label, "created_at":at,
             "expires_at":i64::MAX, "decision":null, "decided_by":null, "decided_at":null,
-            "responded_at":null, "allowed":null
+            "withdrawn_at":null, "responded_at":null, "allowed":null
         }],"next_before":null})
         );
     }
@@ -703,4 +703,71 @@ async fn the_waiting_state_gates_new_decisions_but_not_an_acknowledged_replay() 
     assert_eq!(page["items"][1]["decision"], "canceled");
     assert_eq!(page["items"][1]["decided_by"], Value::Null);
     assert_eq!(allow().await, expected);
+}
+
+#[tokio::test]
+async fn withdrawal_closes_the_inbox_and_preserves_a_racing_decision() {
+    let root = tempdir().unwrap();
+    let (app, pool, owner) = setup(root.path()).await;
+    let run = owner.team.worker_run;
+    let undecided = Uuid::new_v4();
+    let decided = Uuid::new_v4();
+    owner
+        .record(&pool, run, 1, pending(undecided, "pending"))
+        .await;
+    owner
+        .record(&pool, run, 2, pending(decided, "granted"))
+        .await;
+    submit(&app, owner.decide(decided, "allow_once")).await;
+    for (seq, approval_id) in [(3, undecided), (4, decided)] {
+        let payload = json!({"type":"request_withdrawn", "approval_id":approval_id});
+        owner
+            .record(
+                &pool,
+                run,
+                seq,
+                RuntimeEvent::RequestWithdrawn { approval_id },
+            )
+            .await;
+        let progress = get(
+            &app,
+            &owner.url(&format!("runs/{run}/events?after={}", seq - 1)),
+            &owner.cookie,
+        )
+        .await;
+        assert_eq!(progress["items"][0]["event"], payload);
+        reject(
+            &app,
+            owner.decide(undecided, "allow_once"),
+            409,
+            "idempotency_conflict",
+        )
+        .await;
+    }
+    assert_eq!(
+        get(&app, &owner.url("approvals"), &owner.cookie).await["items"],
+        json!([])
+    );
+    let replay = submit(&app, owner.decide(decided, "allow_once")).await;
+    let history = get(
+        &app,
+        &owner.url(&format!("approvals?run_id={run}")),
+        &owner.cookie,
+    )
+    .await;
+    let records = history["items"].as_array().unwrap();
+    assert_eq!(records.len(), 2);
+    for item in records {
+        assert!(item["withdrawn_at"].is_i64());
+        assert_eq!(item["responded_at"], Value::Null);
+        assert_eq!(item["allowed"], Value::Null);
+        if item["id"] == undecided.to_string() {
+            assert_eq!(item["decision"], "canceled");
+            assert_eq!(item["decided_by"], Value::Null);
+        } else {
+            assert_eq!(item, &replay);
+            assert_eq!(item["decision"], "allow_once");
+            assert_eq!(item["decided_by"], owner.ws.actor_id.to_string());
+        }
+    }
 }

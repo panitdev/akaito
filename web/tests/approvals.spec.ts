@@ -190,11 +190,7 @@ test("Mark done applies to the reviewed issue and leaves the approval pending", 
   });
   scene.onPost = async (path, route) => {
     expect(path).toBe("actions");
-    expect(route.request().postDataJSON()).toEqual({
-      action: "set_status",
-      issue_id: review.issue.id,
-      status: "done",
-    });
+
     review.issue.status = "done";
     await route.fulfill({
       json: {
@@ -213,6 +209,92 @@ test("Mark done applies to the reviewed issue and leaves the approval pending", 
   await expect(row).not.toContainText("Report from a different attempt");
   await row.getByRole("button", { name: "Mark done" }).press("Enter");
   await expect(row).toHaveCount(0);
+  expect(scene.posts[0].postDataJSON()).toEqual({
+    action: "mark_done",
+    issue_id: review.issue.id,
+    reviewed_run_id: review.issue.latest_run!.id,
+  });
   await expect(page.getByRole("button", { name: "Allow once" })).toBeEnabled();
+  expect(scene.posts).toHaveLength(1);
+});
+
+test("a withdrawn grant leaves history and only the next request is actionable", async ({
+  page,
+  scene,
+}, info) => {
+  const [first] = scene.data.approvals;
+  const events = scene.data.events.get(first.run_id)!;
+  await openRequest(scene);
+  const issue = page.getByRole("article");
+  const cards = issue.getByRole("group", { name: /Juniper/ });
+  const original = cards.filter({ hasText: first.summary });
+  await expect(
+    original.getByRole("button", { name: "Allow once" }),
+  ).toBeVisible();
+  const next = { ...first, id: crypto.randomUUID(), summary: "Second command" };
+  scene.data.approvals.push(next);
+  Object.assign(first, {
+    decision: "allow_once",
+    decided_at: now,
+    decided_by: scene.workspace.actor_id,
+    withdrawn_at: now,
+  });
+  events.push({
+    seq: events.length + 1,
+    created_at: now,
+    event: { type: "request_withdrawn", approval_id: first.id },
+  });
+  await expect(original.getByRole("status")).toHaveText(
+    "You allowed this once. The runtime withdrew the request.",
+  );
+  await expect(original.getByRole("button")).toHaveCount(0);
+  await expect(issue.getByText("Approval withdrawn")).toBeVisible();
+  await expect(
+    cards
+      .filter({ hasText: next.summary })
+      .getByRole("button", { name: "Allow once" }),
+  ).toBeEnabled();
+  await page.screenshot({ path: info.outputPath("withdrawal.png") });
+  await page.setViewportSize({ width: 390, height: 900 });
+  await expect(original.getByRole("status")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("withdrawal-phone.png") });
+  await issue.locator("summary").click();
+  await expect(original).toHaveCount(0);
+  await expect(cards.getByRole("button", { name: "Allow once" })).toBeEnabled();
+  expect(scene.posts).toHaveLength(0);
+});
+
+test("Start fresh sends the worker named in the confirmation", async ({
+  page,
+  scene,
+}) => {
+  const { issue } = scene.data.issues.find(
+    ({ issue }) => issue.status === "in_review",
+  )!;
+  await scene.goto({
+    kind: "issue",
+    departmentId: issue.department_id,
+    issueId: issue.id,
+  });
+  const worker = issue.worker!;
+  const fresh = { name: "Start fresh", exact: true };
+  await page.getByRole("button", fresh).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText(worker.name);
+  scene.onPost = async (_, route) => {
+    issue.worker = { ...worker, id: crypto.randomUUID(), name: "New worker" };
+    issue.latest_run!.actor = issue.worker;
+    return route.fulfill({
+      status: 409,
+      json: { code: "idempotency_conflict" },
+    });
+  };
+  await dialog.getByRole("button", fresh).click();
+  await expect(dialog).toHaveCount(0);
+  expect(scene.posts[0].postDataJSON()).toEqual({
+    action: "start_fresh",
+    issue_id: issue.id,
+    expected_worker_id: worker.id,
+  });
   expect(scene.posts).toHaveLength(1);
 });

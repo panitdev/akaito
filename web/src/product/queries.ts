@@ -1,4 +1,5 @@
 import { RequestError, type Client } from "./client";
+import { awaitingResponse } from "./labels";
 import type {
   Approval,
   DepartmentDetail,
@@ -171,11 +172,7 @@ export async function readProgress(
   const page = await client.events(runId, after, signal);
   let historyLost = previous?.historyLost ?? false;
   let canSteer = previous?.canSteer ?? null;
-  let needsHistory =
-    !previous ||
-    previous.approvals.some(
-      (a) => a.decision === null || a.responded_at === null,
-    );
+  let needsHistory = !previous || previous.approvals.some(awaitingResponse);
   for (const { event } of page.items) {
     switch (event.type) {
       case "turn_started":
@@ -187,6 +184,7 @@ export async function readProgress(
         canSteer = null;
         break;
       case "request_pending":
+      case "request_withdrawn":
         needsHistory = true;
         break;
     }

@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use crate::{Error, Result, Store};
 use command::git;
+use receipt::Mode;
 use repository::{Repository, absent, is_oid, path_str, resolve};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,7 +76,7 @@ pub async fn register(store: &Store, path: &Path) -> Result<Registration> {
     }
     // The receipt must be durable before the database admits the repository.
     // A crash here can leave an unused receipt, never an unverified binding.
-    let mut file = receipt::open(&dir, &repository_id.to_string(), true)?;
+    let mut file = receipt::open(&dir, &repository_id.to_string(), Mode::Create)?;
     receipt::confirm(&mut file, &dir, &proof, true)?;
     sqlx::query(
         "INSERT INTO repository (workspace_id,id,root,common_dir,base_ref,name,default_branch)
@@ -106,6 +107,7 @@ struct Reservation {
     base_revision: Option<String>,
     branch: Option<String>,
     state: String,
+    add_claimed: bool,
 }
 
 async fn reservation(store: &Store, start: &Start, checkout: &str) -> Result<Reservation> {
@@ -119,7 +121,7 @@ async fn reservation(store: &Store, start: &Start, checkout: &str) -> Result<Res
         Runtime::OpenCode => "opencode",
     };
     sqlx::query_as(
-        "SELECT m.workspace_id,p.root,p.common_dir,p.base_ref,c.base_revision,c.branch,c.state
+        "SELECT m.workspace_id,p.root,p.common_dir,p.base_ref,c.base_revision,c.branch,c.state,c.add_claimed
          FROM machine m
          JOIN repository p ON p.workspace_id=m.workspace_id
          JOIN checkout c ON c.workspace_id=p.workspace_id AND c.repository_id=p.id
@@ -159,8 +161,9 @@ pub async fn prepare(store: &Store, start: &Start) -> Result<(PathBuf, Option<Ch
     let root = Path::new(&row.root);
     let common = Path::new(&row.common_dir);
     let branch = start.issue.as_ref().map(|_| format!("akaito/{id}"));
-    let fresh = row.base_revision.is_none();
-    if !fresh && branch != row.branch {
+    let pinned = row.base_revision.is_some();
+    let fresh = !row.add_claimed && row.state == "creating";
+    if pinned && branch != row.branch {
         return Err(Error::Checkout);
     }
     let verify_source = || async {
@@ -184,8 +187,7 @@ pub async fn prepare(store: &Store, start: &Start) -> Result<(PathBuf, Option<Ch
             preflight(store, root, common, &id, branch.as_deref(), true)
                 .await
                 .map_err(|_| Error::Checkout)?;
-            // Commit the pin before any Git mutation. Only the caller that
-            // changes this row from NULL may ever attempt worktree add.
+            // Commit the pin before any Git mutation. A retry keeps this exact base.
             let pinned = sqlx::query(
                 "UPDATE checkout SET base_revision=?,branch=?
                  WHERE workspace_id=? AND id=? AND state='creating' AND base_revision IS NULL
@@ -202,24 +204,53 @@ pub async fn prepare(store: &Store, start: &Start) -> Result<(PathBuf, Option<Ch
             if pinned.rows_affected() != 1 {
                 return Err(Error::Checkout);
             }
-            // The SQLite writer may have waited. Revalidate the registration
-            // and local config before letting Git mutate any repository.
-            verify_source().await?;
-            preflight(store, root, common, &id, branch.as_deref(), false)
-                .await
-                .map_err(|_| Error::Checkout)?;
             base
         }
     };
-
+    // A pin without a creation claim can be resumed by a later authorized
+    // launch. Verify all paths again, even if the original pin just committed.
+    if fresh {
+        verify_source().await?;
+        preflight(store, root, common, &id, branch.as_deref(), false)
+            .await
+            .map_err(|_| Error::Checkout)?;
+    }
     let parent =
         receipt::directory(store.dir(), "worktrees", false).map_err(|_| Error::Checkout)?;
     let target = parent.join(&id);
-    // Keep the lock through the ready transition. A pinned creating row can
-    // only be recovered from a completed add, never by trying another add.
-    let mut receipt = receipt::open(&parent, &id, fresh).map_err(|_| Error::Checkout)?;
+    let mode = match (fresh, pinned) {
+        (false, _) => Mode::Verify,
+        (true, false) => Mode::Create,
+        (true, true) => Mode::ResumePin,
+    };
+    let mut receipt = receipt::open(&parent, &id, mode).map_err(|_| Error::Checkout)?;
     receipt.try_lock().map_err(|_| Error::Checkout)?;
     if fresh {
+        if receipt.metadata()?.len() != 0 {
+            return Err(Error::Checkout);
+        }
+        // Never repeat this claim, even if Git fails or its result disappears.
+        let claim = sqlx::query(
+            "UPDATE checkout SET add_claimed=1 WHERE workspace_id=? AND id=?
+               AND state='creating' AND add_claimed=0 AND base_revision=?
+               AND EXISTS (SELECT 1 FROM run WHERE workspace_id=checkout.workspace_id
+                 AND id=? AND checkout_id=checkout.id AND phase='launched')",
+        )
+        .bind(&row.workspace_id)
+        .bind(&id)
+        .bind(&base)
+        .bind(start.run_id.to_string())
+        .execute(store.pool())
+        .await?;
+        if claim.rows_affected() != 1 {
+            return Err(Error::Checkout);
+        }
+        // The claim may have waited on another SQLite writer. Verify the
+        // registration and Git configuration again before any mutation.
+        verify_source().await?;
+        preflight(store, root, common, &id, branch.as_deref(), false)
+            .await
+            .map_err(|_| Error::Checkout)?;
         let mut args = vec!["worktree", "add", "--quiet", "--lock"];
         if let Some(branch) = branch.as_deref() {
             args.extend(["-b", branch]);
@@ -322,5 +353,8 @@ async fn preflight(
     path_str(&admin)?;
     absent(&admin)?;
     absent(&target)?;
-    absent(&target.with_extension("receipt"))
+    if create_parent {
+        absent(&target.with_extension("receipt"))?;
+    }
+    Ok(())
 }

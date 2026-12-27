@@ -588,9 +588,9 @@ function Review({ issue, primary }: { issue: Issue; primary: boolean }) {
   async function done() {
     if (blocked) return;
     const receipt = await action.submit({
-      action: "set_status",
+      action: "mark_done",
       issue_id: issue.id,
-      status: "done",
+      reviewed_run_id: run?.id ?? null,
     });
     if (receipt) setWaitingForRefresh(snapshot.current);
   }

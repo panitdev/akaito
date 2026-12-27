@@ -6,6 +6,7 @@ import type {
   Decision,
   Department,
   DepartmentDetail,
+  DepartmentSettings,
   ErrorCode,
   EventPage,
   HumanAction,
@@ -66,6 +67,15 @@ function pathId(value: string) {
 
 const optionalId = (value: string | null) => value === null || id(value);
 const integer = (value: number) => Number.isSafeInteger(value) && value >= 0;
+function usage(value: number | string) {
+  if (typeof value === "number") return integer(value);
+  if (typeof value !== "string" || !/^[1-9][0-9]{15,18}$/.test(value))
+    return false;
+  const count = BigInt(value);
+  return (
+    count > BigInt(Number.MAX_SAFE_INTEGER) && count <= 9223372036854775807n
+  );
+}
 const time = (value: number | null) => value === null || integer(value);
 const string = (value: string) => typeof value === "string";
 const label = (value: string) =>
@@ -281,6 +291,9 @@ function approval(a: Approval, owner: string) {
     !label(a.summary) ||
     !integer(a.created_at) ||
     !integer(a.expires_at) ||
+    !time(a.withdrawn_at) ||
+    (a.withdrawn_at !== null &&
+      (a.decision === null || a.responded_at !== null)) ||
     !time(a.responded_at) ||
     !(
       a.allowed === null ||
@@ -323,8 +336,10 @@ function progress(e: ProgressEvent) {
         label(e.summary) &&
         integer(e.expires_at)
       );
+    case "request_withdrawn":
+      return id(e.approval_id);
     case "usage":
-      return integer(e.input_tokens) && integer(e.output_tokens);
+      return usage(e.input_tokens) && usage(e.output_tokens);
     case "turn_finished":
       return outcomes.includes(e.outcome);
     case "runtime_disconnected":
@@ -344,6 +359,9 @@ function receipt(r: Receipt, action: HumanAction) {
     ("issue_id" in action && r.issue_id !== action.issue_id)
   )
     return false;
+  if (action.action === "thread_comment") {
+    return r.message_id !== null && r.delivery === "none" && r.run_id === null;
+  }
   if (action.action === "chat" || action.action === "comment") {
     return (
       (action.action === "comment" || r.issue_id === null) &&
@@ -356,12 +374,14 @@ function receipt(r: Receipt, action: HumanAction) {
   if (r.delivery !== null || r.message_id !== null) return false;
   switch (action.action) {
     case "create_department":
-    case "update_department":
+    case "save_department":
       return r.issue_id === null && r.run_id === null;
     case "create_issue":
     case "set_status":
+    case "mark_done":
       return r.issue_id !== null && r.run_id === null;
     case "start_issue":
+    case "start_fresh":
       return r.run_id !== null;
     case "stop_run":
       return r.run_id === action.target_run_id;
@@ -386,31 +406,37 @@ function actionBody(input: HumanAction) {
   if ("body" in input && !text(input.body)) throw invalid;
   switch (action) {
     case "create_department":
-    case "update_department": {
-      const { name, coordinator_name, repository_id, runtime, run_limit } =
-        input.settings;
-      if (
-        !text(name) ||
-        !(coordinator_name === null || text(coordinator_name)) ||
-        !id(repository_id) ||
-        !runtimes.includes(runtime) ||
-        !integer(run_limit) ||
-        run_limit < 1 ||
-        run_limit > 255
-      )
-        throw invalid;
-      const settings = {
-        name,
-        coordinator_name,
-        repository_id,
-        runtime,
-        run_limit,
-      };
+    case "save_department": {
+      function settings(value: DepartmentSettings) {
+        const { name, coordinator_name, repository_id, runtime, run_limit } =
+          value;
+        if (
+          !text(name) ||
+          !(coordinator_name === null || text(coordinator_name)) ||
+          !id(repository_id) ||
+          !runtimes.includes(runtime) ||
+          !integer(run_limit) ||
+          run_limit < 1 ||
+          run_limit > 255
+        )
+          throw invalid;
+        return {
+          name,
+          coordinator_name,
+          repository_id,
+          runtime,
+          run_limit,
+        };
+      }
       return JSON.stringify({
         action,
         department_id:
-          action === "update_department" ? input.department_id : undefined,
-        settings,
+          action === "save_department" ? input.department_id : undefined,
+        expected_settings:
+          action === "save_department"
+            ? settings(input.expected_settings)
+            : undefined,
+        settings: settings(input.settings),
       });
     }
     case "chat":
@@ -430,18 +456,26 @@ function actionBody(input: HumanAction) {
         origin_message_id: input.origin_message_id ?? null,
       });
     case "comment":
+    case "thread_comment":
       return JSON.stringify({
         action,
         issue_id: input.issue_id,
         body: input.body,
       });
     case "start_issue":
-      if (input.fresh !== undefined && typeof input.fresh !== "boolean")
-        throw invalid;
+      return JSON.stringify({ action, issue_id: input.issue_id, fresh: false });
+    case "start_fresh":
       return JSON.stringify({
         action,
         issue_id: input.issue_id,
-        fresh: input.fresh ?? false,
+        expected_worker_id: pathId(input.expected_worker_id),
+      });
+    case "mark_done":
+      if (!optionalId(input.reviewed_run_id)) throw invalid;
+      return JSON.stringify({
+        action,
+        issue_id: input.issue_id,
+        reviewed_run_id: input.reviewed_run_id,
       });
     case "set_status":
       if (!issueStates.includes(input.status)) throw invalid;
@@ -666,6 +700,16 @@ export function createClient({
       if (!retries.size || !id(departmentId) || !text(body)) return false;
       return retries.has(
         actionBody({ action: "chat", department_id: departmentId, body }),
+      );
+    },
+    isThreadCommentRetry(issueId: string, body: string) {
+      return (
+        retries.size > 0 &&
+        id(issueId) &&
+        text(body) &&
+        retries.has(
+          actionBody({ action: "thread_comment", issue_id: issueId, body }),
+        )
       );
     },
     async submit(action: HumanAction, signal?: AbortSignal) {

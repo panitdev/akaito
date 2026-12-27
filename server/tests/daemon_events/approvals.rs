@@ -488,3 +488,44 @@ async fn competing_receipts_cannot_change_a_matching_run_and_request_in_another_
         ]
     );
 }
+
+#[tokio::test]
+async fn withdrawal_affects_only_the_matching_unanswered_request_and_never_reverses_stop() {
+    let (_dir, pool) = database().await;
+    let (ws, team, link) = fixture(&pool).await;
+    let run = team.worker_run;
+    let id = Uuid::new_v4();
+    let withdrawn = |approval_id| RuntimeEvent::RequestWithdrawn { approval_id };
+    send(&pool, link, run, 1, &pending(id, "first", i64::MAX))
+        .await
+        .unwrap();
+    assert_eq!(
+        send(&pool, link, team.coordinator_run, 1, &withdrawn(id)).await,
+        Err(InvalidInput)
+    );
+    assert_eq!(worker_read(&pool, link, &team).await, Err(Unauthorized));
+    send(&pool, link, run, 2, &withdrawn(id)).await.unwrap();
+    worker_read(&pool, link, &team).await.unwrap();
+    assert_eq!(approval(&pool, id).await.decision, Some(Canceled));
+
+    let granted = Uuid::new_v4();
+    send(&pool, link, run, 3, &pending(granted, "next", i64::MAX))
+        .await
+        .unwrap();
+    decide(&pool, &ws, granted, AllowOnce).await;
+    response_ack(&pool, link, run, granted, true).await.unwrap();
+    assert_eq!(
+        send(&pool, link, run, 4, &withdrawn(granted)).await,
+        Err(InvalidInput)
+    );
+    assert_eq!(approval(&pool, granted).await.allowed, Some(true));
+
+    let last = Uuid::new_v4();
+    send(&pool, link, run, 4, &pending(last, "last", i64::MAX))
+        .await
+        .unwrap();
+    action(&pool, &ws, HumanAction::StopRun { target_run_id: run }).await;
+    send(&pool, link, run, 5, &withdrawn(last)).await.unwrap();
+    assert_eq!(state(&pool, run).await, (RunStatus::Canceling, 5));
+    assert_eq!(worker_read(&pool, link, &team).await, Err(Unauthorized));
+}

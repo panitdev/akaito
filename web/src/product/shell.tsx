@@ -23,7 +23,6 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { createPortal } from "react-dom";
 import { Loading, Problem } from "../feedback";
 import { language, text } from "../text";
 import { useWorkspace } from "./data";
@@ -162,15 +161,25 @@ export function Shell({ route, account, onSignOut, children }: Props) {
   useLayoutEffect(() => {
     if (!paused) return;
     function shield(event: Event) {
+      // Let the verification controls receive clicks, including keyboard
+      // activation. Keep pointer and focus events away from hidden dialogs.
+      if (
+        event.type === "click" &&
+        event.target instanceof Element &&
+        event.target.closest(".workspace-check")
+      )
+        return;
       // A portal can retain focus long enough for Enter to follow a hidden link.
       if (event.target instanceof Element && event.target.closest(".product"))
         event.preventDefault();
       event.stopPropagation();
     }
+    window.addEventListener("focusin", shield, true);
     window.addEventListener("pointerdown", shield, true);
     window.addEventListener("keydown", shield, true);
     window.addEventListener("click", shield, true);
     return () => {
+      window.removeEventListener("focusin", shield, true);
       window.removeEventListener("pointerdown", shield, true);
       window.removeEventListener("keydown", shield, true);
       window.removeEventListener("click", shield, true);
@@ -376,61 +385,52 @@ export function Shell({ route, account, onSignOut, children }: Props) {
     route.kind === "board" ||
     (ready && route.kind !== "open");
   return (
-    <>
-      <div className="product workspace-shell" inert={paused}>
-        {small ? (
-          <Dialog direction="left" open={!!drawer} onOpenChange={close}>
-            <DialogContent
-              className="product workspace-drawer"
-              drawerContentClassName="product workspace-drawer"
-              showCloseButton={false}
-            >
-              <DialogTitle ref={setDrawerTitle} className="sr-only cut">
-                {ko ? "탐색 메뉴" : "Navigation"}
-              </DialogTitle>
-              <DialogDescription className="sr-only cut">
-                {workspace.name}
-              </DialogDescription>
-              {nav}
-            </DialogContent>
-          </Dialog>
-        ) : (
-          nav
-        )}
-        {(!showPage || error || warning) && (
-          <div className="workspace-feedback">
-            {!showPage && <MenuButton onMenu={onMenu} />}
-            {error ? (
-              <>
-                <Problem>{error}</Problem>
-                <Button variant="outline" size="sm" onClick={refresh}>
-                  {text.retry}
-                </Button>
-              </>
-            ) : (
-              !showPage && (
-                <Loading>
-                  {ko ? "워크스페이스를 불러오는 중…" : "Loading workspace…"}
-                </Loading>
-              )
-            )}
-            {warning && (
-              <p role="status" className="row mut sm">
-                <Info aria-hidden size={16} />
-                {warning}
-              </p>
-            )}
-          </div>
-        )}
-        {showPage && children(route, onMenu)}
-      </div>
-      {paused &&
-        createPortal(
-          <div className="workspace-check" aria-live="polite">
-            <Loading>{text.checking}</Loading>
-          </div>,
-          document.body,
-        )}
-    </>
+    <div className="product workspace-shell" inert={paused}>
+      {small ? (
+        <Dialog direction="left" open={!!drawer} onOpenChange={close}>
+          <DialogContent
+            className="product workspace-drawer"
+            drawerContentClassName="product workspace-drawer"
+            showCloseButton={false}
+          >
+            <DialogTitle ref={setDrawerTitle} className="sr-only cut">
+              {ko ? "탐색 메뉴" : "Navigation"}
+            </DialogTitle>
+            <DialogDescription className="sr-only cut">
+              {workspace.name}
+            </DialogDescription>
+            {nav}
+          </DialogContent>
+        </Dialog>
+      ) : (
+        nav
+      )}
+      {(!showPage || error || warning) && (
+        <div className="workspace-feedback">
+          {!showPage && <MenuButton onMenu={onMenu} />}
+          {error ? (
+            <>
+              <Problem>{error}</Problem>
+              <Button variant="outline" size="sm" onClick={refresh}>
+                {text.retry}
+              </Button>
+            </>
+          ) : (
+            !showPage && (
+              <Loading>
+                {ko ? "워크스페이스를 불러오는 중…" : "Loading workspace…"}
+              </Loading>
+            )
+          )}
+          {warning && (
+            <p role="status" className="row mut sm">
+              <Info aria-hidden size={16} />
+              {warning}
+            </p>
+          )}
+        </div>
+      )}
+      {showPage && children(route, onMenu)}
+    </div>
   );
 }

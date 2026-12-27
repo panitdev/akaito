@@ -57,6 +57,7 @@ function hint(
   issue: Issue,
   machine: MachineStatus | undefined,
   canSteer: boolean | null,
+  threadOnly: boolean,
 ) {
   const run = issue.latest_run;
   if (machine === "revoked")
@@ -64,10 +65,10 @@ function hint(
       "Machine access was revoked. Post without a mention.",
       "머신 연결이 해제되었습니다. 멘션 없이 댓글을 남겨 주세요.",
     );
-  if (run?.status === "canceling" || run?.status === "unknown")
+  if (threadOnly)
     return t(
-      "Comments stay here and won’t be sent to the worker.",
-      "댓글은 여기에만 저장되고 작업자에게 전달되지 않습니다.",
+      "This comment won’t start work or be delivered now. Later runs may see it in the history.",
+      "이 댓글은 작업을 시작하거나 바로 전달되지 않습니다. 이후 실행에서 기록을 볼 수 있습니다.",
     );
   if (!run || run.ended_at !== null)
     return issue.worker
@@ -194,6 +195,15 @@ export function IssueComment({
   const [cursor, setCursor] = useState<number | null>(null);
   const [selected, setSelected] = useState(0);
   const action = useAction();
+  // A poll can report completion while the owner is typing. Keep the
+  // promised delivery mode until this draft is sent or cleared.
+  const status = issue.latest_run?.status;
+  const held = status === "canceling" || status === "unknown";
+  const [threadDraft, setThreadDraft] = useState(false);
+  if (!draft && threadDraft) setThreadDraft(false);
+  if (draft && held && !threadDraft) setThreadDraft(true);
+  const threadOnly =
+    held || threadDraft || action.isThreadCommentRetry(issue.id, draft);
   const id = useId();
   const menu =
     machine !== "revoked" &&
@@ -300,7 +310,7 @@ export function IssueComment({
     setDraft(body);
     setCursor(null);
     const receipt = await action.submit({
-      action: "comment",
+      action: threadOnly ? "thread_comment" : "comment",
       issue_id: issue.id,
       body,
     });
@@ -361,7 +371,7 @@ export function IssueComment({
         </Problem>
       )}
       <p className="mut sm" id={id + "-hint"}>
-        {hint(issue, machine, canSteer)}
+        {hint(issue, machine, canSteer, threadOnly)}
       </p>
       <AgentChatComposer
         ref={input}

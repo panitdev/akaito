@@ -147,7 +147,8 @@ export type DepartmentSettings = {
 export type HumanAction =
   | { action: "create_department"; settings: DepartmentSettings }
   | {
-      action: "update_department";
+      action: "save_department";
+      expected_settings: DepartmentSettings;
       department_id: string;
       settings: DepartmentSettings;
     }
@@ -159,8 +160,10 @@ export type HumanAction =
       body: string;
       origin_message_id?: string | null;
     }
-  | { action: "comment"; issue_id: string; body: string }
-  | { action: "start_issue"; issue_id: string; fresh?: boolean }
+  | { action: "comment" | "thread_comment"; issue_id: string; body: string }
+  | { action: "start_issue"; issue_id: string }
+  | { action: "start_fresh"; issue_id: string; expected_worker_id: string }
+  | { action: "mark_done"; issue_id: string; reviewed_run_id: string | null }
   | { action: "set_status"; issue_id: string; status: IssueStatus }
   | { action: "stop_run"; target_run_id: string };
 
@@ -222,6 +225,7 @@ export type Approval = {
   decision: RecordedDecision | null;
   decided_by: string | null;
   decided_at: number | null;
+  withdrawn_at: number | null;
   responded_at: number | null;
   allowed: boolean | null;
 };
@@ -245,6 +249,11 @@ export type ProgressEvent =
       summary: string;
       expires_at: number;
     }
-  | { type: "usage"; input_tokens: number; output_tokens: number }
+  | { type: "request_withdrawn"; approval_id: string }
+  | {
+      type: "usage";
+      input_tokens: number | string;
+      output_tokens: number | string;
+    }
   | { type: "turn_finished"; outcome: Outcome }
   | { type: "runtime_disconnected"; proven_stopped: boolean };

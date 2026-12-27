@@ -160,6 +160,7 @@ pub struct ApprovalView {
     pub decision: Option<RecordedDecision>,
     pub decided_by: Option<String>,
     pub decided_at: Option<i64>,
+    pub withdrawn_at: Option<i64>,
     pub responded_at: Option<i64>,
     pub allowed: Option<bool>,
 }
@@ -186,6 +187,15 @@ pub struct EventView {
     pub seq: i64,
     pub created_at: i64,
     pub event: ProgressEvent,
+}
+
+// Keep ordinary totals numeric and preserve every digit above JS safe range.
+fn usage_count<S: serde::Serializer>(count: &i64, serializer: S) -> Result<S::Ok, S::Error> {
+    if *count > 9_007_199_254_740_991 {
+        serializer.collect_str(count)
+    } else {
+        serializer.serialize_i64(*count)
+    }
 }
 
 /// Expose only display fields. Native IDs, checkout metadata, stop
@@ -216,8 +226,13 @@ pub enum ProgressEvent {
         summary: String,
         expires_at: i64,
     },
+    RequestWithdrawn {
+        approval_id: String,
+    },
     Usage {
+        #[serde(serialize_with = "usage_count")]
         input_tokens: i64,
+        #[serde(serialize_with = "usage_count")]
         output_tokens: i64,
     },
     TurnFinished {

@@ -77,7 +77,7 @@ function Fresh({
 }: {
   worker: Actor;
   disabled: boolean;
-  start: () => Promise<boolean>;
+  start: (workerId: string) => Promise<boolean>;
   error: string | null;
   clearError: () => void;
 }) {
@@ -120,7 +120,7 @@ function Fresh({
           <Button
             disabled={disabled}
             onClick={async () => {
-              if (await start()) setOpen(false);
+              if (await start(worker.id)) setOpen(false);
             }}
           >
             {label}
@@ -583,12 +583,16 @@ export function IssuePane({
     }
   }, [data]);
 
-  async function start(fresh = false) {
-    const receipt = await action.submit({
-      action: "start_issue",
-      issue_id: issueId,
-      fresh,
-    });
+  async function start(workerId?: string) {
+    const receipt = await action.submit(
+      workerId
+        ? {
+            action: "start_fresh",
+            issue_id: issueId,
+            expected_worker_id: workerId,
+          }
+        : { action: "start_issue", issue_id: issueId },
+    );
     if (receipt) setStarting(snapshot.current);
     return !!receipt;
   }
@@ -771,7 +775,7 @@ export function IssuePane({
                     key={issue.worker.id}
                     worker={issue.worker}
                     disabled={disabled}
-                    start={() => start(true)}
+                    start={start}
                     error={action.error}
                     clearError={action.clearError}
                   />

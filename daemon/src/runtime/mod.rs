@@ -3,6 +3,7 @@
 pub mod codex;
 pub mod fake;
 pub mod mcp;
+mod privacy;
 pub mod runner;
 
 use std::{
@@ -138,9 +139,15 @@ pub struct Context {
     previously_used: bool,
     mcp: Mcp,
     events: mpsc::Sender<RuntimeEvent>,
+    fenced: Arc<std::sync::Mutex<bool>>,
 }
 
 impl Context {
+    /// Stop and revocation only close authority, never reopen it.
+    pub fn fence_approvals(&self) {
+        *self.fenced.lock().unwrap() = true;
+    }
+
     pub fn new(
         start: Start,
         cwd: PathBuf,
@@ -175,6 +182,7 @@ impl Context {
                 secret,
             },
             events,
+            fenced: Arc::default(),
         };
         context
             .turn_started(false, None, false)

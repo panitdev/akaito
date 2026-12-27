@@ -570,3 +570,36 @@ async fn notices_are_home_context_and_never_change_the_input_or_claim_a_second_t
         }
     }
 }
+
+#[tokio::test]
+async fn withdrawal_closes_a_racing_claim_without_inventing_a_receipt() {
+    let (_tmp, db, s) = fixture().await;
+    let id = s.run_id;
+    boot(&db, &s).await;
+    let a = Uuid::new_v4();
+    let mut claim = granted(&db, id, a, "first", i64::MAX).await;
+    assert!(claim.authorize(&db).await.unwrap());
+    let withdraw = RuntimeEvent::RequestWithdrawn { approval_id: a };
+    append(&db, id, withdraw.clone()).await.unwrap();
+    assert_eq!(append(&db, id, withdraw).await, Err(Error::JournalConflict));
+    assert_eq!(
+        responded(&db, &claim, true).await,
+        Err(Error::JournalConflict)
+    );
+    assert!(tool_secret(&db, id).await.is_ok());
+    acknowledge(&db, id, 2, false, true).await.unwrap();
+    assert!(pending(&db, id).await.unwrap().is_none());
+    let b = Uuid::new_v4();
+    let mut later = granted(&db, id, b, "second", i64::MAX).await;
+    assert!(later.authorize(&db).await.unwrap());
+    responded(&db, &later, true).await.unwrap();
+    acknowledge(&db, id, 3, false, true).await.unwrap();
+    assert!(
+        matches!(pending(&db,id).await.unwrap(), Some(Client::ResponseAck{approval_id,allowed:true,..}) if approval_id==b)
+    );
+    append(&db, id, end(Outcome::Succeeded)).await.unwrap();
+    assert_eq!(
+        acknowledge(&db, id, 4, true, true).await.unwrap(),
+        Ack::Continue
+    );
+}

@@ -45,6 +45,7 @@ enum Ready {
 pub struct Handle {
     id: Uuid,
     role: Role,
+    fenced: std::sync::Arc<std::sync::Mutex<bool>>,
     control: watch::Sender<Control>,
     ready: watch::Receiver<Ready>,
     jobs: mpsc::Sender<(i64, Job)>,
@@ -89,13 +90,20 @@ impl Handle {
         self.jobs.try_send((control.continuation, job)).is_ok()
     }
 
+    /// Fence native writes before even awaiting the durable Stop.
+    pub(crate) fn fence_approvals(&self) {
+        *self.fenced.lock().unwrap() = true;
+    }
+
     /// Only after journal::stop commits. This bypasses the job queue.
     pub fn stop(&self) {
+        self.fence_approvals();
         self.control.send_modify(|c| c.stop = true);
     }
 
     /// For lost authority, never for an ordinary link disconnect.
     pub fn revoke(&self) {
+        self.fence_approvals();
         self.control.send_modify(|c| c.revoked = true);
     }
 
@@ -112,6 +120,7 @@ impl Handle {
 
     /// Only on Ack::Closed. An unsuccessful terminal may already have exited.
     pub fn close(&self) {
+        self.fence_approvals();
         self.control.send_modify(|c| c.closed = true);
     }
 
@@ -127,6 +136,7 @@ impl Handle {
 impl Drop for Handle {
     fn drop(&mut self) {
         // Last resort. A dropped owner is a crash, never proof of success.
+        self.fence_approvals();
         self.task.abort();
     }
 }
@@ -134,6 +144,7 @@ impl Drop for Handle {
 struct Run {
     store: Store,
     id: Uuid,
+    fenced: std::sync::Arc<std::sync::Mutex<bool>>,
     control: watch::Receiver<Control>,
     ready: watch::Sender<Ready>,
     jobs: mpsc::Receiver<(i64, Job)>,
@@ -161,7 +172,9 @@ fn spawn_with(
     let (control, signals) = watch::channel(Control::default());
     let (ready, status) = watch::channel(Ready::Busy);
     let (jobs, inbox) = mpsc::channel(JOB_CAPACITY);
+    let fenced = std::sync::Arc::default();
     let run = Run {
+        fenced: std::sync::Arc::clone(&fenced),
         store,
         id,
         control: signals,
@@ -170,6 +183,7 @@ fn spawn_with(
         calls,
     };
     Handle {
+        fenced,
         id,
         role: launch.start.role,
         control,
@@ -249,7 +263,7 @@ impl Run {
             return self.idle_end(None).await;
         }
         let settings = || -> Result<_> {
-            let (context, receiver) = Context::new(
+            let (mut context, receiver) = Context::new(
                 launch.start,
                 cwd,
                 checkout,
@@ -258,6 +272,7 @@ impl Run {
                 mcp::socket_path(self.store.dir())?,
             )
             .map_err(|_| Error::InvalidData)?;
+            context.fenced = self.fenced.clone();
             // At most one waiter per connection, up to four in the local relay.
             let (tools, calls) = mpsc::channel(4);
             let relay = mcp::Server::start(&context, tools)?;

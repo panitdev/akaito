@@ -312,6 +312,143 @@ just the rendered end states.
   Retrying with 43176. The full final gate and table supersede this
   intermediate checkpoint. Global rendered limits remain unverified.
 
+## Pre-release review fixes · fix/review
+
+Merged into main on 2026-12-28. On the merged tree 412 Rust, 52 Android
+(with the live flow) and six integration tests passed. Two problems showed
+up only while other builds loaded the machine and are **not explained yet**.
+`akaito pair --stdin` exited 1 in several integration tests in two runs,
+then succeeded 25 times in a row. setup.spec.ts "retrying a rename" failed
+once in the full browser run (146 of 147 passed) and once in 12 repeats.
+
+Using scripted peers and fake runs only. Each Rust change runs Cargo fmt,
+Clippy with warnings denied and the affected locked tests. No native
+client changes or live model checks.
+
+- #1 reproduced an accept after cancellation with the adapter queue held.
+  Fence Stop before journaling it and serialize revocation with each
+  nonblocking, atomic grant write. Keep the result of an earlier write.
+  `cargo test --locked -p akaito-daemon --lib --test codex --test runner --test driver`
+  passed, including both orders.
+- #2 reproduced a disconnected worker, a stale inbox and a blocked queue.
+  Wire envelope v2 carries an ordered withdrawal. Both stores keep the
+  human decision separate from any native receipt. Reconnect uses the
+  withdrawal sequence to match the server cursor. The web history shows
+  the withdrawal in both languages.
+  `cargo test --locked -p akaito-protocol`, daemon driver, journal, runner,
+  Codex, link and store tests, server daemon suites and HTTP tests and
+  `bun run test approvals.spec.ts client.spec.ts data.spec.ts labels.spec.ts threads.spec.ts`
+  cover replay, the next approval, input and start, and stale controls.
+- #4 reproduced a false unknown on a lost continuation reply. Capture
+  idle readiness before revocation on the same sync page. An owner lost
+  on restart still reserves the checkout. Both cases passed with
+  `cargo test --locked -p akaito-daemon --test driver --test journal`.
+- #3 confirmed that direct MCP comments reached dispatch unchanged.
+  One filter handles agent text, summaries and local tool checks. Unsafe
+  commands are declined and unsafe comments get a bilingual retry hint.
+  `cargo test --locked -p akaito-daemon --test codex --test mcp --test fake`
+  passed 60 tests. One earlier elicitation timeout passed 12 repeats.
+- #5 a second process on the same port invalidated the live daemon.
+  Bind first and hold a data directory lock across the lifetime of
+  upgraded sockets. Same-port and alternate-port launches now fail
+  without interrupting polling. `cargo test --locked -p akaito-server
+  --lib --test daemon_link --test http` passed.
+- #6 reproduced failure after pinning with no receipt and with an empty
+  private receipt. On explicit Continue, reuse that base only before the
+  one-way Git creation claim and after checking all paths. Older pinned
+  checkouts have no proof that creation never started, so the upgrade
+  treats them as claimed. `cargo test --locked -p akaito-daemon --test git
+  --test store --test runner` passed, including missing and partial work.
+- #7 reproduced a mention starting a worker after Stop. Thread comments
+  keep their no-start and no-delivery intent through polling and retries.
+  Explain that later turns may see the history. Server tests daemon_queue,
+  product_contract, product_issues and product_scope passed along with
+  `bun run test threads.spec.ts client.spec.ts data.spec.ts`.
+- #6 independent review found that SQLite could replace a NULL claim
+  with its default. A regression failed on UPDATE OR REPLACE. Use IS NOT
+  to preserve the claim. `cargo test --locked -p akaito-daemon --test git --test store` passed.
+- #8 reproduced stale replacement, closure and settings writes. The web
+  sends the reviewed values. The server checks them under the writer
+  lock after replay lookup. General actions remain available.
+  `cargo test --locked -p akaito-server --test daemon_queue --test product_contract --test product_issues --test product_scope --test product_departments`
+  and `bun run test approvals.spec.ts client.spec.ts dialogs.spec.ts setup.spec.ts` passed.
+- #9 reproduced a lost draft and changed retry key on a temporary 503.
+  Hide and pause until the same membership is verified. Discard on
+  identity loss or malformed data. Format, lint, typecheck and
+  `bun run test entry.spec.ts workspace.spec.ts data.spec.ts threads.spec.ts` passed.
+- #10 `./scripts/check-release.js` rejected the old tag-only release
+  condition. The new push-and-tag guard passed that check, actionlint,
+  Prettier, oxlint and `sh -n scripts/check`. No workflow dispatched.
+- #12 the CLI initially rejected stdin and setup placed the code in
+  argv. Default examples and test drivers now use bounded --stdin.
+  Keep positional support for compatibility. `cargo test --locked -p akaito-daemon --test cli`,
+  `bun run test setup.spec.ts -g 'welcome|pairing'` and six fake
+  integrations passed. The live harness was typechecked only.
+- #13 inactive workspaces retained expired codes. Index expiry and
+  unused codes and remove up to 64 oldest expired rows per issuance.
+  Preserve unexpired digests. `cargo test --locked -p akaito-server --test http --test daemon_schema --test daemon_machines` passed.
+- #14 reproduced numeric overflow and a stuck progress cursor. Send
+  counts above the JS safe range as canonical decimal strings. Reject
+  malformed and out-of-range values. `cargo test --locked -p akaito-server --test daemon_convert --test daemon_contract --test http` and
+  `bun run test data.spec.ts client.spec.ts setup.spec.ts` passed.
+- Worker attribution failed on an intentionally wrong author and run
+  trailer. The fake worker now follows the actual prompt in a disposable
+  worktree. Check the commit object against the local identity and all
+  three UUIDs. `cargo test --locked -p akaito-daemon --lib --test runner --test runtime_contract`
+  passed. This does not establish live model behavior.
+- The old race test passed with the write notification removed. Under
+  the same mutation the new write-only case failed and coalescing still
+  passed. Restored the notification. `bun run test data.spec.ts` passed.
+- Independent review requested wiring and reconnect checks. Disconnecting
+  the adapter context from its owner failed the new assertion. Restored
+  the link and exercised Stop, revoked authority and both sides of a
+  lost withdrawal acknowledgement. `cargo test --locked -p akaito-daemon --lib --test driver --test codex --test runner` passed.
+- #2 follow-up. A full native stdin blocked withdrawal, and a split
+  resolution yielded a false accept. Prioritize complete or partial
+  incoming frames and revalidate before the atomic decision write.
+  `cargo test --locked -p akaito-daemon --lib --test driver --test codex --test runner`
+  passed. Independent review found no further blocker. Codex only
+  supplies an ID, so a resolution first observable after the write
+  remains indistinguishable from its confirmation.
+- Three scripted negative controls previously passed with buffered text,
+  a denied file write or cancellation before execution. All three now
+  fail. A disposable local sleep held and released the expected lock.
+  `cargo test --locked -p akaito-daemon --test codex` passed, including a
+  delta read before item completion. Web format, lint and typecheck
+  passed. The opt-in real Codex test was **not run** by instruction.
+- The schema allowed two active home runs across runtime sessions.
+  Added a partial unique index that includes unknown ownership. A
+  populated upgrade from migration 9 preserves historical sessions,
+  message targets and integrity. `cargo test --locked -p akaito-server --test product_schema --test daemon_schema --test product_runs --test product_departments --test daemon_queue --test daemon_events` passed.
+- A missing target and a deferred cross-conversation target both
+  succeeded before migration 11. Check deliveries on writes to the
+  message, run or session. Keep the deferred foreign key for either
+  insertion order. Valid populated upgrades and integrity checks passed
+  with `cargo test --locked -p akaito-server --test product_schema --test daemon_events --test daemon_schema --test product_issues --test daemon_queue --test product_views --test product_runs`.
+
+### Review gate
+
+**Passed, exit 0.** With a private `TMPDIR` from `mktemp -d /tmp/ak.XXXX`,
+`CARGO_BUILD_JOBS=3 RUST_TEST_THREADS=3 AKAITO_TEST_PORT=43276 ./scripts/check`
+passed formatting, lint, builds, 412 Rust tests, 147 web tests and 6
+fake integrations. The direct rerun held the same exclusive Cargo lock.
+`git diff --check` and `bash -n` on the Bash examples in both READMEs
+and the daemon guide passed.
+
+- The first `./scripts/check` stopped on a scripted-peer timeout in
+  `preserves_terminal_status_and_answer_without_native_error_details`.
+  Eight isolated repeats passed. Limited Rust test concurrency to three
+  for this shared machine. No deadlines changed or tests excluded.
+- The next run reached the final integration summary with every suite
+  passing. A zsh wrapper then failed while recording the exit status.
+- The independent reviewer checked approvals, cancellation, continuation
+  recovery and checkout claims. The extra claim and partial-frame cases
+  above cover the issues raised in review.
+- Q7 proposes retention rules for #11. Q8 leaves bundled notices for the
+  owner. No retention, packaging identity or
+  history changes. The native clients, real Codex, publishing and the
+  separate notices inventory are outside this verification.
+
 ## Android motion · 2026-12-27 · partial
 
 - S10 benchmark (release settings, debug signature, same ID), Backend #2.

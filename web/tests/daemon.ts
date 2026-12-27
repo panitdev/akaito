@@ -75,16 +75,17 @@ async function startDaemon(
   const cli = (args: string[], dir = data) =>
     spawnSync(binary, args, {
       cwd: repo,
+      input: args[0] === "pair" ? code : undefined,
       env: { ...env, AKAITO_DAEMON_DIR: dir },
       timeout,
       killSignal: "SIGKILL",
       encoding: "utf8",
     });
-  expect(cli(["pair", code]).status, "pair").toBe(0);
+  expect(cli(["pair", "--stdin"]).status, "pair").toBe(0);
   expect((await lstat(data)).mode & 0o7777).toBe(0o700);
   expect((await lstat(join(data, "daemon.db"))).mode & 0o7777).toBe(0o600);
   // A second directory forces server redemption instead of the local pairing guard.
-  const replay = cli(["pair", code], join(root, "second"));
+  const replay = cli(["pair", "--stdin"], join(root, "second"));
   expect(replay.status).toBe(1);
   expect(replay.stderr.startsWith("Request a new pairing code.")).toBe(true);
   expect(cli(["repo", "add", "."]).status, "repo add").toBe(0);

@@ -102,6 +102,13 @@ object_input! {
             #[serde(deserialize_with = "departments::replacement")]
             settings: DepartmentSettings,
         },
+        SaveDepartment {
+            department_id: Uuid,
+            #[serde(deserialize_with = "departments::replacement")]
+            expected_settings: DepartmentSettings,
+            #[serde(deserialize_with = "departments::replacement")]
+            settings: DepartmentSettings,
+        },
         Chat {
             department_id: Uuid,
             #[serde(deserialize_with = "message_body")]
@@ -120,10 +127,24 @@ object_input! {
             #[serde(deserialize_with = "message_body")]
             body: String,
         },
+        ThreadComment {
+            issue_id: Uuid,
+            #[serde(deserialize_with = "message_body")]
+            body: String,
+        },
         StartIssue {
             issue_id: Uuid,
             #[serde(default)]
             fresh: bool,
+        },
+        StartFresh {
+            issue_id: Uuid,
+            expected_worker_id: Uuid,
+        },
+        MarkDone {
+            issue_id: Uuid,
+            #[serde(deserialize_with = "Deserialize::deserialize")]
+            reviewed_run_id: Option<Uuid>,
         },
         SetStatus {
             issue_id: Uuid,

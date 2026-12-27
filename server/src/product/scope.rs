@@ -123,6 +123,7 @@ impl Scope {
         let mut scope = Self::owner(tx, identity, workspace_id).await?;
         match action {
             HumanAction::CreateDepartment { settings }
+            | HumanAction::SaveDepartment { settings, .. }
             | HumanAction::UpdateDepartment { settings, .. } => {
                 let revoked: bool = sqlx::query_scalar(
                     "SELECT d.revoked_at IS NOT NULL FROM repository r
@@ -133,7 +134,9 @@ impl Scope {
                 .bind(settings.repository_id.to_string())
                 .fetch_one(&mut *scope.tx)
                 .await?;
-                if let HumanAction::UpdateDepartment { department_id, .. } = action {
+                if let HumanAction::UpdateDepartment { department_id, .. }
+                | HumanAction::SaveDepartment { department_id, .. } = action
+                {
                     scope.department(*department_id).await?;
                 }
                 // A lost response may still be retrieved after revocation,
@@ -156,11 +159,63 @@ impl Scope {
                 scope.check_origin(&department_id.to_string()).await?;
             }
             HumanAction::Comment { issue_id, .. }
+            | HumanAction::ThreadComment { issue_id, .. }
             | HumanAction::StartIssue { issue_id, .. }
+            | HumanAction::StartFresh { issue_id, .. }
+            | HumanAction::MarkDone { issue_id, .. }
             | HumanAction::SetStatus { issue_id, .. } => scope.issue(*issue_id).await?,
             HumanAction::StopRun { target_run_id } => scope.target_run(*target_run_id).await?,
         }
-        scope.receipt(key, action).await
+
+        // A committed retry returns its original receipt even if the first
+        // write itself changed the target. New writes check the reviewed
+        // state under the same writer lock that protects the mutation.
+        let mut authorized = scope.receipt(key, action).await?;
+        let Authorized::Execute(scope) = &mut authorized else {
+            return Ok(authorized);
+        };
+        let current: bool = match action {
+            HumanAction::StartFresh { issue_id, expected_worker_id } => sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM actor WHERE workspace_id = ? AND issue_id = ?
+                    AND kind = 'worker' AND retired_at IS NULL AND id = ?)",
+            )
+            .bind(&scope.workspace_id)
+            .bind(issue_id.to_string())
+            .bind(expected_worker_id.to_string())
+            .fetch_one(&mut *scope.tx)
+            .await?,
+            HumanAction::MarkDone { issue_id, reviewed_run_id } => sqlx::query_scalar(
+                "SELECT i.status = 'in_review' AND r.id IS ?3
+                    AND (r.id IS NULL OR r.status IN ('succeeded','failed','interrupted','canceled'))
+                 FROM issue i LEFT JOIN run r ON r.workspace_id = i.workspace_id AND r.issue_id = i.id
+                 WHERE i.workspace_id = ?1 AND i.id = ?2 ORDER BY r.seq DESC LIMIT 1",
+            )
+            .bind(&scope.workspace_id)
+            .bind(issue_id.to_string())
+            .bind(reviewed_run_id.map(|id|id.to_string()))
+            .fetch_one(&mut *scope.tx)
+            .await?,
+            HumanAction::SaveDepartment { department_id, expected_settings: old, .. } => sqlx::query_scalar(
+                "SELECT d.name = ?3 AND (CASE WHEN a.name_overridden THEN a.name END) IS ?4
+                    AND d.repository_id = ?5 AND d.runtime = ?6 AND d.run_limit = ?7
+                 FROM department d JOIN actor a ON a.workspace_id = d.workspace_id AND a.id = d.coordinator_id
+                 WHERE d.workspace_id = ?1 AND d.id = ?2",
+            )
+            .bind(&scope.workspace_id)
+            .bind(department_id.to_string())
+            .bind(&old.name)
+            .bind(&old.coordinator_name)
+            .bind(old.repository_id.to_string())
+            .bind(old.runtime)
+            .bind(old.run_limit.get())
+            .fetch_one(&mut *scope.tx)
+            .await?,
+            _ => true,
+        };
+        if !current {
+            return Err(ErrorCode::IdempotencyConflict);
+        }
+        Ok(authorized)
     }
 
     pub async fn agent(

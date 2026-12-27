@@ -111,6 +111,15 @@ pub async fn router(
             "Keep AKAITO_DATA_DIR outside AKAITO_WEB_DIR. AKAITO_WEB_DIR 밖에 AKAITO_DATA_DIR을 지정하세요.",
         );
     }
+    // Hold the instance lock for the router and any upgraded sockets.
+    // A second listener on another port must not clear the first one's links.
+    let instance = std::fs::File::options()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(data.join("server.lock"))
+        .map_err(|_| DATA_ERROR)?;
+    instance.try_lock().map_err(|_| "Cannot lock AKAITO_DATA_DIR. Check for another running server. AKAITO_DATA_DIR을 잠글 수 없습니다. 실행 중인 다른 서버를 확인하세요.")?;
     let pool = open_database(data.join("app.db")).await.map_err(
         |_| "Cannot open workspace database. 워크스페이스 데이터베이스를 열 수 없습니다.",
     )?;
@@ -131,7 +140,7 @@ pub async fn router(
     Ok(Router::new()
         .nest("/api", api)
         .nest("/auth", browser)
-        .merge(daemon::link::routes(pool))
+        .merge(daemon::link::routes(pool, instance))
         .route_service("/", ServeFile::new(&index))
         .route_service("/index.html", ServeFile::new(index))
         .nest_service("/assets", ServeDir::new(assets))
