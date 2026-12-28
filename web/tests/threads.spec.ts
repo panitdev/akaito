@@ -387,3 +387,34 @@ test("a comment submitted while stopping stays in the thread on retry after Stop
   );
   await expect(draft).toHaveAccessibleDescription(/Mention.*continue/);
 });
+
+test.describe("reply that starts hidden", () => {
+  test.use({ reducedMotion: "no-preference" });
+  test("a finished turn shows its answer at full width", async ({
+    page,
+    scene,
+  }) => {
+    const { attempts, messages } = scene.data.departments[0].thread;
+    const run = attempts.items.at(-1)!;
+    const reply = messages.items.findLast((m) => m.run_id === run.id)!;
+    const done = { status: run.status, ended_at: run.ended_at };
+    messages.items = messages.items.filter((m) => m !== reply);
+    Object.assign(run, { status: "running", ended_at: null });
+    await scene.goto("home");
+    const answer = page.locator('[data-slot="agent-reply"]').last();
+    // The open activity list stands in for the answer while the turn runs.
+    await expect(answer).toHaveAttribute("data-fresh", "true");
+    await expect(answer).toBeHidden();
+
+    reply.body = "The answer needs enough words to fill more than one line. "
+      .repeat(4)
+      .trim();
+    Object.assign(run, done);
+    messages.items.push(reply);
+    await expect(answer).toContainText(reply.body, { timeout: 10_000 });
+    const size = () =>
+      answer.evaluate((e) => ({ w: e.offsetWidth, h: e.offsetHeight }));
+    await expect.poll(async () => (await size()).w).toBeGreaterThan(300);
+    expect((await size()).h).toBeLessThan(80);
+  });
+});

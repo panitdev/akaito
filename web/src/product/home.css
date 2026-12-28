@@ -89,9 +89,16 @@
   padding: var(--s2) var(--s4);
   line-height: inherit;
 }
+/* Charlotte sizes the reply to its content. Measure the content against the turn,
+   never the reply, or a reply that starts hidden keeps a width of zero. */
+.home .cui-chat-prose > div {
+  max-width: 100cqi;
+}
+.home .cui-chat-prose {
+  max-width: 100%;
+}
 .home .cui-chat-prose,
 .home .cui-chat-prose > div {
-  max-width: 100%;
   border-radius: 0;
   padding: 0;
   line-height: inherit;
