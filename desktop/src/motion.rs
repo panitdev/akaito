@@ -34,6 +34,7 @@ pub struct Motion {
     arrival: HashMap<Uuid, (Instant, Rc<Cell<f32>>)>,
     pub reduced: bool,
     pub repaint: Cell<bool>,
+    logo: super::logo::Pen,
 }
 impl Motion {
     pub fn approvals(&mut self, old: &HashMap<Uuid, Progress>, new: &HashMap<Uuid, Progress>) {
@@ -50,6 +51,14 @@ impl Motion {
                 }
             }
         }
+    }
+    /// The frame of the logo to paint, or None once it is finished.
+    pub fn logo(&mut self) -> Option<f32> {
+        let frame = self.logo.advance(Instant::now(), self.reduced);
+        if frame.is_some() {
+            self.repaint.set(true)
+        }
+        frame
     }
     fn elapsed(&self, start: Instant, ms: f32) -> f32 {
         if self.reduced {
