@@ -183,9 +183,11 @@ number or a row here needs the owner's approval.
 Started on 2026-12-28 after the owner found the web layout and motion crude.
 Draft until the owner accepts it. The desktop app does not change.
 
-`web.html` is the draft: `#home`, `#BA-12` (an open issue), `#issues`, `#inbox`.
+`web.html` is the draft: `#home`, `#BA-12` (an open issue), `#issues`, `#inbox`,
+`#settings`, `#settings-key` (no key yet), `#settings-machine`, `#keys` and
+`#wake`.
 Its CSS variables are the values. It shows direction, not every state; machines,
-settings, welcome, dialogs and all the states below use the same parts. The
+welcome, dialogs and all the states below use the same parts. The
 rules for red, amber, actor shapes, status labels, wording, widths, keyboard
 use and reduced motion still apply.
 
@@ -209,6 +211,16 @@ use and reduced motion still apply.
   same box and round send button.
 - **Phone width.** The issue has a back arrow. Chat shows an "Issues" button with
   a count.
+
+- **Settings** are three parts: department, coordinator, worker. The coordinator's
+  place is a choice between the machine's name and the server, each with one line
+  on what it can and cannot do. Provider and model appear under it only for the
+  server. Without a key, the key field takes the model's place.
+- **API keys** belong to the workspace and are managed in one dialog, opened from
+  the settings. A saved key is never shown, not even in part.
+- **A promised wake-up** is one quiet line on top of the composer with Cancel. It
+  goes when the coordinator wakes. If it expires or the machine is removed, the
+  line says so until the next message.
 
 ### Web motion acceptance
 
