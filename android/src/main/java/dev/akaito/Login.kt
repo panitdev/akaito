@@ -66,7 +66,7 @@ fun SignIn(session: Session) {
     val addressError = problem == Problem.InvalidOrigin || problem == Problem.Offline
     val next = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next)
     Form(centered = true) {
-        Ink("Akaito", Modifier.semantics { heading() }, Type.title)
+        Wordmark(Modifier.semantics { heading() })
         FormInput(
             url,
             t("Server", "서버"),
