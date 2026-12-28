@@ -3,7 +3,8 @@ import data from "./brand/wordmark.json";
 
 // The logo, written once by a pen when the sign-in screen opens. For every
 // stroke, brand/wordmark.json holds the line the pen follows and how far the
-// ink has come on each frame. The Android and desktop apps paint the same file.
+// ink has come on each frame. `seconds` there sets how long the whole takes.
+// The Android and desktop apps paint the same file.
 
 type Line = {
   x: number[];
@@ -122,23 +123,7 @@ const strokes = data.strokes.map((source) => ({
   /** The outline, once the pen has moved on. */
   written: undefined as Path2D | undefined,
 }));
-const thread = { ...stroke(data.thread), wave: data.thread.wave };
-
-/** The red crossbar is pulled across like a thread and comes to rest late. */
-function pulled(frame: number): Line {
-  const { x, y, right, left, at, nx, ny } = thread.line;
-  const wave = sample(thread.wave, frame);
-  const offset = at.map((distance) => {
-    const u = distance / at[at.length - 1];
-    return wave * u * Math.sin(5.2 * u - (3.4 * (frame + 1)) / data.fps);
-  });
-  return line(
-    x.map((value, i) => value + nx[i] * offset[i]),
-    y.map((value, i) => value + ny[i] * offset[i]),
-    right,
-    left,
-  );
-}
+const thread = stroke(data.thread);
 
 type Colors = { ink: string; thread: string };
 
@@ -181,7 +166,7 @@ function paint(context: CanvasRenderingContext2D, frame: number, c: Colors) {
     const path = new Path2D();
     ink(
       path,
-      pulled(pull),
+      thread.line,
       thread.ends.map((table) => sample(table, pull)),
     );
     context.fillStyle = c.thread;
@@ -208,9 +193,10 @@ export function Wordmark() {
     let last: number | undefined;
     let frame = 0;
     const step = (now: number) => {
-      // A late frame slows the pen down rather than making it jump.
+      // After a pause the pen goes on from where it was.
       if (last !== undefined)
-        frame += (Math.min(now - last, 34) * data.fps) / 1000;
+        frame +=
+          (Math.min(now - last, 100) / 1000) * (data.frames / data.seconds);
       last = now;
       if (frame >= data.frames || reducedMotion.matches) {
         setWriting(false);

@@ -131,6 +131,18 @@ refresh, real devices and other browser engines have no separate motion trace.
   at once) and sign-in with a bare username passed. With that server stopped the
   API returned 503. Native apps cannot enter a second factor yet.
 
+## Sign-in logo duration · 2026-12-28
+
+- The owner found 6.9 s too slow and asked for a duration setting. `seconds` in
+  `web/src/brand/wordmark.json` sets it for all three apps, now at 3.
+- A frame used to count for at most 34 ms, which stretched the logo below 30
+  frames a second. In a debug build with a software renderer 3 s took 4.1 s. The
+  limit is now 100 ms, and the same build took 3.0 s (Xvfb, 15 captures a second).
+- The owner saw the finished part of the red thread move. It had a deliberate
+  sway of up to 3 px, which is gone: ink on the page now stays where it is.
+- Not verified: the new length watched by a person on a phone, in a browser or
+  on a real desktop.
+
 ## Sign-in logo · 2026-12-28
 
 - Owner decision: the wordmark is written once on the sign-in screens of web,
