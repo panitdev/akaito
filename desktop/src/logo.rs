@@ -17,8 +17,6 @@ struct Source {
     ends: [Vec<i32>; 4],
     #[serde(default)]
     fills: Vec<Fill>,
-    #[serde(default)]
-    wave: Vec<f32>,
 }
 #[derive(Deserialize)]
 struct Fill {
@@ -39,7 +37,8 @@ struct Art {
 }
 #[derive(Deserialize)]
 struct Data {
-    fps: f32,
+    /// How long the whole takes.
+    seconds: f32,
     frames: usize,
     #[serde(rename = "box")]
     view: [f32; 4],
@@ -94,7 +93,6 @@ struct Stroke {
     line: Line,
     ends: [Vec<f32>; 4],
     fills: Vec<Fill>,
-    wave: Vec<f32>,
 }
 impl From<Source> for Stroke {
     fn from(source: Source) -> Self {
@@ -116,13 +114,12 @@ impl From<Source> for Stroke {
             line: Line::new(pairs(x, y), pairs(right, left)),
             ends: source.ends.map(lengths),
             fills: source.fills,
-            wave: source.wave,
         }
     }
 }
 
 struct Logo {
-    fps: f32,
+    seconds: f32,
     frames: usize,
     view: [f32; 4],
     strokes: Vec<Stroke>,
@@ -136,7 +133,7 @@ static LOGO: LazyLock<Logo> = LazyLock::new(|| {
     let data: Data =
         serde_json::from_str(include_str!("../../web/src/brand/wordmark.json")).unwrap();
     Logo {
-        fps: data.fps,
+        seconds: data.seconds,
         frames: data.frames,
         view: data.view,
         strokes: data.strokes.into_iter().map(Stroke::from).collect(),
@@ -249,20 +246,6 @@ struct Shape {
 }
 
 impl Logo {
-    /// The red crossbar is pulled across like a thread and comes to rest late.
-    fn pulled(&self, frame: f32) -> Line {
-        let line = &self.thread.line;
-        let wave = sample(&self.thread.wave, frame);
-        let points = (0..line.at.len()).map(|i| {
-            let u = line.at[i] / line.length();
-            let offset = wave * u * (5.2 * u - 3.4 * (frame + 1.) / self.fps).sin();
-            let [x, y] = line.points[i];
-            let [nx, ny] = line.normals[i];
-            [x + nx * offset, y + ny * offset]
-        });
-        Line::new(points.collect(), line.reach.clone())
-    }
-
     /// Everything to paint, back to front. Without a frame, the drawn logo: the
     /// last frame lies on it to within a fraction of a pixel.
     fn shapes(&self, frame: Option<f32>) -> Vec<Shape> {
@@ -306,7 +289,7 @@ impl Logo {
         }
         let since = frame - self.thread.start as f32;
         if since >= 0.
-            && let Some(outline) = ink(&self.pulled(since), ends(&self.thread, since))
+            && let Some(outline) = ink(&self.thread.line, ends(&self.thread, since))
         {
             shapes.push(shape(true, false, vec![outline]));
         }
@@ -326,9 +309,10 @@ impl Pen {
         if reduced {
             self.frame = LOGO.frames as f32;
         } else if let Some(seen) = self.seen {
-            // A late frame slows the pen down rather than making it jump.
+            // After a pause the pen goes on from where it was.
             let passed = now.saturating_duration_since(seen);
-            self.frame += passed.min(Duration::from_millis(34)).as_secs_f32() * LOGO.fps;
+            self.frame += passed.min(Duration::from_millis(100)).as_secs_f32()
+                * (LOGO.frames as f32 / LOGO.seconds);
         }
         self.seen = Some(now);
         (self.frame < LOGO.frames as f32).then_some(self.frame)
@@ -410,19 +394,43 @@ mod tests {
     }
 
     #[test]
+    fn ink_on_the_page_stays_where_it_is() {
+        let thread = |frame: usize| -> Vec<Point2> {
+            let shapes = LOGO.shapes(Some(frame as f32));
+            let shapes = shapes.into_iter().filter(|s| s.thread);
+            shapes.flat_map(|s| s.contours).flatten().collect()
+        };
+        let mut kept = 0;
+        for frame in 300..LOGO.frames {
+            let (before, after) = (thread(frame - 1), thread(frame));
+            let tip = before.iter().fold(0f32, |x, p| x.max(p[0]));
+            // The nib is at most 43 units long. Behind it nothing moves.
+            for point in before.iter().filter(|p| p[0] < tip - 45.) {
+                let gap = |p: &Point2| (p[0] - point[0]).hypot(p[1] - point[1]);
+                let nearest = after.iter().map(gap).fold(f32::MAX, f32::min);
+                assert!(nearest < 0.01, "{frame}: {point:?} moved {nearest}");
+                kept += 1;
+            }
+        }
+        assert!(kept > 1000);
+    }
+
+    #[test]
     fn the_pen_runs_once_and_does_not_skip() {
         let mut pen = Pen::default();
         let mut now = Instant::now();
         assert_eq!(pen.advance(now, false), Some(0.));
         // A pause in the middle does not skip ahead.
         now += Duration::from_secs(5);
-        assert!(pen.advance(now, false).unwrap() < 3.);
+        assert!(pen.advance(now, false).unwrap() < LOGO.frames as f32 / 20.);
         let mut frames = 0;
         while pen.advance(now, false).is_some() {
             now += Duration::from_millis(16);
             frames += 1;
         }
-        assert!((400..450).contains(&frames), "{frames}");
+        // The pause counted for 100 ms.
+        let seconds = 0.1 + frames as f32 * 0.016;
+        assert!((seconds - LOGO.seconds).abs() < 0.05, "{seconds}");
         assert_eq!(pen.advance(now, false), None);
     }
 

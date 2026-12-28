@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
 
 const firstIdentity = "01943c4b-fdeb-74e6-b315-703e5601a857";
 const secondIdentity = "24d6fb76-349b-45eb-993c-6c413bb08c4f";
@@ -9,6 +10,9 @@ const user = {
 const password = "test-only-phrase";
 const cookie = "pyratite_session=browser-fixture";
 const endpoint = "/auth/v1/";
+const { seconds } = JSON.parse(
+  readFileSync(new URL("../src/brand/wordmark.json", import.meta.url), "utf8"),
+);
 
 test.beforeEach(async ({ page, baseURL }) => {
   let number = 0;
@@ -499,12 +503,12 @@ test("the logo is written once and never holds up the form", async ({
 }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(1000);
   await page.goto("/");
   const logo = page.getByRole("img", { name: "Akaito" });
   const canvas = page.locator(".wordmark canvas");
   const field = page.getByLabel("Username or email");
   await expect(field).toBeEditable();
-  await page.clock.pauseAt(60_000);
   const place = await field.boundingBox();
 
   const ink = () =>
@@ -522,28 +526,30 @@ test("the logo is written once and never holds up the form", async ({
       return { all, red };
     });
   const seen = [await ink()];
-  const write = async (seconds: number) => {
-    await page.clock.runFor(seconds * 1000);
+  // Steps are shares of the whole animation, however long it is set to take.
+  const run = (share: number) => page.clock.runFor(share * seconds * 1000);
+  const write = async (share: number) => {
+    await run(share);
     seen.push(await ink());
   };
 
-  await write(1);
+  await write(0.145);
   await field.fill(user.username);
-  await write(1);
+  await write(0.145);
   expect(await field.boundingBox()).toEqual(place);
   // The next step of the form leaves the pen where it was.
   await field.press("Enter");
   await expect(page.getByLabel("Password")).toBeFocused();
-  await write(1);
-  await write(1);
+  await write(0.145);
+  await write(0.145);
   expect(seen.at(-1)!.red).toBe(0);
-  await write(1.5);
+  await write(0.215);
   expect(seen.at(-1)!.red).toBeGreaterThan(50);
   for (let i = 1; i < seen.length; i++)
     expect(seen[i].all).toBeGreaterThan(seen[i - 1].all);
   await expect(logo).toHaveCSS("opacity", "0");
 
-  await page.clock.runFor(2000);
+  await run(0.3);
   await expect(canvas).toHaveCount(0);
   await expect(logo).toHaveCSS("opacity", "1");
   await page.getByRole("button", { name: "Change account" }).click();
