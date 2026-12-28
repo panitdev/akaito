@@ -17,6 +17,7 @@ import {
 } from "react";
 import { Loading, Problem } from "./feedback";
 import { text } from "./text";
+import { Wordmark } from "./wordmark";
 
 // A failed module may be cached for the document's lifetime. Reload the same
 // link only on request, without exposing the account or retrying a write.
@@ -298,6 +299,7 @@ function SignIn({ onComplete }: SignInProps) {
   });
   return (
     <AuthRoot controller={controller}>
+      <Wordmark />
       <Steps open={open} onComplete={onComplete} />
     </AuthRoot>
   );
