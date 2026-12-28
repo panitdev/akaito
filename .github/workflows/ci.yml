@@ -141,6 +141,14 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # Panit runs whatever is pushed here, so try the image first.
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: akaito:check
+          cache-from: type=gha
+      - run: scripts/check-image.sh akaito:check
       - uses: docker/build-push-action@v6
         with:
           context: .

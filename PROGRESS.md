@@ -12,6 +12,10 @@
   container. The database stayed at 0011 and the server was rolled back.
   Temporary tables now stay in memory. The failure and the fix were both
   reproduced with a copy of the production database and `/` read-only.
+- CI now starts the image with production's limits before pushing it
+  (`scripts/check-image.sh`). The check rejects the image that failed in
+  production and one without certificates, and accepts the current one. It
+  starts with an empty database, so it does not test migrating existing rows.
 - Migration 0012 kept every row in a copy of the production database. The only
   difference was `daemon.connection_id`, which each server start clears.
 
