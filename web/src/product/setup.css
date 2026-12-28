@@ -145,6 +145,11 @@
 .product.key-dialog label {
   font: var(--quiet);
   font-weight: 500;
+  color: inherit;
+}
+/* Align Charlotte's input with its select: same gap, same outer height. */
+.product .setup-settings .field div:has(> label) {
+  margin-bottom: var(--s1);
 }
 .product .setup-settings .field .group {
   width: 100%;
@@ -336,6 +341,10 @@
 @media (min-width: 821px) {
   .product .setup-settings .field [data-slot="select-trigger"] {
     min-height: 36px;
+  }
+  .product .setup-settings .field .group input {
+    height: 34px;
+    min-height: 0;
   }
 }
 .key-shell[data-vaul-drawer]::after {
