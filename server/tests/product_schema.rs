@@ -821,3 +821,16 @@ async fn builtin_upgrade_preserves_0011() {
         sqlx::query(q).execute(&mut db).await.expect_err(q);
     }
 }
+
+// Production runs on a read-only file system, so a migration that uses a
+// temporary table fails when SQLite tries to create a file for it.
+#[tokio::test]
+async fn temporary_tables_need_no_writable_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = open_database(dir.path().join("app.db")).await.unwrap();
+    let store: i64 = sqlx::query_scalar("PRAGMA temp_store")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(store, 2);
+}

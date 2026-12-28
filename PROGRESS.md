@@ -7,6 +7,11 @@
 - The image had no root certificates, so every provider call failed. With
   `ca-certificates`, a fake key sent from the image's file system changed from
   `provider_unreachable` to `key_rejected` for both OpenAI and Anthropic.
+- The first deployment took the site down: migration 0012 uses temporary
+  tables, and SQLite could not create a file for them in the read-only
+  container. The database stayed at 0011 and the server was rolled back.
+  Temporary tables now stay in memory. The failure and the fix were both
+  reproduced with a copy of the production database and `/` read-only.
 - Migration 0012 kept every row in a copy of the production database. The only
   difference was `daemon.connection_id`, which each server start clears.
 

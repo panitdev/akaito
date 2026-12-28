@@ -32,6 +32,8 @@ pub async fn open_database(path: impl AsRef<Path>) -> Result<SqlitePool, sqlx::E
         .create_if_missing(true)
         .foreign_keys(true)
         .pragma("recursive_triggers", "ON")
+        // The container has no writable temporary directory for migrations.
+        .pragma("temp_store", "MEMORY")
         .journal_mode(SqliteJournalMode::Wal);
     let pool = SqlitePool::connect_with(options).await?;
     sqlx::migrate!().run(&pool).await?;
