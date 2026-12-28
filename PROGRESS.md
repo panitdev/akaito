@@ -1,5 +1,22 @@
 # Akaito progress
 
+## Sign-in logo · 2026-12-28
+
+- Owner decision: the wordmark is written once on the sign-in screens of web,
+  Android and desktop, with its red thread. `design/DESIGN.md` now allows the
+  thread there; see "Sign-in logo".
+- All three apps paint `web/src/brand/wordmark.json`. It lives under `web/`
+  because the image build copies only that folder. The script that bakes it
+  from the artwork is not in this repository.
+- CI run 52192570680 on `80f8c8d`: Rust, web (150 browser and 6 integration
+  tests), desktop (11 tests) and Android passed. Android first failed while
+  Robolectric downloaded its API 30 image. The same commit passed on the one
+  re-run.
+- The desktop app ran in Xvfb in light mode. Its frames went from the first
+  stroke to the finished logo, and the form did not move.
+- Not verified: a phone, a browser window or the owner's desktop watched by a
+  person, frame times on any of them, and the desktop app in dark mode.
+
 ## Background service · 2026-12-28
 
 - Owner decision: `akaito service install` registers and starts a systemd user
