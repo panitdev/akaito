@@ -98,7 +98,7 @@ test("chat stays available through worker approval, stop, continuation and revie
     `Backend started this and assigned ${worker.name}`,
   );
   await expect(pane).toContainText(
-    `worker in Backend · for ${owner.account.name}`,
+    `worker in Backend for ${owner.account.name}`,
   );
   await expect(approval).toContainText(worker.name);
 
