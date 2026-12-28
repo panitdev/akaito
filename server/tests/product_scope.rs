@@ -86,6 +86,7 @@ async fn owners_cannot_cross_workspace_boundaries_even_with_a_shared_identity() 
 
     let settings = |repository_id| DepartmentSettings {
         name: "Team".into(),
+        coordinator: None,
         coordinator_name: None,
         repository_id,
         runtime: Runtime::Fake,

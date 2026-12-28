@@ -203,7 +203,7 @@ pub(super) async fn close_pending(
 pub async fn finish_run(
     tx: &mut Transaction<'_, Sqlite>,
     workspace_id: Uuid,
-    daemon_id: Uuid,
+    daemon_id: impl Into<Option<Uuid>>,
     run_id: Uuid,
     status: RunStatus,
     native_stop_reason: Option<&str>,
@@ -217,7 +217,7 @@ pub async fn finish_run(
         return Err(ErrorCode::InvalidInput);
     }
     let workspace_id = workspace_id.to_string();
-    let daemon_id = daemon_id.to_string();
+    let daemon_id = daemon_id.into().map(|id| id.to_string());
     let run_id = run_id.to_string();
     let target = sqlx::query(
         "SELECT r.department_id, r.issue_id, r.actor_id, r.initiated_by, r.status,
@@ -227,7 +227,7 @@ pub async fn finish_run(
          JOIN runtime_session s ON s.workspace_id = r.workspace_id AND s.id = r.session_id
          JOIN department d ON d.workspace_id = r.workspace_id AND d.id = r.department_id
          JOIN workspace w ON w.workspace_id = r.workspace_id
-         WHERE r.workspace_id = ? AND r.daemon_id = ? AND r.id = ?",
+         WHERE r.workspace_id = ? AND r.daemon_id IS ? AND r.id = ?",
     )
     .bind(&workspace_id)
     .bind(&daemon_id)
@@ -269,7 +269,7 @@ pub async fn finish_run(
     close_pending(tx, &workspace_id, &run_id, now).await?;
     sqlx::query(
         "UPDATE run SET status = ?, credential_hash = NULL, native_stop_reason = ?, ended_at = ?
-         WHERE workspace_id = ? AND daemon_id = ? AND id = ?",
+         WHERE workspace_id = ? AND daemon_id IS ? AND id = ?",
     )
     .bind(status)
     .bind(native_stop_reason)
@@ -324,7 +324,7 @@ pub async fn finish_run(
     Ok(Some(result_id))
 }
 
-async fn status_activity(
+pub(crate) async fn status_activity(
     tx: &mut Transaction<'_, Sqlite>,
     workspace_id: &str,
     run_id: &str,

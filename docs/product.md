@@ -17,6 +17,7 @@ be JSON objects. Unknown and duplicate keys are invalid. IDs are UUID strings.
 | `create_department` | `settings`                                                     |
 | `update_department` | `department_id`, `settings`                                    |
 | `save_department`   | `department_id`, `expected_settings`, `settings`               |
+| `cancel_wakeup`     | `department_id`, `request_id`                                 |
 | `chat`              | `department_id`, `body`                                        |
 | `create_issue`      | `department_id`, `title`, `body`, optional `origin_message_id` |
 | `comment`           | `issue_id`, `body`                                             |
@@ -54,7 +55,8 @@ matching receipt. A retry with the original payload and key still returns
 that receipt. The general `update_department`, `start_issue` and `set_status`
 actions do not check a previous snapshot.
 
-Updates replace all five settings. Send an existing override to keep it
+Updates replace the five original settings. The optional
+[`coordinator` selection](server-coordinator.md) survives omission. Send an existing override to keep it
 through a rename. A blank or null coordinator name follows the department
 name. Only creation allows omitting `coordinator_name` and `run_limit`,
 defaulting to null and 2. The limit is an integer from 1 through 255.
@@ -95,6 +97,7 @@ run, role or approval. A target ID must be in the caller's authorized scope.
   and body, with at most five issues per run. The server determines the
   origin. The `start_issue`, `comment`, `set_status` and `stop_run` tools use
   the same target fields as human actions. Only humans may request `fresh`.
+- Server coordinators also have [`notify_when_online`](server-coordinator.md).
 - Workers can only `read_issue`, `comment` and `request_review` on their own
   issue. The last takes only `issue_id` and requests `in_review`. Agent
   mentions are for display and never trigger work.

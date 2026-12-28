@@ -1,5 +1,68 @@
 # Akaito progress
 
+## Server coordinator · stage 1 review · 2026-12-28
+
+- OpenAI now uses Responses with storage disabled. The split-stream HTTP
+  stub verifies the path, encrypted reasoning request and replay with a
+  function call and its result. No live provider was contacted.
+- The output cap is 16,384 tokens per call, subject to the remaining run
+  budget. History is limited to 48,000 bytes. After a usage report the
+  agent reserves the measured input plus one token per added byte. The
+  full-history test completes eight tools and a final answer with 35,500
+  of 256,000 tokens left.
+- Text batches flush after 100 ms even on a quiet stream, or at about
+  8 KiB. The agent drains pending text before usage, tools and terminal
+  events. The server accepts buffered text during cancellation while
+  keeping tool authority revoked.
+
+With `TMPDIR=/run/user/1000`, `cargo fmt --all`, `cargo fmt --all -- --check`
+and `cargo clippy --workspace --all-targets --locked -- -D warnings` passed.
+`RUST_TEST_THREADS=2 cargo test --workspace --locked --no-fail-fast`
+passed 437 tests with none ignored. Browser tests were outside this review.
+
+## Server coordinator · stage 1 · 2026-12-28
+
+Implemented the [server API and execution path](docs/server-coordinator.md).
+The agent crate isolates Rig 0.47.2 behind a single module. The first
+workspace test exposed a rustls provider conflict in the daemon HTTPS test.
+The agent now selects the workspace's ring provider and disables automatic
+HTTP retries, redirects and proxies. This keeps the installed daemon and
+protocol unchanged. The lockfile adds 41 external packages including
+platform-specific dependencies and a second version of reqwest.
+
+- Migration 0012 keeps commands machine-only. A generated non-null execution
+  flag binds runs to sessions even when both machine columns are null.
+  `cargo test -p akaito-server --test product_schema builtin_upgrade_preserves_0011`
+  passed against two synthetic workspaces with messages, active and finished
+  attempts, approvals, receipts and acknowledged cursors. All old business
+  column values and explicit index, trigger and view definitions matched.
+  The foreign key check returned no rows.
+- `cargo test --locked -p akaito-agent` passed six tests including local
+  OpenAI and Anthropic HTTP streams, split tool arguments, usage, fixed
+  errors, cancellation, limits and retry boundaries.
+- `cargo test -p akaito-server --locked --lib builtin` passed six tests.
+  BEGIN IMMEDIATE serializes each wake-up decision with home run creation.
+  Tests exercise replacement, flapping, concurrent scans, restart, expiry,
+  cancellation, revocation, switching back, reconnect grace, follow-ups,
+  credential fencing, encrypted storage and workspace isolation.
+- Old clients retain the coordinator actor and can omit the provider
+  selection on update. Provider key writes use owner, CSRF and expected
+  identity checks outside the action receipt path to avoid storing key data.
+  The executor permits eight jobs and one per workspace to isolate slow
+  providers. It shares 16 calls and 256,000 tokens across follow-ups.
+  The input reservation uses serialized bytes as a conservative estimate.
+- With `TMPDIR=/run/user/1000`, `cargo fmt --all -- --check` and
+  `cargo clippy --workspace --all-targets --locked -- -D warnings` passed.
+  `cargo test --workspace --locked --no-fail-fast` passed before the last
+  three tests were added. Two default-concurrency repeats then timed out
+  in the unchanged daemon steering flood test. It passed in isolation
+  with `cargo test --workspace --locked --lib steering_is_fair_under_flood`.
+  The final `RUST_TEST_THREADS=2 ./scripts/check` passed all 434 Rust tests
+  (zero ignored), the build, 163 browser tests and six local integrations.
+- No real provider, live agent, private database, native app or deployment
+  was exercised. Provider stubs and server execution were tested separately.
+  Web settings and live provider trials are later stages.
+
 ## Web layout and motion · 2026-12-28
 
 Implemented the Web draft for owner review. Common 52 px headers, compact

@@ -43,6 +43,7 @@ macro_rules! object_input {
 pub(crate) use object_input;
 
 pub(crate) mod api;
+pub(crate) mod builtin;
 pub mod departments;
 pub mod dispatch;
 pub mod issues;
@@ -109,6 +110,10 @@ object_input! {
             #[serde(deserialize_with = "departments::replacement")]
             settings: DepartmentSettings,
         },
+        CancelWakeup {
+            department_id: Uuid,
+            request_id: Uuid,
+        },
         Chat {
             department_id: Uuid,
             #[serde(deserialize_with = "message_body")]
@@ -160,6 +165,11 @@ object_input! {
 object_input! {
     #[serde(tag = "tool", rename_all = "snake_case", deny_unknown_fields)]
     pub enum Tool {
+        NotifyWhenOnline {
+            #[serde(deserialize_with = "message_body")]
+            note: String,
+            issue_id: Option<Uuid>,
+        },
         ListIssues {
             before: Option<Uuid>,
         },

@@ -21,6 +21,7 @@ use uuid::Uuid;
 fn settings(ws: &TestWorkspace, name: &str, coordinator: Option<&str>) -> DepartmentSettings {
     DepartmentSettings {
         name: name.into(),
+        coordinator: None,
         coordinator_name: coordinator.map(str::to_owned),
         repository_id: ws.repository_id,
         runtime: Runtime::Fake,

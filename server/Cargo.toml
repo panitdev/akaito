@@ -6,6 +6,9 @@ license = "Apache-2.0"
 publish = false
 
 [dependencies]
+akaito-agent = { path = "../agent" }
+ring = "0.17"
+hex = "0.4"
 akaito-protocol = { path = "../protocol" }
 axum = { version = "0.8", features = ["ws"] }
 cookie = "0.18"

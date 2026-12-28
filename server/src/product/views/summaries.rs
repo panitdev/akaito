@@ -11,7 +11,7 @@ use crate::product::{ErrorCode, scope::Scope};
 // Home runs have an empty issue_key. Testing it keeps the live count on
 // the department/status index instead of scanning all non-null issue IDs.
 const DEPARTMENT: &str = "
-    SELECT d.id, d.name, d.home_id, d.runtime, d.run_limit, c.name_overridden,
+    SELECT d.id, d.name, d.home_id,d.coordinator_config, d.runtime, d.run_limit, c.name_overridden,
            c.id AS actor_id, c.name AS actor_name, c.kind AS actor_kind,
            c.department_id AS actor_department_id,
            repo.id AS repository_id, repo.name AS repository_name,
@@ -82,7 +82,25 @@ impl Scope {
         let thread = self
             .thread(&department.id, None, row.try_get("home_id")?, query)
             .await?;
-        Ok(DepartmentDetail { department, thread })
+        let wakeup = "SELECT * FROM wakeup WHERE workspace_id=? AND department_id=? AND (outcome IS NULL)=? ORDER BY seq DESC LIMIT 1";
+        let pending_wakeup = sqlx::query_as(wakeup)
+            .bind(&self.workspace_id)
+            .bind(&department.id)
+            .bind(true)
+            .fetch_optional(&mut *self.tx)
+            .await?;
+        let last_wakeup = sqlx::query_as(wakeup)
+            .bind(&self.workspace_id)
+            .bind(&department.id)
+            .bind(false)
+            .fetch_optional(&mut *self.tx)
+            .await?;
+        Ok(DepartmentDetail {
+            department,
+            thread,
+            pending_wakeup,
+            last_wakeup,
+        })
     }
 
     pub async fn list_issues(&mut self, query: IssueQuery) -> Result<Page<IssueView>, ErrorCode> {
@@ -253,6 +271,11 @@ fn department(row: &SqliteRow) -> sqlx::Result<DepartmentView> {
         id: row.try_get("id")?,
         name: row.try_get("name")?,
         coordinator: actor(row)?,
+        coordinator_config: row
+            .try_get::<Option<&str>, _>("coordinator_config")?
+            .map(serde_json::from_str)
+            .transpose()
+            .map_err(|e| sqlx::Error::Decode(Box::new(e)))?,
         name_overridden: row.try_get("name_overridden")?,
         repository: repository(row)?,
         runtime: row.try_get("runtime")?,

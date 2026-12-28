@@ -732,3 +732,92 @@ async fn a_deferred_delivery_is_checked_when_the_target_arrives() {
         }
     }
 }
+
+#[tokio::test]
+async fn builtin_upgrade_preserves_0011() {
+    let mut db = SqliteConnection::connect("sqlite::memory:").await.unwrap();
+    db.ensure_migrations_table().await.unwrap();
+    let migrations = sqlx::migrate!();
+    for m in migrations.iter().filter(|m| m.version <= 11) {
+        db.apply(m).await.unwrap();
+    }
+    let mut tx = db.begin().await.unwrap();
+    for prefix in ["a", "b"] {
+        for sql in [WORKSPACE,PRODUCT,"
+            INSERT INTO run_event VALUES ('$','$parent',1,'{}',12,0);
+            UPDATE run SET event_cursor=1 WHERE id='$parent';
+            UPDATE run SET status='succeeded',ended_at=14 WHERE id='$parent';
+            INSERT INTO message (workspace_id,id,conversation_id,actor_id,run_id,initiated_by,kind,body,created_at)
+                VALUES ('$','$result','$home','$lead','$parent','$person','result','Done',14);
+            INSERT INTO approval(workspace_id,id,run_id,native_id,kind,summary,created_at,expires_at)
+                VALUES ('$','$approval','$run','native','command','request',15,12345);
+            INSERT INTO action_receipt(workspace_id,actor_id,caller_run_id,request_id,payload_hash,response,run_id,created_at)
+                VALUES ('$','$lead','$parent','request',zeroblob(32),'{}','$run',13);
+        "] {
+            sqlx::raw_sql(&sql.replace('$',prefix)).execute(&mut *tx).await.unwrap();
+        }
+    }
+    tx.commit().await.unwrap();
+    let tables:Vec<String>=sqlx::query_scalar("SELECT name FROM sqlite_schema WHERE type='table' AND name <> '_sqlx_migrations' AND name NOT GLOB 'sqlite_*'").fetch_all(&mut db).await.unwrap();
+    let mut snapshots = vec![];
+    for table in tables {
+        let columns: String = sqlx::query_scalar(
+            "SELECT group_concat('quote('||name||')', ',') FROM pragma_table_xinfo(?)",
+        )
+        .bind(&table)
+        .fetch_one(&mut db)
+        .await
+        .unwrap();
+        snapshots.push(format!(
+            "SELECT json_array({columns}) FROM {table} ORDER BY 1"
+        ));
+    }
+    let objects:Vec<String>=sqlx::query_scalar("SELECT sql FROM sqlite_schema WHERE type IN ('index','trigger','view') AND sql IS NOT NULL").fetch_all(&mut db).await.unwrap();
+    let mut before = vec![];
+    for q in &snapshots {
+        before.push(
+            sqlx::query_scalar::<_, String>(q)
+                .fetch_all(&mut db)
+                .await
+                .unwrap(),
+        );
+    }
+    db.apply(migrations.iter().find(|m| m.version == 12).unwrap())
+        .await
+        .unwrap();
+    for (q, rows) in snapshots.iter().zip(before) {
+        assert_eq!(
+            rows,
+            sqlx::query_scalar::<_, String>(q)
+                .fetch_all(&mut db)
+                .await
+                .unwrap(),
+            "{q}"
+        );
+    }
+    for ddl in objects {
+        assert!(
+            sqlx::query("SELECT 1 FROM sqlite_schema WHERE sql=?")
+                .bind(&ddl)
+                .fetch_optional(&mut db)
+                .await
+                .unwrap()
+                .is_some(),
+            "{ddl}"
+        );
+    }
+    assert!(
+        sqlx::query("PRAGMA foreign_key_check")
+            .fetch_all(&mut db)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    for q in [
+        "UPDATE run SET daemon_id=NULL,repository_id=NULL WHERE id='aparent'",
+        "UPDATE runtime_session SET runtime='builtin',daemon_id=NULL,repository_id=NULL WHERE id='asession'",
+        "UPDATE run SET daemon_id=NULL WHERE id='aparent'",
+    ] {
+        sqlx::query(q).execute(&mut db).await.expect_err(q);
+    }
+}

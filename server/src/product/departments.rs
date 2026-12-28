@@ -25,11 +25,27 @@ pub enum Runtime {
 
 object_input! {
     #[serde(deny_unknown_fields)]
+    pub struct Coordinator {
+        #[serde(deserialize_with="super::string_enum")]
+        pub provider: akaito_agent::Provider,
+        #[serde(deserialize_with="super::title")]
+        pub model: String,
+    }
+}
+
+fn selection<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Option<Coordinator>>, D::Error> {
+    Option::<Coordinator>::deserialize(d).map(Some)
+}
+
+object_input! {
+    #[serde(deny_unknown_fields)]
     pub struct DepartmentSettings {
         #[serde(deserialize_with = "department_name")]
         pub name: String,
         #[serde(default, deserialize_with = "coordinator_name")]
         pub coordinator_name: Option<String>,
+        #[serde(default,deserialize_with="selection",skip_serializing_if="Option::is_none")]
+        pub coordinator: Option<Option<Coordinator>>,
         pub repository_id: Uuid,
         #[serde(deserialize_with = "super::string_enum")]
         pub runtime: Runtime,
@@ -51,6 +67,8 @@ pub(super) fn replacement<'de, D: Deserializer<'de>>(
             name: String,
             #[serde(deserialize_with = "coordinator_name")]
             coordinator_name: Option<String>,
+            #[serde(default, deserialize_with = "selection")]
+            coordinator: Option<Option<Coordinator>>,
             repository_id: Uuid,
             #[serde(deserialize_with = "super::string_enum")]
             runtime: Runtime,
@@ -60,6 +78,7 @@ pub(super) fn replacement<'de, D: Deserializer<'de>>(
     let Input::Object {
         name,
         coordinator_name,
+        coordinator,
         repository_id,
         runtime,
         run_limit,
@@ -67,6 +86,7 @@ pub(super) fn replacement<'de, D: Deserializer<'de>>(
     Ok(DepartmentSettings {
         name,
         coordinator_name,
+        coordinator,
         repository_id,
         runtime,
         run_limit,
@@ -168,6 +188,50 @@ impl Scope {
         Ok((department, coordinator))
     }
 
+    async fn configure(
+        &mut self,
+        id: &str,
+        settings: &DepartmentSettings,
+    ) -> Result<(), ErrorCode> {
+        let Some(config) = &settings.coordinator else {
+            return Ok(());
+        };
+        let value = config.as_ref().map(|v| serde_json::json!(v).to_string());
+        let old: Option<String> = sqlx::query_scalar(
+            "SELECT coordinator_config FROM department WHERE workspace_id=? AND id=?",
+        )
+        .bind(&self.workspace_id)
+        .bind(id)
+        .fetch_one(&mut *self.tx)
+        .await?;
+        if old == value {
+            return Ok(());
+        }
+        if let Some(config) = config {
+            sqlx::query("SELECT 1 FROM provider_key WHERE workspace_id=? AND provider=?")
+                .bind(&self.workspace_id)
+                .bind(config.provider.name())
+                .fetch_one(&mut *self.tx)
+                .await?;
+        } else {
+            self.end_wakeup(id, "switched", None).await?;
+        }
+        sqlx::query("UPDATE department SET coordinator_config=? WHERE workspace_id=? AND id=?")
+            .bind(&value)
+            .bind(&self.workspace_id)
+            .bind(id)
+            .execute(&mut *self.tx)
+            .await?;
+        self.activity(
+            id,
+            None,
+            "coordinator_configured",
+            old.as_deref(),
+            value.as_deref(),
+        )
+        .await
+    }
+
     pub async fn create_department(
         &mut self,
         mut settings: DepartmentSettings,
@@ -215,6 +279,7 @@ impl Scope {
         .await?;
         self.activity(&id, None, "department_created", None, Some(&settings.name))
             .await?;
+        self.configure(&id, &settings).await?;
         Ok(department_receipt(id))
     }
 
@@ -302,6 +367,7 @@ impl Scope {
             )
             .await?;
         }
+        self.configure(&id, &settings).await?;
         Ok(department_receipt(id))
     }
 }

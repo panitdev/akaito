@@ -93,6 +93,18 @@ AKAITO_PEPPER="$(<"$state/pepper")" \
 3. Name your workspace `Studio`. Select **Create workspace**, **Open workspace**
    and **Generate code**. Only the latest code works, once within ten minutes.
 
+## Optional server coordinator
+
+Departments use the machine by default. For a coordinator that can answer
+while the machine is offline, set `AKAITO_SECRET_KEY` on the server to 32
+random bytes encoded as 64 hex digits. Keep it separate from the sign-in
+pepper and reuse it on restart. Back up the database before upgrading.
+
+The [server coordinator API](docs/server-coordinator.md) lets the owner
+save an OpenAI or Anthropic key and select a model per department. Chat
+and issue data can go to that provider at the owner's expense. Workers
+still run on the machine. This stage adds the API only.
+
 ## Pair and run in terminal 2
 
 Use a private terminal. Enter just the code at the prompt. The following Bash

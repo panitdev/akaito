@@ -1,10 +1,10 @@
 use serde::{Deserialize, Serialize};
-use sqlx::Row;
+use sqlx::{Row, SqliteConnection};
 use uuid::Uuid;
 
 use super::{ErrorCode, Receipt, scope::Scope, views::ActorKind};
 
-mod lifecycle;
+pub(super) mod lifecycle;
 pub use lifecycle::{
     ReservedStart, finish_run, mark_running, mark_running_in, reserve_start, reserve_start_in,
 };
@@ -103,6 +103,22 @@ impl Scope {
             if last == Some(RunStatus::Interrupted) {
                 return Err(ErrorCode::Forbidden);
             }
+        }
+
+        if issue_id.is_none()
+            && let Some(id) = super::builtin::queue(
+                &mut self.tx,
+                &self.workspace_id,
+                department_id,
+                &self.initiated_by,
+                origin_message_id,
+                self.now,
+            )
+            .await?
+        {
+            self.activity(department_id, None, "run_queued", None, Some(&id))
+                .await?;
+            return Ok(id);
         }
 
         let target = sqlx::query(
@@ -215,7 +231,7 @@ impl Scope {
         let (department_id, issue_id, daemon_id, status): (
             String,
             Option<String>,
-            String,
+            Option<String>,
             RunStatus,
         ) = sqlx::query_as(
             "SELECT department_id, issue_id, daemon_id, status FROM run
@@ -240,7 +256,9 @@ impl Scope {
                 .execute(&mut *self.tx)
                 .await?;
                 lifecycle::close_pending(&mut self.tx, &self.workspace_id, &id, self.now).await?;
-                self.command(&id, &daemon_id, "stop").await?;
+                if let Some(machine) = daemon_id {
+                    self.command(&id, &machine, "stop").await?;
+                }
                 self.activity(
                     &department_id,
                     issue_id.as_deref(),
@@ -282,4 +300,42 @@ impl Scope {
         .await?;
         Ok(())
     }
+}
+
+pub(crate) async fn next_prompt(
+    db: &mut SqliteConnection,
+    workspace: &str,
+    run: &str,
+    conversation: &str,
+) -> Result<bool, ErrorCode> {
+    // Accept the next success only after input_ack confirms delivery
+    // of the previous prompt. Leave the cursor unchanged for retry.
+    let next: Option<(i64, bool)> = sqlx::query_as(
+        "SELECT seq, delivery = 'prompt' AS outstanding FROM message
+             WHERE workspace_id = ?1 AND delivery_run_id = ?2 AND conversation_id = ?3
+               AND delivery IN ('prompt', 'queued', 'steer')
+               AND kind = 'comment' AND run_id IS NULL AND actor_id = initiated_by
+               AND NOT EXISTS (
+                   SELECT 1 FROM approval WHERE workspace_id = ?1 AND run_id = ?2
+                     AND responded_at IS NULL AND withdrawn_at IS NULL
+               )
+             ORDER BY outstanding DESC, seq LIMIT 1",
+    )
+    .bind(workspace)
+    .bind(run)
+    .bind(conversation)
+    .fetch_optional(&mut *db)
+    .await?;
+    let Some((seq, outstanding)) = next else {
+        return Ok(false);
+    };
+    if outstanding {
+        return Err(ErrorCode::InvalidInput);
+    }
+    sqlx::query("UPDATE message SET delivery = 'prompt' WHERE workspace_id = ? AND seq = ?")
+        .bind(workspace)
+        .bind(seq)
+        .execute(db)
+        .await?;
+    Ok(true)
 }

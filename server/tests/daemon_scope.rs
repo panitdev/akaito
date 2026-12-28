@@ -343,6 +343,7 @@ async fn revoked_defaults_and_retained_checkouts_refuse_new_work_but_human_recei
     let call = |key, action| human(&pool, ws.identity, w, key, action);
     let settings = |repository_id| DepartmentSettings {
         name: "Backend".into(),
+        coordinator: None,
         coordinator_name: None,
         repository_id,
         runtime: Runtime::Fake,

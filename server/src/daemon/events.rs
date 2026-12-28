@@ -222,7 +222,15 @@ impl Run {
                     if !self.turn_open(tx).await? {
                         return Err(ErrorCode::InvalidInput);
                     }
-                    if self.status == RunStatus::Running && self.next_prompt(tx).await? {
+                    if self.status == RunStatus::Running
+                        && crate::product::runs::next_prompt(
+                            tx,
+                            &self.workspace_id,
+                            &self.id,
+                            &self.conversation_id,
+                        )
+                        .await?
+                    {
                         return Ok(true);
                     }
                 }
@@ -347,39 +355,6 @@ impl Run {
         .execute(db)
         .await?;
         Ok(())
-    }
-
-    async fn next_prompt(&self, db: &mut SqliteConnection) -> Result<bool, ErrorCode> {
-        // Accept the next success only after input_ack confirms delivery
-        // of the previous prompt. Leave the cursor unchanged for retry.
-        let next: Option<(i64, bool)> = sqlx::query_as(
-            "SELECT seq, delivery = 'prompt' AS outstanding FROM message
-             WHERE workspace_id = ?1 AND delivery_run_id = ?2 AND conversation_id = ?3
-               AND delivery IN ('prompt', 'queued', 'steer')
-               AND kind = 'comment' AND run_id IS NULL AND actor_id = initiated_by
-               AND NOT EXISTS (
-                   SELECT 1 FROM approval WHERE workspace_id = ?1 AND run_id = ?2
-                     AND responded_at IS NULL AND withdrawn_at IS NULL
-               )
-             ORDER BY outstanding DESC, seq LIMIT 1",
-        )
-        .bind(&self.workspace_id)
-        .bind(&self.id)
-        .bind(&self.conversation_id)
-        .fetch_optional(&mut *db)
-        .await?;
-        let Some((seq, outstanding)) = next else {
-            return Ok(false);
-        };
-        if outstanding {
-            return Err(ErrorCode::InvalidInput);
-        }
-        sqlx::query("UPDATE message SET delivery = 'prompt' WHERE workspace_id = ? AND seq = ?")
-            .bind(&self.workspace_id)
-            .bind(seq)
-            .execute(db)
-            .await?;
-        Ok(true)
     }
 }
 

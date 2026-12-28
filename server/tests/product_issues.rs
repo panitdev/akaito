@@ -130,6 +130,7 @@ async fn home_and_issue_have_separate_turns_with_attributed_messages_statuses_an
     let department = human(HumanAction::CreateDepartment {
         settings: DepartmentSettings {
             name: "개발".into(),
+            coordinator: None,
             coordinator_name: Some("한별".into()),
             repository_id: ws.repository_id,
             runtime: Runtime::Fake,

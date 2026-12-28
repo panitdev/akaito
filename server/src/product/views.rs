@@ -74,6 +74,7 @@ pub struct DepartmentView {
     pub id: String,
     pub name: String,
     pub coordinator: ActorView,
+    pub coordinator_config: Option<super::departments::Coordinator>,
     pub name_overridden: bool,
     pub repository: RepositoryView,
     pub runtime: Runtime,
@@ -81,9 +82,23 @@ pub struct DepartmentView {
     pub active_runs: i64,
 }
 
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub struct Wakeup {
+    pub request_id: String,
+    pub daemon_id: String,
+    pub source_run_id: String,
+    pub note: String,
+    pub expires_at: i64,
+    pub outcome: Option<String>,
+    pub ended_at: Option<i64>,
+    pub run_id: Option<String>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct DepartmentDetail {
     pub department: DepartmentView,
+    pub pending_wakeup: Option<Wakeup>,
+    pub last_wakeup: Option<Wakeup>,
     pub thread: Thread,
 }
 

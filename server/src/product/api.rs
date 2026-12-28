@@ -24,6 +24,7 @@ use crate::workspace::expected_owner;
 
 pub(crate) fn routes() -> Router<SqlitePool> {
     Router::new()
+        .merge(super::builtin::routes())
         .route("/actions", post(action))
         .route("/departments", get(departments))
         .route("/departments/{id}", get(department))
@@ -35,6 +36,7 @@ type Ids<T> = Result<Path<T>, PathRejection>;
 type Params<T> = Result<Query<T>, QueryRejection>;
 
 async fn action(
+    Extension(master): Extension<super::builtin::Keys>,
     Extension(identity): Extension<Identity>,
     State(pool): State<SqlitePool>,
     path: Ids<Uuid>,
@@ -55,6 +57,14 @@ async fn action(
         }
         Err(error) => return Err(error.status().into()),
     };
+    if let HumanAction::CreateDepartment { settings }
+    | HumanAction::UpdateDepartment { settings, .. }
+    | HumanAction::SaveDepartment { settings, .. } = &action
+        && matches!(settings.coordinator, Some(Some(_)))
+        && !master.enabled()
+    {
+        return Err(ErrorCode::Forbidden.into());
+    }
     Ok(Json(
         dispatch::human(&pool, identity.id, workspace_id, key, action).await?,
     ))

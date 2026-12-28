@@ -71,6 +71,7 @@ impl Machine {
     fn settings(&self) -> DepartmentSettings {
         DepartmentSettings {
             name: "개발".into(),
+            coordinator: None,
             coordinator_name: Some("Lead".into()),
             repository_id: self.ws.repository_id,
             runtime: Runtime::Fake,

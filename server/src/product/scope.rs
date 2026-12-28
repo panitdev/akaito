@@ -23,21 +23,37 @@ pub(crate) fn credential_hash(secret: &[u8; 32]) -> [u8; 32] {
     Sha256::digest(secret).into()
 }
 
-/// The transport supplies the authenticated machine and workspace. Neither
-/// those IDs nor the credential belong in the agent's tool arguments.
+/// A link supplies the authenticated machine. Only the local executor can
+/// issue a machine-free credential. Neither comes from tool arguments.
 pub struct RunCredential {
     workspace_id: Uuid,
-    daemon_id: Uuid,
+    daemon_id: Option<Uuid>,
+    pub(super) boot: i64,
     connection_id: Option<Uuid>,
     run_id: Uuid,
     hash: [u8; 32],
 }
 
 impl RunCredential {
+    pub(super) fn builtin(workspace_id: Uuid, run_id: Uuid, secret: [u8; 32], boot: i64) -> Self {
+        Self {
+            workspace_id,
+            run_id,
+            hash: credential_hash(&secret),
+            daemon_id: None,
+            connection_id: None,
+            boot,
+        }
+    }
+    pub(super) fn is_builtin(&self) -> bool {
+        self.daemon_id.is_none()
+    }
+
     pub fn on_link(connection: Connection, run_id: Uuid, secret: [u8; 32]) -> Self {
         Self {
             workspace_id: connection.workspace_id,
-            daemon_id: connection.daemon_id,
+            daemon_id: Some(connection.daemon_id),
+            boot: 0,
             connection_id: Some(connection.connection_id),
             run_id,
             hash: credential_hash(&secret),
@@ -48,7 +64,8 @@ impl RunCredential {
     pub fn new(workspace_id: Uuid, daemon_id: Uuid, run_id: Uuid, secret: [u8; 32]) -> Self {
         Self {
             workspace_id,
-            daemon_id,
+            daemon_id: Some(daemon_id),
+            boot: 0,
             connection_id: None,
             run_id,
             hash: credential_hash(&secret),
@@ -148,7 +165,8 @@ impl Scope {
                     };
                 }
             }
-            HumanAction::Chat { department_id, .. } => scope.department(*department_id).await?,
+            HumanAction::CancelWakeup { department_id, .. }
+            | HumanAction::Chat { department_id, .. } => scope.department(*department_id).await?,
             HumanAction::CreateIssue {
                 department_id,
                 origin_message_id,
@@ -197,7 +215,7 @@ impl Scope {
             .await?,
             HumanAction::SaveDepartment { department_id, expected_settings: old, .. } => sqlx::query_scalar(
                 "SELECT d.name = ?3 AND (CASE WHEN a.name_overridden THEN a.name END) IS ?4
-                    AND d.repository_id = ?5 AND d.runtime = ?6 AND d.run_limit = ?7
+                    AND d.repository_id = ?5 AND d.runtime = ?6 AND d.run_limit = ?7 AND (?8 OR d.coordinator_config IS ?9)
                  FROM department d JOIN actor a ON a.workspace_id = d.workspace_id AND a.id = d.coordinator_id
                  WHERE d.workspace_id = ?1 AND d.id = ?2",
             )
@@ -208,6 +226,8 @@ impl Scope {
             .bind(old.repository_id.to_string())
             .bind(old.runtime)
             .bind(old.run_limit.get())
+            .bind(old.coordinator.is_none())
+            .bind(old.coordinator.as_ref().and_then(Option::as_ref).map(|v|serde_json::json!(v).to_string()))
             .fetch_one(&mut *scope.tx)
             .await?,
             _ => true,
@@ -230,29 +250,29 @@ impl Scope {
         } else {
             pool.begin_with("BEGIN IMMEDIATE").await?
         };
-        if let Some(connection_id) = credential.connection_id {
-            Connection {
-                workspace_id: credential.workspace_id,
-                daemon_id: credential.daemon_id,
-                connection_id,
+        if let Some(daemon_id) = credential.daemon_id {
+            if let Some(connection_id) = credential.connection_id {
+                Connection {
+                    workspace_id: credential.workspace_id,
+                    daemon_id,
+                    connection_id,
+                }
+                .check(&mut tx)
+                .await?;
+            } else if !daemon::is_unpaired(&mut tx, credential.workspace_id, daemon_id).await? {
+                return Err(ErrorCode::Unauthorized);
             }
-            .check(&mut tx)
-            .await?;
-        } else if !daemon::is_unpaired(&mut tx, credential.workspace_id, credential.daemon_id)
-            .await?
-        {
-            return Err(ErrorCode::Unauthorized);
         }
         let workspace_id = credential.workspace_id.to_string();
         let run_id = credential.run_id.to_string();
         let row = sqlx::query(
             "SELECT a.kind, a.id, a.department_id, a.issue_id, r.initiated_by, r.origin_message_id
              FROM run r JOIN actor a ON a.workspace_id = r.workspace_id AND a.id = r.actor_id
-             WHERE r.workspace_id = ? AND r.daemon_id = ? AND r.id = ? AND r.credential_hash = ?
+             WHERE r.workspace_id = ? AND r.daemon_id IS ? AND r.id = ? AND r.credential_hash = ?
                AND r.status = 'running' AND r.ended_at IS NULL AND a.retired_at IS NULL",
         )
         .bind(&workspace_id)
-        .bind(credential.daemon_id.to_string())
+        .bind(credential.daemon_id.map(|d| d.to_string()))
         .bind(&run_id)
         .bind(credential.hash.as_slice())
         .fetch_optional(&mut *tx)
@@ -275,6 +295,11 @@ impl Scope {
         };
         use ActorKind::{Coordinator, Worker};
         match (scope.kind, tool) {
+            (Coordinator, Tool::NotifyWhenOnline { issue_id, .. }) if credential.is_builtin() => {
+                if let Some(id) = issue_id {
+                    scope.issue(*id).await?;
+                }
+            }
             (Coordinator, Tool::ListIssues { before }) => {
                 if let Some(issue_id) = before {
                     scope.issue(*issue_id).await?;

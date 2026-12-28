@@ -24,6 +24,7 @@ async fn department(app: &Instance, machine: &Machine, socket: &mut Socket) -> U
     assert!(request(socket, register(repository_id)).await == Server::Ack {});
     let settings = DepartmentSettings {
         name: "개발".into(),
+        coordinator: None,
         coordinator_name: None,
         repository_id,
         runtime: ProductRuntime::Fake,

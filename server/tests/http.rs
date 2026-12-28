@@ -546,3 +546,18 @@ async fn the_web_build_rejects_symlinked_files_and_directories() {
         assert!(!data.exists());
     }
 }
+
+#[test]
+fn malformed_master_secret_stops_startup_without_disclosure() {
+    let result = Command::new(env!("CARGO_BIN_EXE_akaito-server"))
+        .env_clear()
+        .env("AKAITO_BIND", "127.0.0.1:0")
+        .env("AKAITO_SECRET_KEY", "private-test-value")
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    let error = String::from_utf8(result.stderr).unwrap();
+    assert!(error.contains("AKAITO_SECRET_KEY"));
+    assert!(!error.contains("private-test-value"));
+    assert!(result.stdout.is_empty());
+}

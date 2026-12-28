@@ -91,6 +91,7 @@ pub async fn router(
     auth: AuthConfig,
 ) -> Result<Router, &'static str> {
     let origin = public_origin(bind, origin)?;
+    let keys = product::builtin::Keys::environment()?;
     if let AuthConfig::Embedded(pepper) = &auth
         && pepper.expose_secret().trim().len() < 32
     {
@@ -138,7 +139,12 @@ pub async fn router(
         .await
         .map_err(|_| "Cannot reset machine connections. 기기 연결을 초기화할 수 없습니다.")?;
     let (provider, browser) = auth::browser(&data.join("auth.db"), &origin, auth).await?;
+    let executor = product::builtin::start(pool.clone(), keys.clone())
+        .await
+        .map_err(|_| "Cannot recover server runs. 서버 실행을 복구할 수 없습니다.")?;
     let api = workspace::routes(pool.clone())
+        .layer(axum::Extension(keys))
+        .layer(axum::Extension(executor))
         .fallback(|| async { StatusCode::NOT_FOUND })
         .layer(middleware::from_fn_with_state(
             provider,

@@ -32,6 +32,22 @@ pub async fn human(
             department_id,
             settings,
         } => scope.update_department(department_id, settings).await?,
+        HumanAction::CancelWakeup {
+            department_id,
+            request_id,
+        } => {
+            let department_id = department_id.to_string();
+            scope
+                .end_wakeup(&department_id, "canceled", Some(request_id))
+                .await?;
+            Receipt {
+                department_id,
+                issue_id: None,
+                message_id: None,
+                run_id: None,
+                delivery: None,
+            }
+        }
         HumanAction::Chat {
             department_id,
             body,
@@ -69,6 +85,13 @@ pub enum ToolReply {
     Issues(Page<IssueView>),
     Issue(Box<IssueDetail>),
     Receipt(Receipt),
+    Presence {
+        status: &'static str,
+    },
+    Offline {
+        code: &'static str,
+        last_seen_at: Option<i64>,
+    },
 }
 
 /// The trusted transport supplies the credential and request ID. Decode
@@ -80,11 +103,55 @@ pub async fn agent(
     payload: &[u8],
 ) -> Result<ToolReply, ErrorCode> {
     let tool: Tool = serde_json::from_slice(payload).map_err(|_| ErrorCode::InvalidInput)?;
-    let mut scope = match Scope::agent(pool, credential, request_id, &tool).await? {
-        Authorized::Execute(scope) => scope,
-        Authorized::Replay(receipt) => return Ok(ToolReply::Receipt(receipt)),
+    let notify = matches!(tool, Tool::NotifyWhenOnline { .. });
+    let reply = |receipt: Receipt| {
+        if notify {
+            ToolReply::Presence {
+                status: if receipt.run_id.is_some() {
+                    "pending"
+                } else {
+                    "online"
+                },
+            }
+        } else {
+            ToolReply::Receipt(receipt)
+        }
+    };
+    let deadline = super::scope::now_ms() + 10_000;
+    let mut scope = loop {
+        let mut scope = match Scope::agent(pool, credential, request_id, &tool).await? {
+            Authorized::Execute(scope) => scope,
+            Authorized::Replay(receipt) => return Ok(reply(receipt)),
+        };
+        if credential.is_builtin()
+            && let Tool::StartIssue { issue_id } = tool
+        {
+            let machine = scope.target_machine(Some(issue_id)).await?;
+            if !machine.online {
+                let until = deadline.min(
+                    credential
+                        .boot
+                        .max(machine.disconnected.unwrap_or_default())
+                        + 10_000,
+                );
+                if scope.now >= until {
+                    return Ok(ToolReply::Offline {
+                        code: "machine_offline",
+                        last_seen_at: machine.last_seen,
+                    });
+                }
+                let delay = (until - scope.now).min(100);
+                scope.tx.rollback().await?;
+                tokio::time::sleep(std::time::Duration::from_millis(delay as u64)).await;
+                continue;
+            }
+        }
+        break scope;
     };
     let receipt = match tool {
+        Tool::NotifyWhenOnline { note, issue_id } => {
+            scope.notify(request_id, note, issue_id).await?
+        }
         Tool::ListIssues { before } => {
             let query = IssueQuery {
                 before,
@@ -114,5 +181,5 @@ pub async fn agent(
         Tool::StopRun { target_run_id } => scope.stop_run(target_run_id).await?,
         Tool::RequestReview { issue_id } => scope.request_review(issue_id).await?,
     };
-    scope.commit(receipt).await.map(ToolReply::Receipt)
+    scope.commit(receipt).await.map(reply)
 }

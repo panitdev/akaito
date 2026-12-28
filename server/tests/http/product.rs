@@ -521,3 +521,51 @@ async fn owner_and_live_tools_share_attributed_history_without_mention_loops() {
             .is_none()
     );
 }
+
+#[tokio::test]
+async fn provider_routes_check_session_workspace_csrf_and_identity() {
+    use axum::http::Method;
+    let root = tempdir().unwrap();
+    let (app, pool, cookie, ws) = setup(root.path()).await;
+    let foreign = TestWorkspace::create(&pool, pyratite::IdentityId::new()).await;
+    let path = ws.path("providers");
+    let list = get(&app, &path, &cookie).await;
+    assert_eq!(list["openai"], json!({"configured":false}));
+    assert_eq!(list["anthropic"], json!({"configured":false}));
+    assert!(list["available"].is_boolean());
+    send(&app, request(&path, "", None), 401).await;
+    for suffix in ["providers", "providers/openai/models"] {
+        send(&app, request(&foreign.path(suffix), &cookie, None), 404).await;
+    }
+    let write = |workspace: &TestWorkspace, method: Method| {
+        let mut req = request(
+            &workspace.path("providers/openai"),
+            &cookie,
+            Some(json!({"key":"test-only"})),
+        );
+        *req.method_mut() = method;
+        req.headers_mut()
+            .insert(EXPECTED, ws.identity.to_string().parse().unwrap());
+        req
+    };
+    for method in [Method::PUT, Method::DELETE] {
+        send(&app, write(&foreign, method.clone()), 404).await;
+        let mut req = write(&ws, method.clone());
+        req.headers_mut().remove(CSRF);
+        send(&app, req, 401).await;
+        let mut req = write(&ws, method);
+        req.headers_mut().remove(EXPECTED);
+        send(&app, req, 412).await;
+    }
+    sqlx::query("INSERT INTO provider_key VALUES(?,'openai',randomblob(12),randomblob(48))")
+        .bind(ws.workspace_id.to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        get(&app, &path, &cookie).await["openai"],
+        json!({"configured":true})
+    );
+    send(&app, write(&ws, Method::DELETE), 200).await;
+    assert_eq!(get(&app, &path, &cookie).await, list);
+}
