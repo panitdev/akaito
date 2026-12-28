@@ -21,7 +21,6 @@ import androidx.compose.ui.unit.dp
 import dev.akaito.colors
 import kotlin.math.hypot
 import kotlin.math.min
-import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -34,7 +33,6 @@ import kotlinx.serialization.json.Json
 internal class LogoData(
     /** How long the whole takes. */
     val seconds: Float,
-    val fps: Int,
     val frames: Int,
     val box: List<Float>,
     val strokes: List<StrokeData>,
@@ -50,7 +48,6 @@ internal class StrokeData(
     val path: List<List<Int>>,
     val ends: List<List<Int>>,
     val fills: List<FillData> = emptyList(),
-    val wave: List<Float> = emptyList(),
 )
 
 @Serializable internal class FillData(val start: Int, val points: List<List<Float>>)
@@ -126,14 +123,13 @@ private class Stroke(source: StrokeData) {
     val line = source.path.map(::lengths).let { (x, y, right, left) -> Line(x, y, right, left) }
     val ends = source.ends.map(::lengths)
     val fills = source.fills.map { it.start to polygon(it.points.map { (x, y) -> Offset(x, y) }) }
-    val wave = source.wave.toFloatArray()
     private var written: Path? = null
 
     /** The outline of the ink, kept once the pen has moved on. */
     fun ink(since: Float): Path =
-        written ?: outline(line, since).also { if (since >= ends[0].lastIndex) written = it }
+        written ?: outline(since).also { if (since >= ends[0].lastIndex) written = it }
 
-    fun outline(line: Line, since: Float): Path {
+    private fun outline(since: Float): Path {
         val (tail, tip, tailNib, tipNib) = ends.map { it.sample(since) }
         val from = tail.coerceAtLeast(0f)
         val to = min(tip, line.length)
@@ -184,7 +180,6 @@ private fun drawn(path: String) =
     PathParser().parsePathString(path).toPath().apply { fillType = PathFillType.EvenOdd }
 
 internal class Logo(data: LogoData) {
-    private val fps = data.fps
     private val strokes = data.strokes.map(::Stroke)
     private val thread = Stroke(data.thread)
     private val dotStart = data.dot.start
@@ -200,25 +195,6 @@ internal class Logo(data: LogoData) {
     val perNano = frames / seconds / 1e9f
     val box = data.box.let { (x, y, width, height) -> Rect(Offset(x, y), Size(width, height)) }
 
-    /** The red crossbar is pulled across like a thread and comes to rest late. */
-    private fun pulled(since: Float): Path {
-        val line = thread.line
-        val wave = thread.wave.sample(since)
-        val offset =
-            FloatArray(line.at.size) {
-                val u = line.at[it] / line.length
-                wave * u * sin(5.2f * u - 3.4f * (since + 1) / fps)
-            }
-        val moved =
-            Line(
-                FloatArray(offset.size) { line.x[it] + line.nx[it] * offset[it] },
-                FloatArray(offset.size) { line.y[it] + line.ny[it] * offset[it] },
-                line.right,
-                line.left,
-            )
-        return thread.outline(moved, since)
-    }
-
     private fun DrawScope.written(frame: Float, color: Color, red: Color) {
         for (stroke in strokes) {
             if (frame < stroke.start) continue
@@ -228,7 +204,7 @@ internal class Logo(data: LogoData) {
         }
         if (frame >= dotStart)
             scale(dotScale.sample(frame - dotStart), dotCenter) { drawPath(dot, color) }
-        if (frame >= thread.start) drawPath(pulled(frame - thread.start), red)
+        if (frame >= thread.start) drawPath(thread.ink(frame - thread.start), red)
     }
 
     private fun DrawScope.finished(color: Color, red: Color) {

@@ -75,6 +75,8 @@ refresh, real devices and other browser engines have no separate motion trace.
 - A frame used to count for at most 34 ms, which stretched the logo below 30
   frames a second. In a debug build with a software renderer 3 s took 4.1 s. The
   limit is now 100 ms, and the same build took 3.0 s (Xvfb, 15 captures a second).
+- The owner saw the finished part of the red thread move. It had a deliberate
+  sway of up to 3 px, which is gone: ink on the page now stays where it is.
 - Not verified: the new length watched by a person on a phone, in a browser or
   on a real desktop.
 

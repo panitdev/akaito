@@ -81,13 +81,14 @@ is written once in 3 s when the sign-in screen opens: one slow start, one
 peak, one long glide, with the red crossbar pulled across last. It is 240 px
 wide and is the one motion of that length in the apps.
 
-- `web/src/brand/wordmark.json` holds the strokes and, at 60 frames a second,
+- `web/src/brand/wordmark.json` holds the strokes and, for each frame,
   how far the ink has come. All three apps read it, so change the motion there.
 - `seconds` in that file is how long the whole takes in all three apps. The
   curve keeps its shape at any length.
 - The form is usable from the first frame and never moves.
 - It does not start over on typing, an error, the next sign-in step or a turned
   phone. A new sign-in screen, as after signing out, writes it again.
+- Ink that is on the page stays where it is, the red thread included.
 - A frame counts for at most 100 ms, so after a pause the pen goes on from where
   it was. A slow device still keeps to `seconds`.
 - Reduced motion shows the finished logo at once.
