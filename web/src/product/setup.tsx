@@ -234,8 +234,19 @@ function Steps({ welcome = false }: { welcome?: boolean }) {
         <pre>akaito repo add .</pre>
         <p className="mut">
           {t(
-            "Keep this running in a terminal.",
-            "터미널에서 다음 명령을 계속 실행해 두세요.",
+            "Then start the daemon in the background. To use Codex, run the second command instead.",
+            "그런 다음 데몬을 백그라운드에서 시작하세요. Codex를 사용하려면 두 번째 명령을 실행하세요.",
+          )}
+        </p>
+        <pre>akaito service install</pre>
+        <pre>
+          AKAITO_CODEX_BIN="$(command -v codex)" <wbr />
+          <span>akaito service install</span>
+        </pre>
+        <p className="mut">
+          {t(
+            "Without systemd, such as on macOS, keep this open in a terminal.",
+            "macOS처럼 systemd가 없으면 터미널에서 다음 명령을 계속 실행해 두세요.",
           )}
         </p>
         <pre>akaito run</pre>
@@ -374,12 +385,12 @@ function MachineRow({ machine, label }: { machine: Machine; label: string }) {
                 {ko ? (
                   <>
                     {" "}
-                    · 작업은 계속될 수 있습니다. <code>akaito run</code>을
+                    · 작업은 계속될 수 있습니다. 머신에서 데몬이 실행 중인지
                     확인하세요.
                   </>
                 ) : (
                   <>
-                    . Work may continue. Check <code>akaito run</code>.
+                    . Work may continue. Check that the daemon is running there.
                   </>
                 )}
               </>

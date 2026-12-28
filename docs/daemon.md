@@ -21,13 +21,12 @@ must be nonempty UTF-8. An invalid setting stops the command.
 2. `$XDG_DATA_HOME/akaito`
 3. `$HOME/.local/share/akaito`
 
-Choose a short absolute path outside all Git checkouts, without symlinks,
-`..` or a `.git` path component. The CLI checks the data directory and its
-ancestors for a `.git` directory, file or symlink before creating any files.
-The only exception is an empty `.git` directory with no write permissions
-on a separate filesystem mounted read-only. Changing the working directory
-does not change this check. For CLI tests use a short, private `TMPDIR`
-outside all Git checkouts as well.
+Choose a short absolute path without symlinks, `..` or a `.git` path
+component. Keep it outside Git checkouts: it holds this machine's
+credential, which must never be committed. The CLI prints a warning if the
+directory is inside a checkout and continues. It refuses to register a
+repository that contains the data directory or lies inside it. For CLI
+tests use a short, private `TMPDIR`.
 
 The daemon creates the directory with mode `0700` and its SQLite
 database with mode `0600`. Keep the directory private, including backups.
@@ -79,9 +78,28 @@ IDs in each commit. Each issue keeps its linked checkout under `worktrees/`
 in the data directory. Preserve dirty worktrees and unmerged commits.
 Akaito never automatically deletes, pushes or merges this work.
 
+## Run in the background
+
+On Linux with systemd, install the daemon as a user service after pairing.
+Set `AKAITO_CODEX_BIN` to also offer [Codex](codex.md).
+
+```sh
+AKAITO_CODEX_BIN="$(command -v codex)" akaito service install
+```
+
+This writes `~/.config/systemd/user/akaito.service`, starts the daemon and
+starts it again at each login. The service keeps the data directory, `PATH`,
+`CODEX_HOME` and Codex path from this command. Run it again after changing
+one or replacing the executable. That restarts the daemon and interrupts
+running work. `AKAITO_FAKE_SCRIPT` applies only to `akaito run`.
+
+Read the log with `journalctl --user -u akaito`. To remove the service, run
+`systemctl --user disable --now akaito` and delete the file. It stops when
+you log out unless you enable lingering with `loginctl enable-linger`.
+
 ## Run in the foreground
 
-After pairing, keep this command running in a terminal.
+Without systemd, keep this command running in a terminal after pairing.
 
 ```sh
 akaito run
@@ -133,13 +151,11 @@ logs. The relay uses stdout exclusively for protocol traffic.
 2. `$XDG_DATA_HOME/akaito`
 3. `$HOME/.local/share/akaito`
 
-모든 Git 저장소 밖에 있는 짧은 절대 경로를 선택하세요. 경로에 심볼릭 링크,
-`..`, `.git`을 사용할 수 없습니다. 파일을 만들기 전에 데이터 디렉터리와 모든
-상위 디렉터리에 `.git` 디렉터리, 파일 또는 심볼릭 링크가 있는지 확인합니다.
-별도 파일 시스템이 읽기 전용으로 마운트된 빈 `.git` 디렉터리에 쓰기 권한이
-없는 경우에만 예외로 허용합니다. 다른 위치에서 명령을 실행해도 같은 검사를
-거칩니다. CLI 테스트용 `TMPDIR`도 모든 Git 저장소 밖의 짧은 소유자 전용 경로로
-설정하세요.
+짧은 절대 경로를 선택하세요. 경로에 심볼릭 링크, `..`, `.git`을 사용할 수
+없습니다. 이 기기의 인증 정보가 들어 있어 커밋되면 안 되므로 Git 저장소 밖에
+두세요. 저장소 안에 있으면 경고를 출력하고 계속 진행합니다. 데이터 디렉터리를
+포함하거나 그 안에 있는 저장소는 등록할 수 없습니다. CLI 테스트용 `TMPDIR`은
+짧은 소유자 전용 경로로 설정하세요.
 
 데몬이 디렉터리를 `0700`, SQLite 파일을 `0600` 권한으로
 만듭니다. 백업도 소유자만 접근할 수 있게 보호하세요. Unix 소켓 경로에는
@@ -188,9 +204,28 @@ set +x
 병합하지 않은 커밋이 있다면 작업 트리를 보관하세요. Akaito가 자동으로
 삭제하거나 푸시하거나 병합하지 않습니다.
 
+## 백그라운드 실행
+
+systemd를 사용하는 Linux에서는 기기를 연결한 후 데몬을 사용자 서비스로
+등록하세요. [Codex](codex.md)도 사용하려면 `AKAITO_CODEX_BIN`을 설정하세요.
+
+```sh
+AKAITO_CODEX_BIN="$(command -v codex)" akaito service install
+```
+
+`~/.config/systemd/user/akaito.service`를 만들고 데몬을 시작합니다. 이후 로그인할
+때마다 자동으로 시작됩니다. 이 명령을 실행할 때의 데이터 디렉터리, `PATH`,
+`CODEX_HOME`, Codex 경로를 저장하므로 값을 바꾸거나 실행 파일을 교체했다면 다시
+실행하세요. 이때 데몬이 재시작되어 진행 중인 작업이 중단됩니다.
+`AKAITO_FAKE_SCRIPT`는 `akaito run`에만 적용됩니다.
+
+로그는 `journalctl --user -u akaito`로 확인하세요. 서비스를 제거하려면
+`systemctl --user disable --now akaito`를 실행하고 파일을 삭제하세요. 로그아웃하면
+서비스도 종료됩니다. 계속 실행하려면 `loginctl enable-linger`를 사용하세요.
+
 ## 포그라운드 실행
 
-기기를 연결한 후 터미널에서 `akaito run`을 실행하고 터미널을 열어 두세요.
+systemd가 없는 환경에서는 기기를 연결한 후 터미널에서 `akaito run`을 실행하고 터미널을 열어 두세요.
 [포그라운드 데몬](driver.md)은 저장된 서버 주소를 사용하고 소켓 경로를 확인한 뒤
 데이터 디렉터리를 독점 잠금합니다. 기본적으로 [모의 런타임](fake.md)만
 제공합니다. `AKAITO_FAKE_SCRIPT`를 설정하지 않으면 기본

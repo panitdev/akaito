@@ -1,5 +1,21 @@
 # Akaito progress
 
+## Background service · 2026-12-28
+
+- Owner decision: `akaito service install` registers and starts a systemd user
+  service on Linux, and the web setup steps use it instead of asking people to
+  keep a terminal open. macOS still uses `akaito run`. launchd is not built.
+- Codex stays opt-in through `AKAITO_CODEX_BIN`, saved in the service.
+
+## Daemon directory inside a checkout · 2026-12-28
+
+- Owner decision: warn instead of refusing. An unusable `~/.git` left by a
+  sandbox blocked every daemon directory under the home folder. The CLI now
+  warns when an ancestor is a checkout that Git would accept (a `.git` file, or
+  a directory with `HEAD`) and continues. This replaces the refusal from Q3.
+- Still refused: symlinks, `..`, a `.git` path component, and registering a
+  repository that overlaps the daemon directory.
+
 ## Hosted instance and CI · 2026-12-28
 
 - The owner approved deploying to Panit. `https://akaito.panit.dev` runs the

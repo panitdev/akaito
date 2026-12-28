@@ -476,53 +476,17 @@ async fn unsafe_storage_never_creates_files_or_redeems_a_code_from_any_cwd() {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
 
-    // Discovery must reject even incomplete checkouts without running Git.
-    for path in [
-        "primary/.git",
-        "primary/a/b",
-        "linked",
-        "broken",
-        "other",
-        "readonly/.git",
-        "incomplete/.git",
-        "unreadable/.git",
-        "symlinked",
-    ] {
+    for path in ["primary/.git", "primary/a/b", "other"] {
         fs::create_dir_all(root.join(path)).unwrap();
     }
-    fs::write(
-        root.join("linked/.git"),
-        b"gitdir: ../primary/.git/worktrees/linked\n",
-    )
-    .unwrap();
-    symlink("missing", root.join("broken/.git")).unwrap();
     symlink("primary", root.join("alias")).unwrap();
-    // Permissions alone cannot establish that a directory is a read-only mount.
-    fs::set_permissions(root.join("readonly/.git"), Permissions::from_mode(0o555)).unwrap();
-    fs::write(root.join("incomplete/.git/HEAD"), b"ref: refs/heads/main\n").unwrap();
-    fs::set_permissions(root.join("unreadable/.git"), Permissions::from_mode(0o000)).unwrap();
-    symlink("../readonly/.git", root.join("symlinked/.git")).unwrap();
 
     for args in [&["repo", "add", "."][..], &["pair", CODE], &["run"]] {
         for (cwd, path) in [
-            ("alias", "primary/SECRET"),
             ("primary", "alias/SECRET"),
-            ("primary/a/b", "primary/new/SECRET"),
-            ("other", "primary/a/b/SECRET"),
-            ("linked", "primary/SECRET"),
-            ("other", "linked/SECRET"),
-            ("other", "broken/SECRET"),
-            ("other", "readonly/SECRET"),
-            ("other", "incomplete/SECRET"),
-            ("other", "unreadable/SECRET"),
-            ("other", "symlinked/SECRET"),
-            ("other", "primary"),
-            ("other", "linked"),
-            ("other", "broken"),
             ("other", "alias/"),
             ("other", "other/../SECRET"),
             ("other", "new/.git/SECRET"),
-            ("primary", "."),
         ] {
             let data = root.join(path);
             let existed = data.exists();
@@ -543,29 +507,25 @@ async fn unsafe_storage_never_creates_files_or_redeems_a_code_from_any_cwd() {
                 cli(&root.join("other"))
                     .args(args)
                     .env("AKAITO_SERVER", &origin)
-                    .env(key, root.join("primary")),
+                    .env(key, root.join("alias")),
                 false,
                 "private absolute",
             )
             .await;
         }
     }
-    fs::set_permissions(root.join("unreadable/.git"), Permissions::from_mode(0o700)).unwrap();
-    check(
-        cli(&root.join("other"))
-            .args(["repo", "add", "."])
-            .env("AKAITO_DAEMON_DIR", root.join("other/SECRET")),
-        false,
-        "private absolute",
-    )
-    .await;
-    for path in [
-        "primary/new",
-        "primary/.local",
-        "primary/akaito",
-        "new",
-        "other/SECRET",
-    ] {
+    // The daemon directory may not overlap the repository being registered.
+    for (cwd, path) in [("alias", "primary/SECRET"), ("primary/a/b", "primary/a")] {
+        check(
+            cli(&root.join(cwd))
+                .args(["repo", "add", "."])
+                .env("AKAITO_DAEMON_DIR", root.join(path)),
+            false,
+            "private absolute",
+        )
+        .await;
+    }
+    for path in ["primary/SECRET", "primary/.local", "primary/akaito", "new"] {
         assert!(!root.join(path).exists());
     }
     assert!(
@@ -573,6 +533,113 @@ async fn unsafe_storage_never_creates_files_or_redeems_a_code_from_any_cwd() {
             .await
             .is_err()
     );
+}
+
+#[tokio::test]
+async fn storage_inside_a_checkout_only_warns_and_git_leftovers_are_ignored() {
+    let temp = fixture();
+    let root = temp.path();
+    for path in ["main/.git", "leftover/.git/worktrees", "linked", "other"] {
+        fs::create_dir_all(root.join(path)).unwrap();
+    }
+    fs::write(root.join("main/.git/HEAD"), b"ref: refs/heads/main\n").unwrap();
+    fs::write(root.join("linked/.git"), b"gitdir: ../main/.git\n").unwrap();
+    for (parent, warns) in [("main", true), ("linked", true), ("leftover", false)] {
+        let data = root.join(parent).join("SECRET/data");
+        // Registration opens storage, then stops because nothing is paired.
+        let mut add = cli(&root.join("other"));
+        add.args(["repo", "add", "."])
+            .env("AKAITO_DAEMON_DIR", &data);
+        check(&mut add, false, "akaito pair --stdin").await;
+        let stderr = String::from_utf8(add.output().await.unwrap().stderr).unwrap();
+        assert_eq!(stderr.matches("Warning:").count(), usize::from(warns));
+        assert!(data.join("daemon.db").is_file());
+    }
+}
+
+#[tokio::test]
+async fn service_install_writes_and_starts_a_paired_user_service() {
+    let temp = fixture();
+    let dir = temp.path();
+    let (bin, data) = (dir.join("50%"), dir.join("data"));
+    fs::create_dir(&bin).unwrap();
+    // Stand in for systemctl so that tests never touch the real session.
+    let fake = |active: u8| {
+        let file = bin.join("systemctl");
+        let script = format!(
+            "#!/bin/sh\necho \"$*\" >> '{}/log'\n[ \"$2\" != is-active ] || exit {active}\n",
+            dir.display()
+        );
+        fs::write(&file, script).unwrap();
+        fs::set_permissions(&file, Permissions::from_mode(0o700)).unwrap();
+    };
+    fake(0);
+    let path = format!("{}:/usr/bin:/bin", bin.display());
+    let install = || {
+        let mut command = cli(dir);
+        command
+            .args(["service", "install"])
+            .env("HOME", dir)
+            .env("PATH", &path)
+            .env("AKAITO_DAEMON_DIR", &data);
+        command
+    };
+    let unit = dir.join(".config/systemd/user/akaito.service");
+    check(install().env("PATH", dir), false, "akaito run").await;
+    check(&mut install(), false, "akaito pair --stdin").await;
+    let store = Store::open(&data).await.unwrap();
+    store
+        .save_pairing(&Pairing {
+            origin: "https://akaito.example".into(),
+            workspace_id: Uuid::new_v4(),
+            daemon_id: Uuid::new_v4(),
+            token: TOKEN,
+        })
+        .await
+        .unwrap();
+    check(
+        install().env("AKAITO_CODEX_BIN", "relative"),
+        false,
+        "AKAITO_CODEX_BIN",
+    )
+    .await;
+    // A daemon in a terminal holds the lock while the service is inactive.
+    fake(3);
+    let lock = store.try_lock().unwrap();
+    check(&mut install(), false, "outside the service").await;
+    drop(lock);
+    assert!(!unit.exists());
+    check(&mut install(), false, "journalctl").await;
+
+    fake(0);
+    fs::write(dir.join("log"), "").unwrap();
+    check(&mut install(), true, "Simulation only").await;
+    assert!(!fs::read_to_string(&unit).unwrap().contains("CODEX"));
+    assert_eq!(
+        fs::read_to_string(dir.join("log")).unwrap(),
+        "--user show-environment\n--user is-active --quiet akaito\n--user daemon-reload\n\
+         --user enable akaito\n--user restart akaito\n--user is-active --quiet akaito\n"
+    );
+    let codex = bin.join("systemctl");
+    check(
+        install().env("AKAITO_CODEX_BIN", &codex),
+        true,
+        "Codex is enabled",
+    )
+    .await;
+    let text = fs::read_to_string(&unit).unwrap();
+    let escaped = |path: &str| path.replace('%', "%%");
+    for line in [
+        format!("ExecStart=\"{}\" run", env!("CARGO_BIN_EXE_akaito")),
+        format!("Environment=\"AKAITO_DAEMON_DIR={}\"", data.display()),
+        format!(
+            "Environment=\"AKAITO_CODEX_BIN={}\"",
+            escaped(codex.to_str().unwrap())
+        ),
+        format!("Environment=\"PATH={}\"", escaped(&path)),
+    ] {
+        assert!(text.lines().any(|found| found == line), "{line}");
+    }
 }
 
 #[tokio::test]

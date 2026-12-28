@@ -50,9 +50,8 @@ and other platforms are unverified.
 The examples use `web/dist` and Cargo’s default `target/debug`. SQLite
 databases and migrations are automatic.
 
-Choose a short absolute temporary path outside Git, without symlinks or
-`.git` markers in any ancestor. If `/tmp` has a marker and `/var/tmp` meets
-these conditions, run `export TMPDIR=/var/tmp` in both terminals. Save the
+Choose a short absolute temporary path outside Git repositories, without
+symlinks. To use another location, set `TMPDIR` in both terminals. Save the
 printed paths for restarts. The OS may clear temporary files, so use
 private persistent directories for real work.
 
