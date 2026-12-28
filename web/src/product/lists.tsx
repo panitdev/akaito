@@ -1,3 +1,5 @@
+import { motion } from "framer-motion";
+import { travel, useMovingRow } from "./motion";
 import { Button } from "@charlotte-ui/button";
 import {
   DropdownMenu,
@@ -6,7 +8,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@charlotte-ui/dropdown-menu";
-import { ChevronLeft, Inbox, Info, List } from "lucide-react";
+import { ChevronDown, ChevronLeft, Inbox, Info, List } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { Loading, Problem } from "../feedback";
 import { language, text } from "../text";
@@ -84,8 +86,7 @@ function issueLink(workspaceId: string, issue: Issue) {
   });
 }
 
-function RunningCard({ issue, run }: { issue: Issue; run: Run }) {
-  const { workspace } = useWorkspace();
+function RunningHint({ run }: { run: Run }) {
   const { events, error } = useRun(run);
   const latest = events.at(-1)?.event;
   const hint =
@@ -93,7 +94,7 @@ function RunningCard({ issue, run }: { issue: Issue; run: Run }) {
     (latest?.type === "tool_started" || latest?.type === "tool_updated")
       ? latest.summary.split(/\r?\n/, 1)[0]
       : undefined;
-  return <IssueCard workspaceId={workspace.id} issue={issue} hint={hint} />;
+  return hint || statusLabel("running");
 }
 
 function EmptyIssues() {
@@ -141,14 +142,21 @@ export function Board({
   const live = groups.get("running")?.slice(0, 2);
   function card(issue: Issue) {
     const run = issue.latest_run;
-    if (run && live?.includes(issue) && run.actor.id === issue.worker?.id)
-      return <RunningCard key={issue.id} issue={issue} run={run} />;
+    const state = issueCardState(issue, index, current);
     return (
       <IssueCard
+        board
         key={issue.id}
         workspaceId={workspace.id}
         issue={issue}
-        {...issueCardState(issue, index, current)}
+        status={state.status}
+        hint={
+          run && live?.includes(issue) && run.actor.id === issue.worker?.id ? (
+            <RunningHint run={run} />
+          ) : (
+            state.hint
+          )
+        }
       />
     );
   }
@@ -169,26 +177,30 @@ export function Board({
         <h1 className="grow">{title}</h1>
         <NewIssue key={departmentId} department={current} board />
       </header>
-      <div className="scroll">
+      <motion.div layoutScroll className="scroll">
         <div className="board">
           {loading ? (
             <Loading>{ko ? "이슈 불러오는 중…" : "Loading issues…"}</Loading>
           ) : (
             !groups.size && <EmptyIssues />
           )}
-          {boardGroups.map(({ heading, states }) => {
+          {boardGroups.flatMap(({ heading, states }) => {
             const rows = states.flatMap((s) => groups.get(s) ?? []);
-            return (
-              rows.length > 0 && (
-                <section key={states[0]} className="group">
-                  <h3>{heading}</h3>
-                  {rows.map(card)}
-                </section>
-              )
-            );
+            return rows.length
+              ? [
+                  <motion.h3
+                    layout="position"
+                    transition={travel}
+                    key={states[0]}
+                  >
+                    {heading}
+                  </motion.h3>,
+                  ...rows.map(card),
+                ]
+              : [];
           })}
         </div>
-      </div>
+      </motion.div>
     </aside>
   );
 }
@@ -222,6 +234,7 @@ function IssueRow({
   const { workspace, approvals, error } = useWorkspace();
   const { worker, department_name } = issue;
   const number = issueNumber(issue);
+  const row = useMovingRow(state);
   const approval =
     state === "waiting_approval"
       ? approvals.find((a) => matchesRequest(issue, a))
@@ -233,7 +246,13 @@ function IssueRow({
         : "now"
       : relativeTime(approval?.created_at ?? issue.updated_at, true);
   return (
-    <a className="li" href={issueLink(workspace.id, issue)}>
+    <motion.a
+      ref={row}
+      layout="position"
+      transition={travel}
+      className="li"
+      href={issueLink(workspace.id, issue)}
+    >
       <StatusGlyph status={state} />
       <bdi className="mut sm num k" aria-hidden>
         {number}
@@ -265,15 +284,14 @@ function IssueRow({
       <span className="row sm d" aria-hidden>
         {worker ? (
           <>
-            <ActorMark actor={worker} small />
-            <bdi>{worker.name}</bdi>
+            <bdi className="cut">{worker.name}</bdi>
           </>
         ) : (
           <span className="mut">{noWorker}</span>
         )}
       </span>
       <span className="mut sm num">{age}</span>
-    </a>
+    </motion.a>
   );
 }
 
@@ -309,6 +327,7 @@ function AllIssues({ onMenu }: Menu) {
                   <bdi className="cut">
                     {department?.name ?? allDepartments}
                   </bdi>
+                  <ChevronDown aria-hidden />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent
@@ -347,28 +366,26 @@ function AllIssues({ onMenu }: Menu) {
       }
     >
       {!groups.size && <EmptyIssues />}
-      {boardGroups
-        .flatMap((group) => group.states)
-        .map((state) => {
-          const rows = groups.get(state);
-          return (
-            rows && (
-              <section className="group issue-group" key={state}>
-                <h3>{statusLabel(state)}</h3>
-                <div className="list">
-                  {rows.map((issue) => (
-                    <IssueRow
-                      key={issue.id}
-                      issue={issue}
-                      state={state}
-                      duplicate={duplicates.has(issueNumber(issue))}
-                    />
-                  ))}
-                </div>
-              </section>
-            )
-          );
-        })}
+      {boardGroups.flatMap(({ heading, states }) => {
+        const rows = states.flatMap((state) =>
+          (groups.get(state) ?? []).map((issue) => (
+            <IssueRow
+              key={issue.id}
+              issue={issue}
+              state={state}
+              duplicate={duplicates.has(issueNumber(issue))}
+            />
+          )),
+        );
+        return rows.length
+          ? [
+              <motion.h3 layout="position" transition={travel} key={states[0]}>
+                {heading}
+              </motion.h3>,
+              ...rows,
+            ]
+          : [];
+      })}
     </Page>
   );
 }
@@ -394,6 +411,7 @@ function InboxLink({
   actor,
   departmentName,
   timestamp,
+  kind,
   issue,
 }: {
   id: string;
@@ -401,6 +419,7 @@ function InboxLink({
   actor: Actor;
   departmentName: string;
   timestamp: number;
+  kind?: string;
   issue?: Issue;
 }) {
   return (
@@ -408,32 +427,44 @@ function InboxLink({
       <ActorMark actor={actor} />
       <span className="grow">
         <b>
-          <bdi>{issue?.title ?? departmentName}</bdi>
+          <bdi>{actor.name}</bdi>
+          {!kind
+            ? ko
+              ? "님이 검토를 기다립니다"
+              : " is waiting for review"
+            : kind === "command"
+              ? ko
+                ? "님이 명령을 실행하려고 합니다"
+                : " wants to run a command"
+              : ko
+                ? "님의 승인 요청"
+                : " requested approval"}
         </b>
-        <br />
-        <span className="mut sm">
+        <span className="mut sm cut block">
           {issue && (
             <>
-              <bdi>{issueNumber(issue)}</bdi> ·{" "}
+              <bdi>{issueNumber(issue)}</bdi> <bdi>{issue.title}</bdi>{" "}
             </>
           )}
-          {issue && !issue.worker && (
-            <>
-              {noWorker} · {ko ? "작성자 " : "Opened by "}
-            </>
-          )}
-          <bdi>{actor.name}</bdi>, {roleLabel(actor.kind, departmentName)}
-          {actor.kind !== "worker" && issue && (
-            <>
-              {" "}
-              · <bdi>{departmentName}</bdi>
-            </>
-          )}
-          {" · "}
-          {relativeTime(timestamp)}
+          {!issue && departmentName}
+          <span className="sr-only">
+            {issue && !issue.worker && (
+              <>
+                {noWorker} · {ko ? "작성자 " : "Opened by "}
+              </>
+            )}
+            <bdi>{actor.name}</bdi>, {roleLabel(actor.kind, departmentName)}
+            {actor.kind !== "worker" && issue && (
+              <>
+                {" "}
+                · <bdi>{departmentName}</bdi>
+              </>
+            )}
+          </span>
         </span>
         {issue?.worker && <Opener issue={issue} />}
       </span>
+      <span className="mut sm">{relativeTime(timestamp, true)}</span>
     </a>
   );
 }
@@ -527,6 +558,7 @@ function RequestRow({
         actor={actor}
         departmentName={name}
         timestamp={approval.created_at}
+        kind={approval.kind}
       />
       <ApprovalCard
         approval={approval}

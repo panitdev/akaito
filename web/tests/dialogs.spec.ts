@@ -26,10 +26,17 @@ for (const locale of ["en-US", "ko-KR"]) {
 
         async function check(trigger: string, first: string, second: string) {
           const opener = page.getByRole("button", {
-            name: trigger,
+            name:
+              trigger === fresh
+                ? ko
+                  ? "Sorrel 작업자"
+                  : "Sorrel worker"
+                : trigger,
             exact: true,
           });
           await opener.press("Enter");
+          if (trigger === fresh)
+            await page.getByRole("menuitem", { name: fresh }).press("Enter");
           await expect(button(first)).toBeFocused();
           await expect(button(first)).toBeInViewport({ ratio: 1 });
           await expect(dialog.getByRole("heading")).toBeInViewport({

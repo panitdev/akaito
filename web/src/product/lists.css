@@ -1,14 +1,9 @@
-.product .board {
-  display: grid;
-  gap: 22px;
-  align-content: start;
-  padding: 16px 14px;
+.board {
+  padding: 0 var(--s2) var(--s4);
 }
-
-.product .issue-group {
-  margin-bottom: 22px;
+.product .li .d {
+  color: var(--muted-foreground);
 }
-
 .product .issue-row-title > .cut {
   display: block;
 }
@@ -26,19 +21,26 @@
 }
 
 .product .stack.inbox {
-  gap: 28px;
+  gap: 0;
 }
-
-.product .inbox .row {
+.inbox section {
+  padding: var(--s4) 0;
+}
+.inbox section + section {
+  border-top: 1px solid var(--border);
+}
+.product .inbox-link {
+  gap: var(--s3);
+  border-radius: var(--r1);
+}
+.inbox section > :not(.inbox-link) {
+  margin-left: var(--s6);
+}
+.inbox .row {
   flex-wrap: wrap;
 }
-
-.product .inbox-link:hover b {
-  text-decoration: underline;
-}
-
 .product .review-result {
-  margin-block: 12px;
+  margin-block: var(--s3);
 }
 
 .product .review-result p[dir] {
@@ -48,7 +50,7 @@
 .product.new-issue form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 18px;
+  gap: var(--s4);
 }
 
 .product.new-issue .field {
@@ -60,8 +62,8 @@
   min-height: 108px;
   max-height: 36dvh;
   resize: vertical;
-  padding: 8px 12px;
-  border-radius: 12px;
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r2);
   background: var(--card);
   box-shadow: none;
 }

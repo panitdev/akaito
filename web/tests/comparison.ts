@@ -2,7 +2,13 @@ import { expect, type Page } from "@playwright/test";
 import type { Screen } from "./scene";
 
 export function referenceURL(screen: Screen) {
-  return new URL(`../../design/layout.html#${screen}`, import.meta.url).href;
+  const file = ["home", "issues", "issue", "inbox"].includes(screen)
+    ? "web"
+    : "layout";
+  return new URL(
+    `../../design/${file}.html#${screen === "issue" ? "BA-12" : screen}`,
+    import.meta.url,
+  ).href;
 }
 
 // Inspect the live document before taking screenshots. Disabling animations
@@ -133,7 +139,7 @@ export async function compareLayout(page: Page, screen: Screen) {
   const url = referenceURL(screen);
   const proof = page.url() === url;
   const name = `${screen}-${width}-${locale}-${scheme}`;
-  const base = `../test-results/web-layout/${proof ? "proof-only/" : ""}${name}`;
+  const base = `../.akaito/runs/web-ux/${proof ? "proof-only/" : ""}${name}`;
   const paths = {
     reference: base + "-reference.png",
     actual: base + (proof ? "-duplicate.png" : "-app.png"),
@@ -166,7 +172,7 @@ export async function compareLayout(page: Page, screen: Screen) {
         body { margin:0; display:grid; grid-template-columns:1fr 1fr; color:#fff; background:#292526; font:13px/28px system-ui; text-align:center }
         img { display:block; width:100%; min-width:0 }
       </style>
-      <header>layout.html · ${screen} · ${width} px</header>
+      <header>Design · ${screen} · ${width} px</header>
       <header>${proof ? "Reference copy · proof only" : "Akaito · " + locale} · ${scheme}</header>
       <img alt="Reference" src="data:image/png;base64,${layout.toString("base64")}">
       <img alt="Comparison" src="data:image/png;base64,${actual.toString("base64")}"> `);

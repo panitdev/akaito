@@ -118,13 +118,16 @@ async function openSample(
 }
 
 async function checkColumns(page: Page, screen: Screen, width: number) {
-  const side = width <= 820 ? 0 : 248;
+  const side = width <= 820 ? 0 : 232;
   const content = width - side;
-  const board = width > 1180 ? 340 : 290;
+  const board = width > 1180 ? 320 : 280;
   let columns = [content];
   if (screen === "home" && width > 820) columns = [content - board, board];
   if (screen === "issue" && width > 1180)
-    columns = [Math.round(content * 0.4), Math.round(content * 0.6)];
+    columns = [
+      Math.round(Math.max(380, content * 0.4)),
+      Math.round(Math.min(content - 380, content * 0.6)),
+    ];
   const main = page.locator(".workspace-shell > main");
   const frame = await main.evaluate((element) => {
     const { left, width, top, bottom } = element.getBoundingClientRect();
@@ -152,11 +155,11 @@ async function checkColumns(page: Page, screen: Screen, width: number) {
     });
     await expect(
       main.locator(screen === "home" ? ".home .bar" : ".issue-bar"),
-    ).toHaveCSS("height", "56px");
+    ).toHaveCSS("height", "52px");
   } else {
     await expect(main.locator(".page")).toHaveCSS(
       "width",
-      Math.min(900, content) + "px",
+      Math.min(screen === "issues" ? 880 : 720, content) + "px",
     );
   }
 }
@@ -173,7 +176,7 @@ for (const locale of ["en-US", "ko-KR"]) {
       test.use({ locale, colorScheme, timezoneId: "UTC" });
       const ko = locale === "ko-KR";
       for (const width of [1440, 1000, 390]) {
-        test(`compare all seven screens with layout.html at ${width}px`, async ({
+        test(`compare all seven screens with the design at ${width}px`, async ({
           page,
           scene,
         }) => {

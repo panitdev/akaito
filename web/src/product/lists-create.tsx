@@ -114,12 +114,18 @@ export function NewIssue({
       <DialogTrigger asChild>
         <Button
           type="button"
-          size={board ? "sm" : "default"}
-          variant={board || draft ? "outline" : "default"}
+          size={board ? "icon" : "default"}
+          variant={board ? "ghost" : draft ? "outline" : "default"}
           disabled={!initial}
         >
-          {board && <Plus aria-hidden />}
-          {title}
+          {board ? (
+            <>
+              <Plus aria-hidden />
+              <span className="sr-only">{title}</span>
+            </>
+          ) : (
+            title
+          )}
         </Button>
       </DialogTrigger>
       <DialogContent className="product new-issue" showCloseButton={false}>

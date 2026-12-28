@@ -22,6 +22,7 @@ import { departmentHue, roleLabel, runtimeLabel } from "./labels";
 import type { Department, Run, Thread } from "./model";
 import { threadLimit } from "./queries";
 import { href, type Route } from "./routes";
+import { usePane } from "./motion";
 import { ActorMark, MenuButton } from "./shared";
 import "./home.css";
 
@@ -30,12 +31,19 @@ type Props = {
   route: Extract<Route, { kind: "home" | "board" | "issue" }>;
   ownerName: string;
   onMenu: () => void;
-  children: (department: Department | undefined) => ReactNode;
+  children: (
+    department: Department | undefined,
+    covered: boolean,
+    shown?: string,
+  ) => ReactNode;
 };
 
 export function DepartmentView({ route, ownerName, onMenu, children }: Props) {
-  const { workspace } = useWorkspace();
+  const { workspace, issues, partial } = useWorkspace();
   const { departmentId } = route;
+  const { root, shown, covered } = usePane(
+    route.kind === "issue" ? route.issueId : undefined,
+  );
   const detail = useDepartment(departmentId);
   const department = detail.data?.department;
   const active = detail.data?.thread.attempts.items.find(
@@ -55,18 +63,17 @@ export function DepartmentView({ route, ownerName, onMenu, children }: Props) {
     department &&
     (department.name_overridden ? department.name + " " : "") +
       (ko
-        ? "코디네이터 · " +
-          defaults +
+        ? defaults +
           department.repository.daemon_name +
           "의 " +
           runtimeLabel(department.runtime)
-        : "Coordinator · " +
-          defaults +
+        : defaults +
           runtimeLabel(department.runtime) +
           " on " +
           department.repository.daemon_name);
   return (
     <main
+      ref={root}
       className={
         route.kind === "issue"
           ? "split"
@@ -79,9 +86,10 @@ export function DepartmentView({ route, ownerName, onMenu, children }: Props) {
         <header className="bar">
           <MenuButton onMenu={onMenu} />
           {department && <ActorMark actor={department.coordinator} />}
-          <div className="grow">
+          <div className="row grow">
             <h1 className="cut" title={name}>
               {name ?? heading}
+              <span className="sr-only"> {roleLabel("coordinator")}</span>
             </h1>
             {subtitle && (
               <p className="mut sm cut" title={subtitle}>
@@ -91,7 +99,11 @@ export function DepartmentView({ route, ownerName, onMenu, children }: Props) {
           </div>
           <Button variant="outline" size="sm" className="only-small" asChild>
             <a href={href(workspace.id, { kind: "board", departmentId })}>
-              {ko ? "이슈" : "Issues"}
+              {ko ? "이슈" : "Issues"}{" "}
+              <span aria-hidden>
+                {issues.filter((i) => i.department_id === departmentId).length}
+                {partial.issues && "+"}
+              </span>
             </a>
           </Button>
           <Button variant="ghost" size="icon" asChild>
@@ -125,7 +137,7 @@ export function DepartmentView({ route, ownerName, onMenu, children }: Props) {
           />
         )}
       </section>
-      {children(department)}
+      {children(department, covered, shown)}
     </main>
   );
 }
@@ -296,7 +308,7 @@ function Chat({
           </div>
         )}
       </AgentChatLog>
-      <div className="home-compose">
+      <div className="compose home-compose">
         {!active && machine && machine.status !== "online" && (
           <div className="row mut sm">
             <Info size={16} aria-hidden />

@@ -1,3 +1,6 @@
+import { motion, useReducedMotion, AnimatePresence } from "framer-motion";
+import { still, travel } from "./motion";
+import { Loading } from "../feedback";
 import { Button } from "@charlotte-ui/button";
 import {
   AgentMessage,
@@ -125,6 +128,7 @@ function Request({
   const index = useWorkspace();
   const action = useAction();
   const heading = useId();
+  const reduce = useReducedMotion();
   const [receipt, setReceipt] = useState<Approval | null>(null);
   const request = receipt && approval.decision === null ? receipt : approval;
   const { decision, expires_at } = request;
@@ -176,6 +180,54 @@ function Request({
     if (saved) (onReceipt ?? setReceipt)(saved);
   }
 
+  const decisionRow = pending ? (
+    <motion.div
+      key="actions"
+      className="decision"
+      exit={{ opacity: 0, height: 0 }}
+      transition={reduce ? still : travel}
+    >
+      <div className="row">
+        <Button
+          type="button"
+          size="sm"
+          variant={primary ? "default" : "outline"}
+          disabled={blocked}
+          onClick={() => void decide("allow_once")}
+        >
+          {ko ? "한 번 허용" : "Allow once"}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={blocked}
+          onClick={() => void decide("deny")}
+        >
+          {ko ? "거부" : "Deny"}
+        </Button>
+        <span className="mut sm">
+          {action.busy
+            ? ko
+              ? "결정 저장 중…"
+              : "Saving decision…"
+            : countdown(remaining)}
+        </span>
+      </div>
+      {action.error && <Problem>{action.error}</Problem>}
+    </motion.div>
+  ) : (
+    <motion.div
+      key="result"
+      initial={reduce ? false : { height: 0, y: 8, opacity: 0 }}
+      animate={{ height: "auto", y: 0, opacity: 1 }}
+      transition={reduce ? still : travel}
+      role="status"
+      className="sm"
+    >
+      {decisionText(request, remaining)}
+    </motion.div>
+  );
   return (
     <div
       className="run-approval"
@@ -183,7 +235,10 @@ function Request({
       role="group"
       aria-labelledby={heading}
     >
-      <p id={heading}>
+      <p
+        id={heading}
+        className={request.kind === "command" ? "command-title" : undefined}
+      >
         <strong>
           <bdi>{actor.name}</bdi>
           {request.kind === "command" ? (
@@ -197,41 +252,12 @@ function Request({
         </strong>
       </p>
       <pre dir="auto">{request.summary}</pre>
-      {pending ? (
-        <>
-          <div className="row">
-            <Button
-              type="button"
-              size="sm"
-              variant={primary ? "default" : "outline"}
-              disabled={blocked}
-              onClick={() => void decide("allow_once")}
-            >
-              {ko ? "한 번 허용" : "Allow once"}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={blocked}
-              onClick={() => void decide("deny")}
-            >
-              {ko ? "거부" : "Deny"}
-            </Button>
-            <span className="mut sm">
-              {action.busy
-                ? ko
-                  ? "결정 저장 중…"
-                  : "Saving decision…"
-                : countdown(remaining)}
-            </span>
-          </div>
-          {action.error && <Problem>{action.error}</Problem>}
-        </>
+      {reduce ? (
+        decisionRow
       ) : (
-        <p role="status" className="sm">
-          {decisionText(request, remaining)}
-        </p>
+        <div className="settle">
+          <AnimatePresence initial={false}>{decisionRow}</AnimatePresence>
+        </div>
       )}
     </div>
   );
@@ -404,7 +430,13 @@ function Attempt({
   const minutes =
     run.started_at === null ? 0 : Math.floor((now - run.started_at) / 60_000);
 
-  const rows = useTimeline(expanded ? progress.events : [], running);
+  const reduce = useReducedMotion();
+  const [closing, setClosing] = useState(false);
+  const visible = expanded || closing;
+  // On a cold disclosure the first event page supplies the target height.
+  const reveal = expanded && (!progress.loading || live);
+  const rows = useTimeline(visible ? progress.events : [], running);
+
   // Retain a POST receipt only while this attempt's bounded history
   // still has an undecided copy. A refresh supplies the machine response.
   const [receipts, setReceipts] = useState(() => new Map<string, Approval>());
@@ -436,17 +468,30 @@ function Attempt({
     label = ko ? `${minutes}분째 작업 중` : `Working for ${minutes} min`;
   return (
     <div className="run-progress" data-live={running || undefined}>
-      <details open={expanded}>
+      <details open={visible}>
         <summary
+          aria-expanded={expanded}
+          className={status === "succeeded" ? "finished" : undefined}
           onClick={(event) => {
             event.preventDefault();
+            setClosing(expanded && !reduce);
             setExpanded(!expanded);
             onOpenChange?.(!expanded);
           }}
         >
-          <StatusGlyph status={display} decorative />
-          {label}
-          {count !== undefined && (
+          {status === "succeeded" ? (
+            ko ? (
+              "작업 과정"
+            ) : (
+              "How this was done"
+            )
+          ) : (
+            <>
+              <StatusGlyph status={display} decorative />
+              {label}
+            </>
+          )}
+          {status !== "succeeded" && count !== undefined && (
             <span className="mut sm">
               ·{" "}
               {ko
@@ -454,46 +499,64 @@ function Attempt({
                 : `${count} ${count === 1 ? "step" : "steps"}`}
             </span>
           )}
-          <ChevronRight size={16} aria-hidden />
-        </summary>
-        {expanded && rows.length > 0 && (
-          <AgentRun className="run-steps" nodeSize={26} revealOnMount={false}>
-            {rows}
-          </AgentRun>
-        )}
-        {expanded &&
-          !rows.length &&
-          !progress.loading &&
-          !progress.error &&
-          status !== "canceling" &&
-          status !== "unknown" && (
-            <p className="mut sm">
-              {ko
-                ? "아직 기록된 진행 상황이 없습니다."
-                : "No progress recorded yet."}
-            </p>
-          )}
-        {expanded &&
-          approvals
-            .filter((a) => !outstanding(a))
-            .map((approval) => (
-              <ApprovalCard
-                key={approval.id}
-                approval={approval}
-                actor={run.actor}
-                run={run}
-              />
-            ))}
-        {expanded && !live && approvals.some(awaitingResponse) && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={progress.refresh}
+          <motion.span
+            className="shrink-0"
+            initial={false}
+            animate={{ rotate: reveal ? 90 : 0 }}
+            transition={reduce ? still : travel}
           >
-            {ko ? "머신 응답 확인" : "Check for a response"}
-          </Button>
-        )}
+            <ChevronRight size={16} aria-hidden />
+          </motion.span>
+        </summary>
+        <motion.div
+          className="fold"
+          inert={!expanded}
+          initial={false}
+          animate={{ height: reveal ? "auto" : 0 }}
+          transition={reduce ? still : travel}
+          onAnimationComplete={() => {
+            if (!expanded) setClosing(false);
+          }}
+        >
+          {visible && rows.length > 0 && (
+            <AgentRun className="run-steps" nodeSize={26} revealOnMount={false}>
+              {rows}
+            </AgentRun>
+          )}
+          {visible &&
+            !rows.length &&
+            !progress.loading &&
+            !progress.error &&
+            status !== "canceling" &&
+            status !== "unknown" && (
+              <p className="mut sm">
+                {ko
+                  ? "아직 기록된 진행 상황이 없습니다."
+                  : "No progress recorded yet."}
+              </p>
+            )}
+          {visible &&
+            approvals
+              .filter((a) => !outstanding(a))
+              .map((approval) => (
+                <ApprovalCard
+                  key={approval.id}
+                  approval={approval}
+                  actor={run.actor}
+                  run={run}
+                />
+              ))}
+          {visible && !live && approvals.some(awaitingResponse) && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={progress.refresh}
+            >
+              {ko ? "머신 응답 확인" : "Check for a response"}
+            </Button>
+          )}
+        </motion.div>
       </details>
       {status === "unknown" && (
         <p className="run-info sm">
@@ -510,9 +573,7 @@ function Attempt({
         </p>
       )}
       {progress.loading && (
-        <p role="status" className="mut sm">
-          {ko ? "진행 상황 불러오는 중…" : "Loading progress…"}
-        </p>
+        <Loading>{ko ? "진행 상황 불러오는 중…" : "Loading progress…"}</Loading>
       )}
       {approvals.length !== progress.approvals.length && (
         <Problem>

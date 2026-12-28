@@ -175,6 +175,7 @@ function suggestions(draft: string, cursor: number | null, choices: Target[]) {
 }
 
 type Props = {
+  ready: boolean;
   issue: Issue;
   department?: Department;
   canSteer: boolean | null;
@@ -183,6 +184,7 @@ type Props = {
 };
 
 export function IssueComment({
+  ready,
   issue,
   department,
   canSteer,
@@ -196,12 +198,24 @@ export function IssueComment({
   const [draft, setDraft] = useState("");
   const [cursor, setCursor] = useState<number | null>(null);
   const [selected, setSelected] = useState(0);
-  const action = useAction();
+  const action = useAction(issue.id);
   // A poll can report completion while the owner is typing. Keep the
   // promised delivery mode until this draft is sent or cleared.
   const status = issue.latest_run?.status;
   const held = status === "canceling" || status === "unknown";
   const [threadDraft, setThreadDraft] = useState(false);
+  const [previous, setPrevious] = useState(issue.id);
+  if (previous !== issue.id) {
+    setPrevious(issue.id);
+    setDraft("");
+    setCursor(null);
+    setSelected(0);
+    setThreadDraft(false);
+  }
+  useLayoutEffect(() => {
+    dismissed.current = restore.current = null;
+    composing.current = false;
+  }, [issue.id]);
   if (!draft && threadDraft) setThreadDraft(false);
   if (draft && held && !threadDraft) setThreadDraft(true);
   const threadOnly =
@@ -325,7 +339,7 @@ export function IssueComment({
 
   return (
     <div
-      className="issue-compose"
+      className="compose issue-compose"
       onKeyDownCapture={keyDown}
       onCompositionStart={() => {
         composing.current = true;
@@ -384,7 +398,7 @@ export function IssueComment({
           locate();
         }}
         onSend={send}
-        sending={action.busy || tooLong}
+        sending={!ready || action.busy || tooLong}
         labels={{
           placeholder: t(
             "Comment, or @ someone",

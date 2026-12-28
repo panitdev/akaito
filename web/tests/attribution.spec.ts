@@ -26,12 +26,21 @@ for (const locale of ["en-US", "ko-KR"]) {
         created_at: now,
       });
       await scene.goto("issue");
-      await expect(page.locator(".issue-facts > span")).toContainText(
-        ko
-          ? ["Tansy 작업자 · 중지 중", "Backend 코디네이터 · 요청자 Mina"]
-          : ["Tansy worker · Stopping", "Backend coordinator · for Mina"],
-        { useInnerText: true },
+      await expect(page.locator(".issue-facts .chip")).toContainText([
+        ko ? "Tansy 작업자 · 중지 중" : "Tansy worker · Stopping",
+      ]);
+      await expect(
+        page.locator(".issue-facts").getByText("Tansy", { exact: true }),
+      ).toBeVisible();
+      await expect(page.locator(".issue-log summary")).toContainText(
+        ko ? "중지 중" : "Stopping",
       );
+      const opener = page.locator(".issue-who").first();
+      await expect(opener).toContainText(
+        ko ? "Backend 코디네이터 요청자 Mina" : "Backend coordinator for Mina",
+      );
+      await expect(opener.getByText("Backend")).toBeVisible();
+      await expect(opener.getByText("Mina")).toBeVisible();
       await expect(page.locator(".issue-change")).toHaveText(
         ko
           ? [
@@ -58,7 +67,7 @@ for (const locale of ["en-US", "ko-KR"]) {
         departmentId: ids.backend,
         issueId: issue.id,
       });
-      await expect(page.locator(".issue-facts")).toContainText(
+      await expect(page.locator(".issue-who").first()).toContainText(
         ko ? "Mina 사용자" : "Mina human",
         { useInnerText: true },
       );

@@ -7,8 +7,8 @@
 .product .run-progress summary {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding-block: 4px;
+  gap: var(--s2);
+  padding-block: var(--s1);
   cursor: pointer;
   list-style: none;
   font-weight: 500;
@@ -22,21 +22,16 @@
   font-weight: 400;
 }
 
-.product .run-progress summary svg:last-child {
-  flex: none;
-  transition: rotate 0.15s;
+.run-progress summary.finished {
+  color: var(--muted-foreground);
+  font: var(--quiet);
 }
-
-.product .run-progress details[open] > summary svg:last-child {
-  rotate: 90deg;
-}
-
 .product .run-steps {
-  margin: 6px 0 0 -5px;
+  margin-top: var(--s1);
 }
 
 .product .run-steps > div {
-  gap: 6px;
+  gap: var(--s1);
 }
 
 .product .run-steps > div > div:last-child {
@@ -45,12 +40,12 @@
 }
 
 .product .run-steps > div:not(:last-child) > div:last-child {
-  padding-bottom: 10px;
+  padding-bottom: var(--s2);
 }
 
 .product .run-steps .run-note > div:last-child {
   color: var(--muted-foreground);
-  font-size: 13px;
+  font: var(--quiet);
 }
 
 .product .run-tool .truncate {
@@ -82,8 +77,8 @@
 .product .run-problem {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
-  margin-block: 6px;
+  gap: var(--s1);
+  margin-block: var(--s1);
   color: var(--muted-foreground);
 }
 
@@ -93,30 +88,25 @@
 
 .product :is(.run-info, .run-problem) > svg {
   flex: none;
-  margin-top: 2px;
+  margin-top: var(--s1);
 }
 
 .product .run-approval {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-  margin-top: 14px;
-  padding: 14px 16px;
-  border-radius: 16px;
-  background: var(--muted);
+  gap: var(--s2);
+  margin-top: var(--s3);
 }
-
-.product .run-approval[data-pending] {
+.product .run-approval[data-pending] pre {
   background: var(--attention-bg);
 }
-
 .product .run-approval .row > .mut {
   flex: 1 1 10ch;
 }
 
 .product .run-approval pre {
-  padding: 10px 12px;
-  border-radius: 10px;
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r1);
   background: var(--card);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -157,4 +147,25 @@
     height: auto !important;
     bottom: 0;
   }
+}
+.fold {
+  overflow: clip;
+  padding-inline: var(--s1);
+}
+.run-approval {
+  position: relative;
+}
+.settle > div {
+  overflow: clip;
+}
+.run-approval:not([data-pending]) .decision {
+  interactivity: inert;
+  pointer-events: none;
+}
+.inbox .run-approval[data-pending] .command-title {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
 }

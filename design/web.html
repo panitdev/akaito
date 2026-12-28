@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Akaito web</title>
+<link rel="stylesheet" href="../web/node_modules/pretendard/dist/web/variable/pretendardvariable.css">
+<style>
+/* Values. Nothing in a screen uses a number that is not here. */
+:root{color-scheme:light dark;
+--bg:light-dark(oklch(.995 .001 20),oklch(.175 .008 20));--fg:light-dark(oklch(.19 .012 20),oklch(.95 .004 20));
+--mut:light-dark(oklch(.5 .012 20),oklch(.7 .01 20));--soft:light-dark(oklch(.965 .003 20),oklch(.235 .009 20));
+--press:light-dark(oklch(.94 .004 20),oklch(.28 .01 20));--line:light-dark(oklch(.925 .004 20),oklch(.285 .01 20));
+--side:light-dark(oklch(.975 .003 20),oklch(.15 .008 20));--thread:light-dark(oklch(.57 .21 22),oklch(.69 .19 22));
+--amber:light-dark(oklch(.5 .1 70),oklch(.84 .12 85));--amber-bg:light-dark(oklch(.975 .025 85),oklch(.24 .03 80));
+--done:light-dark(oklch(.5 .1 155),oklch(.76 .13 155));--you:light-dark(oklch(.95 .03 262),oklch(.28 .045 262));
+--s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;
+--r1:8px;--r2:12px;--r3:20px;
+--title:600 20px/28px;--strong:600 14px/20px;--text:400 14px/22px;--quiet:400 13px/20px;--tiny:500 12px/16px;
+--f:"Pretendard Variable",system-ui,sans-serif;
+--fast:90ms;--move:280ms cubic-bezier(.2,0,0,1)}
+*{box-sizing:border-box;margin:0}body{font:var(--text) var(--f);color:var(--fg);background:var(--bg);-webkit-font-smoothing:antialiased;overflow:hidden}
+button,a{font:inherit;color:inherit;text-decoration:none;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.q{font:var(--quiet) var(--f);color:var(--mut)}.cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+code{font:12.5px/20px "Geist Mono Variable",ui-monospace,monospace}
+.red{color:var(--thread)}.amb{color:var(--amber)}.ok{color:var(--done)}.gry{color:var(--mut)}
+/* Shell: one 52 px header line across every pane. */
+.app{display:grid;grid-template-columns:232px minmax(0,1fr);height:100dvh}
+.side{background:var(--side);padding:0 var(--s2);display:flex;flex-direction:column;gap:2px}
+.bar{height:52px;display:flex;align-items:center;gap:var(--s2);padding:0 var(--s4);flex:none}
+.side .bar{padding:0 var(--s2);font:var(--strong) var(--f)}
+.nav{height:32px;border-radius:var(--r1);display:flex;align-items:center;gap:var(--s2);padding:0 var(--s2);transition:background var(--fast)}
+.nav:hover{background:var(--soft)}.nav[aria-current]{background:var(--press);font-weight:500}
+.nav .n{margin-left:auto;font:var(--tiny) var(--f);font-variant-numeric:tabular-nums}
+.side h3{font:var(--tiny) var(--f);color:var(--mut);padding:var(--s4) var(--s2) var(--s1)}
+.mark{width:20px;height:20px;border-radius:6px;display:grid;place-items:center;font:600 10px/1 var(--f);color:#fff;background:oklch(.52 .12 var(--h,262));flex:none}
+.mark.w{border-radius:50%;color:var(--fg);background:light-dark(oklch(.95 .03 var(--h,262)),oklch(.28 .045 var(--h,262)));box-shadow:inset 0 0 0 1.5px oklch(.55 .12 var(--h,262))}
+.mark.p{border-radius:50%;background:var(--fg);color:var(--bg)}
+.ib{width:32px;height:32px;display:grid;place-items:center;border-radius:var(--r1);color:var(--mut);transition:background var(--fast),scale var(--fast)}
+.ib:hover{background:var(--soft);color:var(--fg)}.ib:active,.btn:active{scale:.96}
+.btn{height:32px;padding:0 var(--s3);border-radius:var(--r1);font:500 13px/20px var(--f);display:inline-flex;align-items:center;gap:6px;background:var(--soft);transition:background var(--fast),scale var(--fast)}
+.btn:hover{background:var(--press)}.btn.main{background:var(--fg);color:var(--bg)}
+/* Department: chat keeps its place; the right side is list or issue. */
+main{display:grid;min-width:0;height:100dvh;overflow:hidden}
+.dept{grid-template-columns:minmax(0,1fr) 320px}.dept.open{grid-template-columns:minmax(380px,2fr) minmax(0,3fr)}
+.pane{display:flex;flex-direction:column;min-width:0;height:100dvh}.right{border-left:1px solid var(--line)}
+.scroll{flex:1;overflow-y:auto;scrollbar-width:thin}
+.col{width:100%;max-width:720px;margin:auto;padding:var(--s4)}
+.chat{display:grid;gap:var(--s5)}
+.you{justify-self:end;max-width:80%;background:var(--you);border-radius:var(--r3);padding:var(--s2) var(--s4)}
+.reply{display:grid;gap:var(--s2)}
+.steps{display:inline-flex;align-items:center;gap:var(--s1);justify-self:start}.steps:hover{color:var(--fg)}
+/* Issues made in one answer are one group, not one card each. */
+.group{border:1px solid var(--line);border-radius:var(--r2);overflow:hidden}
+.row{display:grid;grid-template-columns:16px minmax(0,1fr) auto;column-gap:var(--s3);align-items:center;padding:var(--s2) var(--s3);min-height:44px;transition:background var(--fast);position:relative;width:100%}
+.group .row+.row::before{content:"";position:absolute;inset:0 0 auto 40px;border-top:1px solid var(--line)}
+.row:hover{background:var(--soft)}.row[aria-current]{background:var(--soft)}
+.row[aria-current]::after{content:"";position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:0 3px 3px 0;background:var(--thread)}
+.row b{font-weight:500}.row .two{grid-column:2/4;display:flex;gap:6px;align-items:center}
+/* Side list: rows without boxes. */
+.list{padding:0 var(--s2) var(--s4)}.list h3,.all h3{font:var(--tiny) var(--f);color:var(--mut);padding:var(--s4) var(--s3) var(--s1)}
+.list .row{border-radius:var(--r1);align-items:start}.list .row svg{margin-top:2px}
+.compose{padding:0 var(--s4) var(--s4);width:100%;max-width:720px;margin:auto;flex:none}
+.box{display:flex;align-items:center;border:1px solid var(--line);border-radius:var(--r3);padding:3px 3px 3px var(--s4);min-height:44px;background:var(--bg);transition:border-color var(--fast)}
+.box:focus-within{border-color:var(--mut)}.box input{flex:1;border:0;outline:0;background:none;font:inherit;color:inherit;min-width:0}
+.send{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--fg);color:var(--bg);transition:background var(--fast),color var(--fast),scale var(--fast)}
+.send.off{background:var(--soft);color:var(--mut)}
+/* Issue */
+.col h1{font:var(--title) var(--f);letter-spacing:-.01em;text-wrap:balance}
+.chips{display:flex;flex-wrap:wrap;gap:var(--s2);margin:var(--s3) 0 var(--s5)}
+.chip{height:28px;padding:0 10px;border-radius:var(--r1);border:1px solid var(--line);display:inline-flex;gap:6px;align-items:center;font:var(--quiet) var(--f);transition:background var(--fast)}
+.chip:hover{background:var(--soft)}
+.log{position:relative;display:grid;gap:var(--s5)}
+.log::before{content:"";position:absolute;left:9.5px;top:20px;bottom:0;border-left:1px solid var(--line)}
+.ev{display:grid;grid-template-columns:20px minmax(0,1fr);column-gap:var(--s3);position:relative}
+.ev>:first-child{outline:4px solid var(--bg);background-color:var(--bg)}.ev>.mark:first-child{background-color:oklch(.52 .12 var(--h,262))}
+.ev>.mark.w:first-child{background-color:light-dark(oklch(.95 .03 262),oklch(.28 .045 262))}.ev>.mark.p:first-child{background-color:var(--fg)}
+.ev>svg:first-child{justify-self:center;margin-top:2px}.who{font:var(--strong) var(--f)}.who+p{margin-top:2px}
+.fold{display:grid;grid-template-rows:1fr;transition:grid-template-rows var(--move)}.fold>div{overflow:hidden}.fold.shut{grid-template-rows:0fr}
+.step{display:grid;gap:0;padding-top:var(--s2)}.step code{color:var(--mut)}
+.chev{transition:rotate var(--move)}.shut+.x,.isopen .chev{rotate:90deg}
+/* Pages */
+.all{max-width:880px;margin:auto;width:100%;padding:0 var(--s4) var(--s6)}.all .top{display:flex;align-items:center;height:52px;gap:var(--s2);margin-bottom:var(--s2)}
+.all h1{font:var(--title) var(--f);flex:1}
+.all .row{grid-template-columns:16px 56px minmax(0,1fr) 120px 48px;border-radius:var(--r1);min-height:40px}
+.need{display:grid;gap:var(--s3);padding:var(--s4) 0;border-top:1px solid var(--line)}.need:first-of-type{border:0}
+.need header{display:grid;grid-template-columns:20px 1fr auto;column-gap:var(--s3);align-items:center}
+.need .in{margin-left:32px;display:grid;gap:var(--s3)}.need pre{background:var(--amber-bg);border-radius:var(--r2);padding:var(--s3);white-space:pre-wrap;font:12.5px/20px "Geist Mono Variable",monospace}
+.acts{display:flex;gap:var(--s2);align-items:center}
+.small{display:none}
+@media(max-width:1180px){.dept{grid-template-columns:minmax(0,1fr) 280px}.dept.open{grid-template-columns:1fr}.dept.open>.home{display:none}}
+@media(max-width:820px){.app{grid-template-columns:1fr}.side,.dept:not(.open)>.right,.wide{display:none}.small{display:inline-grid;align-items:center}.dept,.dept.open{grid-template-columns:1fr}.right{border:0}
+.bar{padding:0 var(--s2)}.ib,.btn,.send{min-width:44px;height:44px;justify-content:center}.all .row{grid-template-columns:16px minmax(0,1fr) auto}.all .k,.all .o{display:none}.box input{font-size:16px}.row{min-height:52px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@keyframes run{to{stroke-dashoffset:-16}}.live path{stroke-dasharray:12 4;animation:run 1.6s linear infinite}
+</style></head><body>
+<div class="app" id="app"></div>
+<script>
+const I={run:'<svg viewBox="0 0 16 16" class="red live"><path d="M1.5 9.5C3 3.5 6 3.5 8 8s5 4.5 6.5-1.5"/></svg>',ask:'<svg viewBox="0 0 16 16" class="amb"><path d="M8 2.5v6M8 12.5v.1"/></svg>',rev:'<svg viewBox="0 0 16 16" class="amb"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="1.5"/></svg>',que:'<svg viewBox="0 0 16 16" class="gry"><circle cx="8" cy="8" r="5.5" stroke-dasharray="2.5 3"/></svg>',done:'<svg viewBox="0 0 16 16" class="ok"><path d="m3 8.5 3.2 3.2L13 5"/></svg>',open:'<svg viewBox="0 0 16 16" class="gry"><circle cx="8" cy="8" r="5.5"/></svg>',
+chev:'<svg viewBox="0 0 16 16" class="chev"><path d="m6 4 4 4-4 4"/></svg>',x:'<svg viewBox="0 0 16 16"><path d="m4 4 8 8M4 12l8-8"/></svg>',plus:'<svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>',up:'<svg viewBox="0 0 16 16"><path d="M8 13V3M4 7l4-4 4 4"/></svg>',menu:'<svg viewBox="0 0 16 16"><path d="M2 4.5h12M2 11.5h12"/></svg>',back:'<svg viewBox="0 0 16 16"><path d="m10 3-5 5 5 5"/></svg>',set:'<svg viewBox="0 0 16 16"><path d="M2 5h7m3 0h2M2 11h2m3 0h7"/><circle cx="10.5" cy="5" r="1.5"/><circle cx="5.5" cy="11" r="1.5"/></svg>',inb:'<svg viewBox="0 0 16 16"><path d="M2 9h3l1 2h4l1-2h3M4 3h8l2 6v4H2V9z"/></svg>',list:'<svg viewBox="0 0 16 16"><path d="M6 4h8M6 8h8M6 12h8M2.5 4h.1M2.5 8h.1M2.5 12h.1"/></svg>',pc:'<svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="8" rx="1.5"/><path d="M6 14h4"/></svg>'};
+const iss=[["ask","BA-14","Return 409 when an issue is already claimed","Juniper","명령 실행 승인 필요","2분"],["rev","BA-9","Expire pairing codes after ten minutes","Sorrel","검토 필요","1시간"],["run","BA-12","Resume runs after the daemon reconnects","Tansy","Running tests","지금"],["que","BA-15","Index run events by issue","Alder","자리가 나면 시작","1분"],["done","BA-7","Store daemon credentials as hashes","Rowan","완료","어제"]];
+const by=k=>iss.find(i=>i[1]==k);
+const go=h=>`onclick="location.hash='${h}'"`;
+const cur=()=>location.hash.slice(1)||'home';
+const row=(i,two)=>`<button class="row" ${go(i[1])} ${cur()==i[1]?'aria-current=true':''}>${I[i[0]]}<b class="cut">${i[2]}</b>${two?`<span class="two q cut">${i[3]} · ${i[4]}</span>`:`<span class="q">${i[3]}</span>`}</button>`;
+const side=()=>`<nav class="side"><div class="bar">Studio<span style="margin-left:auto" class="mark p">M</span></div>
+${[['inbox',I.inb,'확인 필요','<span class="n amb">2</span>'],['issues',I.list,'모든 이슈',''],['machines',I.pc,'머신','']].map(n=>`<button class="nav" ${go(n[0])} ${cur()==n[0]?'aria-current=true':''}>${n[1]}${n[2]}${n[3]}</button>`).join('')}
+<h3>부서</h3>${[['Backend',262,2],['Web',155,1],['Infrastructure',55,0]].map((d,k)=>`<button class="nav" ${go('home')} ${!k&&(cur()=='home'||by(cur()))?'aria-current=true':''}><span class="mark" style="--h:${d[1]}">${d[0][0]}</span>${d[0]}${d[2]?`<span class="n red">${d[2]}</span>`:''}</button>`).join('')}</nav>`;
+const chat=()=>`<section class="pane home"><header class="bar"><button class="ib small">${I.menu}</button><span class="mark">B</span><b class="who">Backend</b><span class="q cut">desktop의 Codex</span><span style="flex:1"></span><button class="btn small">이슈 5</button><button class="ib">${I.set}</button></header>
+<div class="scroll"><div class="col chat">
+<div class="you">Runs get lost when my laptop sleeps. Also two people can claim the same issue. Can you sort both out?</div>
+<div class="reply"><button class="steps q">작업 과정 ${I.chev}</button><p>Those are separate problems, so I opened an issue for each and started them. The claim fix is small. The reconnect work needs tests with a real disconnect, so it will take longer.</p><div class="group">${row(by('BA-12'))}${row(by('BA-14'))}</div></div>
+<div class="you">Good. Make sure lookups by issue stay fast too.</div>
+<div class="reply"><button class="steps q">작업 과정 ${I.chev}</button><p>Added. Backend works on two issues at once, so this one starts when either of the others finishes.</p><div class="group">${row(by('BA-15'))}</div></div>
+</div></div><div class="compose"><div class="box"><input placeholder="Backend에게 메시지"><button class="send off">${I.up}</button></div></div></section>`;
+const right=()=>{const i=by(cur());if(!i)return `<section class="pane right"><header class="bar"><b class="who">이슈</b><button class="ib" style="margin-left:auto">${I.plus}</button></header><div class="scroll list"><h3>확인 필요</h3>${row(iss[0],1)+row(iss[1],1)}<h3>작업 중</h3>${row(iss[2],1)+row(iss[3],1)}<h3>완료</h3>${row(iss[4],1)}</div></section>`;
+return `<section class="pane right"><header class="bar"><button class="ib small" ${go('home')}>${I.back}</button><span class="q">${i[1]}</span><button class="btn" style="margin-left:auto">중지</button><button class="ib wide" ${go('home')}>${I.x}</button></header>
+<div class="scroll"><div class="col"><h1>${i[2]}</h1><div class="chips"><button class="chip">${I[i[0]]}진행 중</button><span class="chip"><span class="mark w" style="width:16px;height:16px;font-size:8px">${i[3][0]}</span>${i[3]}</span><span class="chip q">orders-api · desktop</span></div>
+<div class="log"><div class="ev"><span class="mark">B</span><div><span class="who">Backend</span> <span class="q">14분 전 · Mina 요청</span><p>When the connection drops mid-run, the server marks the run as failed even though the agent is still working. Replay the missed events after reconnecting, and don't start the run a second time.</p></div></div>
+<div class="ev">${I.run}<span class="q">${i[3]} 배정, 작업 시작 · 14분 전</span></div>
+<div class="ev"><span class="mark p">M</span><div><span class="who">Mina</span> <span class="q">8분 전</span><p>Test it with the network cut, not only a clean shutdown.</p></div></div>
+<div class="ev"><span class="mark w">${i[3][0]}</span><div class="isopen" id="wk"><span class="who">${i[3]}</span> <button class="steps q" onclick="wk.classList.toggle('isopen');fold.classList.toggle('shut')">14분째 작업 중 · 4단계 ${I.chev}</button><div class="fold" id="fold"><div><div class="step">Read the event journal and the reconnect code</div><div class="step">Added a cursor exchange to the handshake<code>daemon/src/link.rs +84 −12</code></div><div class="step">Wrote a test that drops the socket mid-run</div><div class="step"><b>Running tests</b><code>cargo test -p daemon reconnect</code></div></div></div></div></div></div></div></div>
+<div class="compose"><div class="box"><input placeholder="${i[3]}에게 댓글. 바로 전달됩니다"><button class="send off">${I.up}</button></div></div></section>`};
+const all=()=>`<main><div class="scroll"><div class="all"><div class="top"><button class="ib small">${I.menu}</button><h1>모든 이슈</h1><button class="btn">모든 부서 ${I.chev}</button><button class="btn main">새 이슈</button></div>${[['확인 필요',[0,1]],['작업 중',[2,3]],['완료',[4]]].map(g=>`<h3>${g[0]}</h3>`+g[1].map(k=>{const i=iss[k];return `<button class="row" ${go(i[1])}>${I[i[0]]}<span class="q k">${i[1]}</span><span class="cut">${i[2]}</span><span class="q o">${i[3]}</span><span class="q" style="text-align:right">${i[5]}</span></button>`}).join('')).join('')}</div></div></main>`;
+const inbox=()=>`<main><div class="scroll"><div class="all" style="max-width:720px"><div class="top"><button class="ib small">${I.menu}</button><h1>확인 필요</h1></div>
+<section class="need"><header><span class="mark w">J</span><div><b class="who">Juniper가 명령을 실행하려고 합니다</b><div class="q">BA-14 Return 409 when an issue is already claimed</div></div><span class="q">2분</span></header><div class="in"><pre>cargo install sqlx-cli --locked</pre><p>I need this to check the migration. It installs a program on desktop.</p><div class="acts"><button class="btn main">한 번 허용</button><button class="btn">거부</button><span class="q">24분 뒤 자동 거부</span></div></div></section>
+<section class="need"><header><span class="mark w">S</span><div><b class="who">Sorrel이 검토를 기다립니다</b><div class="q">BA-9 Expire pairing codes after ten minutes</div></div><span class="q">1시간</span></header><div class="in"><p>Codes now expire after ten minutes and work once. Four files changed, and all tests pass.</p><div class="acts"><button class="btn">이슈 열기</button><button class="btn">완료 처리</button></div></div></section></div></div></main>`;
+/* Motion: new layout is applied at once, then moved from where it was seen. */
+const spring={duration:320,easing:'cubic-bezier(.2,0,0,1)'},still=matchMedia('(prefers-reduced-motion: reduce)');
+let last;function draw(){const h=cur(),dept=h=='home'||by(h),open=!!by(h),was=last;last={dept,open};
+const box=s=>document.querySelector(s)?.getBoundingClientRect(),oldChat=box('.home .col'),oldRight=box('.right'),top=document.querySelector('.home .scroll')?.scrollTop;
+app.innerHTML=side()+(dept?`<main class="dept ${open?'open':''}">${chat()+right()}</main>`:h=='inbox'?inbox():all());
+if(top!=null&&dept)document.querySelector('.home .scroll').scrollTop=top;if(still.matches||!was)return;
+if(dept&&was.dept&&was.open!=open){const c=box('.home .col'),r=box('.right');if(oldChat?.width&&c.width)document.querySelector('.home .col').animate([{transform:`translateX(${oldChat.left+oldChat.width/2-c.left-c.width/2}px)`},{transform:'none'}],spring);
+if(oldRight)document.querySelector('.right').animate([{transform:`translateX(${(oldRight.width?oldRight.left:innerWidth)-r.left}px)`},{transform:'none'}],spring);
+document.querySelector('.right .scroll').animate([{opacity:0},{opacity:1}],{duration:120,easing:'linear'})}
+else if(!dept||!was.dept)document.querySelector('main').animate([{opacity:0,transform:'translateY(6px)'},{opacity:1,transform:'none'}],{duration:160,easing:spring.easing})}
+addEventListener('hashchange',draw);draw();
+</script></body></html>

@@ -1,3 +1,5 @@
+import { animate, useReducedMotion } from "framer-motion";
+import { quick, travel } from "./motion";
 import { Button } from "@charlotte-ui/button";
 import {
   Dialog,
@@ -101,6 +103,13 @@ export function Shell({ route, account, onSignOut, children }: Props) {
   const [ready, setReady] = useState(false);
   if (!ready && !loading && !error) setReady(true);
 
+  const shell = useRef<HTMLDivElement>(null);
+  const highlight = useRef<HTMLDivElement>(null);
+  const reduce = useReducedMotion();
+  const page =
+    ["issue", "home"].includes(route.kind) && "departmentId" in route
+      ? route.departmentId
+      : route.kind;
   const current = href(workspace.id, route);
   const first = departments[0]?.id;
   useEffect(() => {
@@ -219,8 +228,40 @@ export function Shell({ route, account, onSignOut, children }: Props) {
   const names = new Map<string, number>();
   for (const { name } of account.workspaces)
     names.set(name, (names.get(name) ?? 0) + 1);
+  useLayoutEffect(() => {
+    const marker = highlight.current;
+    const row = marker?.parentElement?.querySelector<HTMLElement>(
+      "[data-sidebar-row]:has([aria-current])",
+    );
+    if (!marker) return;
+    if (!row) {
+      marker.hidden = true;
+      return;
+    }
+    const y =
+      row.getBoundingClientRect().top -
+      marker.parentElement!.getBoundingClientRect().top +
+      marker.parentElement!.scrollTop;
+    const immediate = marker.hidden || reduce;
+    marker.hidden = false;
+    const slide = animate(
+      marker,
+      { y },
+      { ...(immediate ? { duration: 0 } : travel) },
+    );
+    return () => slide.stop();
+  }, [current, departments, reduce, small, drawer]);
+  useLayoutEffect(() => {
+    const main = shell.current?.querySelector("main");
+    if (!main || reduce) return;
+    const change = animate(main, { y: [6, 0], opacity: [0.7, 1] }, quick);
+    return () => {
+      change.complete();
+    };
+  }, [page, reduce]);
   const nav = (
     <aside className="workspace-side">
+      <div aria-hidden hidden ref={highlight} className="selection" />
       <div className="workspace-head">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -385,7 +426,7 @@ export function Shell({ route, account, onSignOut, children }: Props) {
     route.kind === "board" ||
     (ready && route.kind !== "open");
   return (
-    <div className="product workspace-shell" inert={paused}>
+    <div ref={shell} className="product workspace-shell" inert={paused}>
       {small ? (
         <Dialog direction="left" open={!!drawer} onOpenChange={close}>
           <DialogContent

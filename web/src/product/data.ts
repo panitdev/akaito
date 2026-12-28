@@ -422,7 +422,7 @@ export function useRun(run: Run | null) {
 
 // Call these functions only from an explicit owner action. An obsolete caller
 // gets null, never a receipt that could clear another draft or navigate away.
-export function useAction() {
+export function useAction(scope?: string) {
   const {
     source,
     index: { paused },
@@ -431,7 +431,12 @@ export function useAction() {
   const [error, setError] = useState<string | null>(null);
   const active = useRef<AbortController | null>(null);
   const submitting = useRef(false);
-  if (paused && busy) {
+  const [previous, setPrevious] = useState(scope);
+  if (previous !== scope) {
+    setPrevious(scope);
+    setBusy(false);
+    setError(null);
+  } else if (paused && busy) {
     setBusy(false);
     setError(errorText(null, true));
   }
@@ -444,7 +449,7 @@ export function useAction() {
       controller.abort();
       active.current = null;
     };
-  }, [source, paused]);
+  }, [source, paused, scope]);
 
   async function write<T>(send: (signal: AbortSignal) => Promise<T>) {
     if (!active.current || submitting.current || paused) return null;

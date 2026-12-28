@@ -3,7 +3,7 @@ import {
   AgentReply,
   AgentUserMessage,
 } from "@charlotte-ui/labs/agent-chat";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { language } from "../text";
 import { useRun, useWorkspace } from "./data";
 import {
@@ -38,9 +38,8 @@ export function isLive(run: Run) {
 }
 
 function delivery(message: Message, target?: Run) {
-  if (message.delivery === "included" || message.delivery === "missed")
-    return endedDelivery(message.delivery);
-  if (message.delivery === "delivered") return ko ? "전달됨" : "Delivered";
+  if (message.delivery === "missed") return endedDelivery(message.delivery);
+
   if (message.delivery === "none")
     return ko ? "기록만 됨" : "Saved without delivery";
   if (!target || !isLive(target) || target.status === "canceling")
@@ -70,14 +69,12 @@ function Turn({
   issues,
   issueId,
   fresh,
-  delivered,
 }: {
   run?: Run;
   result?: Message;
   issues?: Issue[];
   issueId?: string;
   fresh: boolean;
-  delivered?: ReactNode;
 }) {
   const index = useWorkspace();
   const live = !!run && isLive(run);
@@ -88,23 +85,22 @@ function Turn({
   const [animate] = useState(fresh || live);
 
   return (
-    <AgentChatTurn
-      fresh={fresh}
-      className={delivered ? "home-delivered" : undefined}
-    >
+    <AgentChatTurn fresh={fresh}>
       {run && (
-        <div className="home-progress">
-          {delivered}
-          <RunProgress
-            run={run}
-            progress={progress}
-            primary={!issueId}
-            onOpenChange={(open) => {
-              setExpanded(open);
-              if (open) setLoaded(true);
-            }}
-          />
-        </div>
+        <RunProgress
+          run={run}
+          progress={progress}
+          primary={!issueId}
+          onOpenChange={(open) => {
+            setExpanded(open);
+            if (open) setLoaded(true);
+          }}
+        />
+      )}
+      {result && (
+        <span className="sr-only">
+          {result.actor.name} · {roleLabel(result.actor.kind)}
+        </span>
       )}
       {(result?.body || live) && (
         <AgentReply
@@ -130,15 +126,19 @@ function Turn({
           }
         />
       )}
-      {issues?.map((issue) => (
-        <IssueCard
-          key={issue.id}
-          issue={issue}
-          workspaceId={index.workspace.id}
-          current={issue.id === issueId}
-          {...issueCardState(issue, index)}
-        />
-      ))}
+      {!!issues?.length && (
+        <div className="answer-group">
+          {issues.map((issue) => (
+            <IssueCard
+              key={issue.id}
+              issue={issue}
+              workspaceId={index.workspace.id}
+              current={issue.id === issueId}
+              {...issueCardState(issue, index)}
+            />
+          ))}
+        </div>
+      )}
     </AgentChatTurn>
   );
 }
@@ -206,10 +206,9 @@ export function useTranscript(
         />,
       );
   }
-  const delivered = new Map<string, ReactNode>();
-  const firstHuman = messages.find((m) => m.actor.kind === "human");
+
   const shown = new Set<string>();
-  for (const [position, message] of messages.entries()) {
+  for (const message of messages) {
     const key = origins.get(message.id)!;
     const target = runs.get(key);
     if (message.kind === "notice") {
@@ -219,13 +218,14 @@ export function useTranscript(
       if (issue && !mentioned.has(id)) {
         mentioned.add(id);
         rows.push(
-          <IssueCard
-            key={message.id}
-            issue={issue}
-            workspaceId={index.workspace.id}
-            current={id === issueId}
-            {...issueCardState(issue, index)}
-          />,
+          <div className="answer-group" key={message.id}>
+            <IssueCard
+              issue={issue}
+              workspaceId={index.workspace.id}
+              current={id === issueId}
+              {...issueCardState(issue, index)}
+            />
+          </div>,
         );
         continue;
       }
@@ -264,26 +264,6 @@ export function useTranscript(
         </a>,
       );
     } else if (message.actor.kind === "human") {
-      const label = (
-        <div className="home-delivery mut sm">
-          {message === firstHuman && (
-            <>
-              <bdi>{message.actor.name}</bdi> · {roleLabel(message.actor.kind)}{" "}
-              ·{" "}
-            </>
-          )}
-          {delivery(message, target)}
-        </div>
-      );
-      // A confirmed input immediately followed by its result can share
-      // the compact status row. Other receipts stay beside their message.
-      if (
-        target &&
-        message.delivery === "delivered" &&
-        replies.get(key) === messages[position + 1] &&
-        replies.has(key)
-      )
-        delivered.set(key, label);
       rows.push(
         <div className="home-user" key={message.id}>
           <AgentUserMessage
@@ -296,7 +276,12 @@ export function useTranscript(
           >
             <MentionText body={message.body} mentions={message.mentions} />
           </AgentUserMessage>
-          {!delivered.has(key) && label}
+          <span className="sr-only">
+            {message.actor.name} · {roleLabel(message.actor.kind)}
+          </span>
+          {!["delivered", "included"].includes(message.delivery) && (
+            <div className="mut sm">{delivery(message, target)}</div>
+          )}
         </div>,
       );
       if (!replies.has(key) && !target && cards.has(key) && !shown.has(key)) {
@@ -324,7 +309,6 @@ export function useTranscript(
           issues={linked}
           issueId={issueId}
           fresh={last && key === freshRunId}
-          delivered={last && delivered.get(key)}
         />,
       );
       if (last) shown.add(key);

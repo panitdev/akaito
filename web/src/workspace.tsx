@@ -19,7 +19,7 @@ import {
 } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { unavailableScreen, validId } from "./auth";
-import { Loading, Problem } from "./feedback";
+import { Loading, Problem, useDelayed } from "./feedback";
 import type { Account, Workspace } from "./product/model";
 import { href, parseHash } from "./product/routes";
 import { text } from "./text";
@@ -62,6 +62,7 @@ export default function WorkspaceEntry({
   const [selected, setSelected] = useState("");
   const [draft, setDraft] = useState("");
   const [creating, setCreating] = useState(false);
+  const saving = useDelayed(creating);
   const [invalid, setInvalid] = useState(false);
   const pending = useRef<AbortController | null>(null);
   // Keep the write outcome across focus checks until ownership is verified.
@@ -308,7 +309,7 @@ export default function WorkspaceEntry({
         </Button>
       </header>
       {active && (
-        <div className="grid w-full min-w-0 gap-1.5">
+        <div className="grid w-full min-w-0 gap-2">
           <label htmlFor="workspace" className="font-medium">
             {text.currentWorkspace}
           </label>
@@ -375,8 +376,8 @@ export default function WorkspaceEntry({
           <Button
             type="submit"
             variant={active ? "outline" : "default"}
-            disabled={!name}
-            loading={creating}
+            disabled={!name || creating}
+            loading={saving}
             loadingText={text.creatingWorkspace}
           >
             {text.createWorkspace}

@@ -15,7 +15,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Loading, Problem } from "./feedback";
+import { Loading, Problem, useDelayed } from "./feedback";
 import { text } from "./text";
 import { Wordmark } from "./wordmark";
 
@@ -99,6 +99,8 @@ function Identify({ open }: { open: boolean }) {
   }, [controller, open]);
 
   const creating = mode === "signup";
+  const loading = useDelayed(busy);
+  const switching = useDelayed(mode === "loading");
   const pending = busy || mode === "loading";
   const name = value.trim();
   const invalidSlug = creating && /(^-|--|-$)/.test(name);
@@ -159,14 +161,14 @@ function Identify({ open }: { open: boolean }) {
           <p className="text-muted-foreground">{text.closed}</p>
         )}
         <div className="actions">
-          <Button type="submit" disabled={!name || pending} loading={busy}>
+          <Button type="submit" disabled={!name || pending} loading={loading}>
             {text.next}
           </Button>
           {open && (registration?.enabled || (!registration && !!error)) && (
             <Button
               type="button"
               variant="ghost"
-              loading={mode === "loading"}
+              loading={switching}
               disabled={pending}
               onClick={switchMode}
             >
@@ -182,6 +184,7 @@ function Identify({ open }: { open: boolean }) {
 function Credential({ stage }: { stage: "password" | "register" | "totp" }) {
   const controller = useAuthController();
   const { busy, error, identifierDisplay } = useAuth();
+  const loading = useDelayed(busy);
   const form = useErrorFocus(error);
   const [value, setValue] = useState("");
   const creating = stage === "register";
@@ -230,7 +233,7 @@ function Credential({ stage }: { stage: "password" | "register" | "totp" }) {
         </div>
         {error != null && <Problem>{errorText(error, stage)}</Problem>}
         <div className="actions">
-          <Button type="submit" loading={busy} disabled={!value}>
+          <Button type="submit" loading={loading} disabled={!value || busy}>
             {creating ? text.register : code ? text.verify : text.signIn}
           </Button>
           <Button
@@ -317,6 +320,7 @@ export function Auth() {
     "idle" | "busy" | "failed" | "unconfirmed"
   >("idle");
 
+  const signingOut = useDelayed(logout === "busy");
   // A retry must still confirm the identity from the completed flow.
   const expectedId = useRef<string | null>(null);
   const check = useCallback((signedInId?: string) => {
@@ -436,7 +440,11 @@ export function Auth() {
       ) : session === "changed" ? (
         <Problem>{text.changedSession}</Problem>
       ) : null}
-      <Button loading={logout === "busy"} onClick={signOut}>
+      <Button
+        disabled={logout === "busy"}
+        loading={signingOut}
+        onClick={signOut}
+      >
         {text.signOut}
       </Button>
     </main>

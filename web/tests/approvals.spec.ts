@@ -313,7 +313,8 @@ test("Start fresh sends the worker named in the confirmation", async ({
   });
   const worker = issue.worker!;
   const fresh = { name: "Start fresh", exact: true };
-  await page.getByRole("button", fresh).click();
+  await page.getByRole("button", { name: worker.name }).click();
+  await page.getByRole("menuitem", fresh).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText(worker.name);
   scene.onPost = async (_, route) => {

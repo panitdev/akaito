@@ -6,16 +6,17 @@ import {
   DialogDescription,
   DialogFooter,
   DialogTitle,
-  DialogTrigger,
 } from "@charlotte-ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@charlotte-ui/dropdown-menu";
-import { Ban, MonitorOff, Square, X } from "lucide-react";
+import { ArrowLeft, Ban, MonitorOff, Square, X } from "lucide-react";
 import {
   useCallback,
   useLayoutEffect,
@@ -82,21 +83,55 @@ function Fresh({
   clearError: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  // The menu item unmounts on selection. Restore to the worker chip
+  // when the controlled dialog (or its phone drawer) leaves the DOM.
+  const [title, setTitle] = useState<HTMLHeadingElement | null>(null);
+  const restore = useRef(false);
+  useLayoutEffect(() => {
+    if (open) restore.current = true;
+    else if (!title && restore.current) {
+      restore.current = false;
+      trigger.current?.focus({ preventScroll: true });
+    }
+  }, [open, title]);
+  const confirming = useRef(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const label = t("Start fresh", "새로 시작");
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={disabled}
-          onClick={clearError}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button ref={trigger} className="chip" variant="outline">
+            <ActorMark actor={worker} small />
+            <bdi className="cut">{worker.name}</bdi>
+            <span className="sr-only">{roleLabel(worker.kind)}</span>
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          className="product"
+          onCloseAutoFocus={(e) => {
+            if (confirming.current) {
+              confirming.current = false;
+              e.preventDefault();
+              setOpen(true);
+            }
+          }}
         >
-          {label}
-        </Button>
-      </DialogTrigger>
+          <DropdownMenuItem
+            disabled={disabled}
+            onSelect={() => {
+              clearError();
+              confirming.current = true;
+            }}
+          >
+            {label}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
       <DialogContent className="product" showCloseButton={false}>
-        <DialogTitle>{t("Start fresh?", "새로 시작할까요?")}</DialogTitle>
+        <DialogTitle ref={setTitle}>
+          {t("Start fresh?", "새로 시작할까요?")}
+        </DialogTitle>
         <DialogDescription>
           {ko ? (
             <>
@@ -137,6 +172,7 @@ function Entry({
   department,
   time,
   delivery,
+  confirmed,
   children,
 }: {
   actor: Actor;
@@ -144,6 +180,7 @@ function Entry({
   department: string;
   time?: number;
   delivery?: string | null;
+  confirmed?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -153,21 +190,23 @@ function Entry({
         <div className="issue-who">
           <b>
             <bdi>{actor.name}</bdi>
-          </b>
+          </b>{" "}
           <span className="mut sm">
-            {roleLabel(actor.kind, department)}
+            <span className="sr-only">{roleLabel(actor.kind, department)}</span>
             {actor.id !== initiated.id && (
               <>
                 {" "}
-                · {t("for ", "요청자 ")}
+                {t("for ", "요청자 ")}
                 <bdi>{initiated.name}</bdi>
               </>
             )}
-            {time !== undefined && <> · {relativeTime(time)}</>}
+            {time !== undefined && <> {relativeTime(time)}</>}
             {delivery && (
               <>
                 {" "}
-                · <span>{delivery}</span>
+                <span className={confirmed ? "sr-only" : undefined}>
+                  {delivery}
+                </span>
               </>
             )}
           </span>
@@ -386,7 +425,8 @@ function change(
         <ActorMark actor={actor} small />
       )}
       <span className="break-keep text-balance">
-        <span className="capitalize">{roleLabel(actor.kind)}</span> · {sentence}
+        <span className="capitalize sr-only">{roleLabel(actor.kind)} · </span>{" "}
+        {sentence}
         {initiated_by.id !== actor.id && (
           <>
             {" "}
@@ -446,6 +486,9 @@ function Timeline({
         department={department_name}
         time={message.created_at}
         delivery={delivered}
+        confirmed={
+          message.delivery === "delivered" || message.delivery === "included"
+        }
       >
         <p id={"comment-" + message.id} className="issue-body" dir="auto">
           <MentionText {...message} />
@@ -504,18 +547,16 @@ function Timeline({
 
   return (
     <div className="issue-log">
-      {body && (
-        <Entry
-          actor={opened_by}
-          initiated={initiated_by}
-          department={department_name}
-          time={issue.created_at}
-        >
-          <p className="issue-body" dir="auto">
-            {body}
-          </p>
-        </Entry>
-      )}
+      <Entry
+        actor={opened_by}
+        initiated={initiated_by}
+        department={department_name}
+        time={issue.created_at}
+      >
+        <p className="issue-body" dir="auto">
+          {body}
+        </p>
+      </Entry>
       {[
         ...earlier,
         ...rows,
@@ -526,6 +567,7 @@ function Timeline({
 }
 
 type Props = {
+  closing: boolean;
   issueId: string;
   departmentId: string;
   department: Department | undefined;
@@ -533,6 +575,7 @@ type Props = {
 };
 
 export function IssuePane({
+  closing,
   issueId,
   departmentId,
   department,
@@ -546,14 +589,21 @@ export function IssuePane({
     (m) => m.id === data?.repository.daemon_id,
   )?.status;
   const revoked = machine === "revoked";
-  const action = useAction();
+  const action = useAction(issueId);
   const [stopping, setStopping] = useState<string | null>(null);
   // A replay can return an old start receipt. Wait only for a fresh read,
   // since a newer attempt may have finished before we receive that receipt.
   const [starting, setStarting] = useState<Issue | null>(null);
   const snapshot = useRef<Issue | null>(null);
   const posted = useRef<string | null>(null);
-  const latest = data?.issue.latest_run ?? null;
+  const summary =
+    data?.issue ??
+    (loading
+      ? index.issues.find(
+          (item) => item.id === issueId && item.department_id === departmentId,
+        )
+      : undefined);
+  const latest = summary?.latest_run ?? null;
   const run =
     latest &&
     latest.id === stopping &&
@@ -562,16 +612,26 @@ export function IssuePane({
       ? { ...latest, status: "canceling" as const }
       : latest;
   const [steering, setSteering] = useState<Steering | null>(null);
+  const [previous, setPrevious] = useState(issueId);
+  if (previous !== issueId) {
+    setPrevious(issueId);
+    setStarting(null);
+    setStopping(null);
+    setSteering(null);
+  }
+  useLayoutEffect(() => {
+    posted.current = null;
+  }, [issueId]);
   const current = steering?.runId === run?.id ? steering : null;
   const canSteer = current?.canSteer ?? null;
-  const issue = data && { ...data.issue, latest_run: run };
+  const issue = summary && { ...summary, latest_run: run };
   const workerState =
     issue && run?.status === "waiting_approval"
       ? (current?.approval ?? issueState(issue, index))
       : run && runState(run.status);
   const locked = run && run.ended_at === null;
   const awaiting = starting === data?.issue;
-  const disabled = action.busy || awaiting || revoked;
+  const disabled = !data || action.busy || awaiting || revoked;
 
   useLayoutEffect(() => {
     snapshot.current = data?.issue ?? null;
@@ -603,7 +663,8 @@ export function IssuePane({
 
   return (
     <section
-      className="pane"
+      className="pane detail"
+      inert={closing}
       aria-label={
         issue
           ? t("Issue ", "이슈 ") +
@@ -614,78 +675,28 @@ export function IssuePane({
       }
     >
       <header className="bar issue-bar">
-        <MenuButton onMenu={onMenu} />
-        <Button variant="ghost" size="icon" asChild>
+        <Button variant="ghost" size="icon" className="issue-close" asChild>
           <a
             href={href(workspace.id, { kind: "home", departmentId })}
             aria-label={t("Close issue", "이슈 닫기")}
           >
-            <X aria-hidden />
+            <ArrowLeft className="only-small" aria-hidden />
+            <X className="only-wide" aria-hidden />
           </a>
         </Button>
+        <MenuButton onMenu={onMenu} />
         {issue && (
           <>
             <bdi className="num mut cut" title={issueNumber(issue)}>
               {issueNumber(issue)}
             </bdi>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm">
-                  <StatusGlyph
-                    decorative
-                    status={
-                      issue.status === "in_progress" &&
-                      run?.status === "running"
-                        ? "running"
-                        : issue.status
-                    }
-                  />
-                  {statusLabel(issue.status)}
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                className="product"
-                align="start"
-                aria-label={t("Issue status", "이슈 상태")}
-              >
-                <DropdownMenuRadioGroup value={issue.status}>
-                  {statuses.map((status) => (
-                    <DropdownMenuRadioItem
-                      value={status}
-                      key={status}
-                      disabled={action.busy}
-                      onSelect={() => {
-                        if (status !== issue.status)
-                          void action.submit(
-                            // Name the reviewed run so a newer result is refused.
-                            status === "done" && issue.status === "in_review"
-                              ? {
-                                  action: "mark_done",
-                                  issue_id: issue.id,
-                                  reviewed_run_id: issue.latest_run?.id ?? null,
-                                }
-                              : {
-                                  action: "set_status",
-                                  issue_id: issue.id,
-                                  status,
-                                },
-                          );
-                      }}
-                    >
-                      <StatusGlyph status={status} decorative />
-                      {statusLabel(status)}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
             <span className="grow" />
             {locked && run ? (
               run.status !== "unknown" && (
                 <Button
                   variant="outline"
                   size="sm"
-                  disabled={action.busy || run.status === "canceling"}
+                  disabled={!data || action.busy || run.status === "canceling"}
                   onClick={() => void stop(run.id)}
                 >
                   <Square aria-hidden />
@@ -716,8 +727,9 @@ export function IssuePane({
           <Problem>{action.error}</Problem>
         </div>
       )}
-      <div className="scroll">
+      <div className="scroll" key={issueId}>
         <article className="col">
+          {issue && <h2 dir="auto">{issue.title}</h2>}
           {loading && (
             <Loading>{t("Loading issue…", "이슈 불러오는 중…")}</Loading>
           )}
@@ -731,55 +743,62 @@ export function IssuePane({
           )}
           {issue && data && (
             <>
-              <h2 dir="auto">{issue.title}</h2>
               <div className="issue-facts mut sm">
-                <span>
-                  {issue.worker ? (
-                    <>
-                      <ActorMark actor={issue.worker} small />
-                      <b>
-                        <bdi>{issue.worker.name}</bdi>
-                      </b>
-                      <span>
-                        {roleLabel(issue.worker.kind)}
-                        {workerState && <> · {statusLabel(workerState)}</>}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <StatusGlyph status={issue.status} decorative />
-                      {t("No worker", "작업자 없음")}
-                    </>
-                  )}
-                </span>
-                <span>
-                  {t("Opened by", "작성자")}
-                  <ActorMark actor={issue.opened_by} small />
-                  <b>
-                    <bdi>{issue.opened_by.name}</bdi>
-                  </b>
-                  <span>
-                    {roleLabel(issue.opened_by.kind)}
-                    {issue.opened_by.id !== issue.initiated_by.id && (
-                      <>
-                        {" "}
-                        · {t("for ", "요청자 ")}
-                        <bdi>{issue.initiated_by.name}</bdi>
-                      </>
-                    )}
-                  </span>
-                </span>
-                <span>
-                  <code dir="auto">{data.repository.name}</code>
-                  {!ko && "on"}
-                  <bdi>{data.repository.daemon_name}</bdi>
-                </span>
-                {data.branch && (
-                  <span>
-                    <code dir="auto">{data.branch}</code>
-                  </span>
-                )}
-                {!locked && issue.worker && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button className="chip" variant="outline" size="sm">
+                      <StatusGlyph
+                        decorative
+                        status={
+                          issue.status === "in_progress" &&
+                          run?.status === "running"
+                            ? "running"
+                            : issue.status
+                        }
+                      />
+                      {statusLabel(issue.status)}
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    className="product"
+                    align="start"
+                    aria-label={t("Issue status", "이슈 상태")}
+                  >
+                    <DropdownMenuRadioGroup value={issue.status}>
+                      {statuses.map((status) => (
+                        <DropdownMenuRadioItem
+                          value={status}
+                          key={status}
+                          disabled={action.busy}
+                          onSelect={() => {
+                            if (status !== issue.status)
+                              void action.submit(
+                                // Name the reviewed run so a newer result is refused.
+                                status === "done" &&
+                                  issue.status === "in_review"
+                                  ? {
+                                      action: "mark_done",
+                                      issue_id: issue.id,
+                                      reviewed_run_id:
+                                        issue.latest_run?.id ?? null,
+                                    }
+                                  : {
+                                      action: "set_status",
+                                      issue_id: issue.id,
+                                      status,
+                                    },
+                              );
+                          }}
+                        >
+                          <StatusGlyph status={status} decorative />
+                          {statusLabel(status)}
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+
+                {issue.worker && !locked ? (
                   <Fresh
                     key={issue.worker.id}
                     worker={issue.worker}
@@ -788,7 +807,40 @@ export function IssuePane({
                     error={action.error}
                     clearError={action.clearError}
                   />
+                ) : (
+                  <span className="chip">
+                    {issue.worker ? (
+                      <>
+                        <ActorMark actor={issue.worker} small />
+                        <bdi>{issue.worker.name}</bdi>{" "}
+                        <span className="sr-only">
+                          {roleLabel(issue.worker.kind)}
+                          {workerState && <> · {statusLabel(workerState)}</>}
+                        </span>
+                      </>
+                    ) : (
+                      t("No worker", "작업자 없음")
+                    )}
+                  </span>
                 )}
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button className="chip" variant="outline">
+                      <bdi className="cut">{data.repository.name}</bdi> ·{" "}
+                      <bdi className="cut">{data.repository.daemon_name}</bdi>
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent className="product">
+                    <DropdownMenuLabel>
+                      {data.repository.name} · {data.repository.daemon_name}
+                    </DropdownMenuLabel>
+                    {data.branch && (
+                      <DropdownMenuLabel>
+                        <code>{data.branch}</code>
+                      </DropdownMenuLabel>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
               {(machine === "offline" || revoked) && (
                 <div className="row mut sm issue-machine">
@@ -851,6 +903,7 @@ export function IssuePane({
       </div>
       {issue && (
         <IssueComment
+          ready={!!data}
           issue={issue}
           department={department}
           machine={machine}

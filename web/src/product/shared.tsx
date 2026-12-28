@@ -1,3 +1,5 @@
+import { motion, useReducedMotion } from "framer-motion";
+import { travel, quick, useMovingRow } from "./motion";
 import { Button } from "@charlotte-ui/button";
 import { Menu } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
@@ -94,6 +96,7 @@ export function StatusGlyph({
   status: Status;
   decorative?: boolean;
 }) {
+  const reduce = useReducedMotion();
   return (
     <svg
       className="st"
@@ -103,7 +106,14 @@ export function StatusGlyph({
       role={decorative ? undefined : "img"}
       aria-label={decorative ? undefined : statusLabel(status)}
     >
-      {glyph[status]}
+      <motion.g
+        key={status}
+        initial={reduce ? false : { opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={quick}
+      >
+        {glyph[status]}
+      </motion.g>
     </svg>
   );
 }
@@ -131,19 +141,25 @@ export function IssueCard({
   issue,
   current,
   hint,
+  board = false,
   status = issueState(issue),
 }: {
   workspaceId: string;
   issue: Issue;
   current?: boolean;
-  hint?: string;
+  hint?: ReactNode;
+  board?: boolean;
   status?: Status;
 }) {
   const { worker, department_id, department_name, opened_by, initiated_by } =
     issue;
   const ko = language === "ko";
+  const row = useMovingRow(board ? status : undefined);
   return (
-    <a
+    <motion.a
+      ref={row}
+      layout={board ? "position" : false}
+      transition={travel}
       className="issue"
       href={href(workspaceId, {
         kind: "issue",
@@ -155,11 +171,10 @@ export function IssueCard({
       <StatusGlyph status={status} decorative={!hint} />
       <bdi className="issue-title">{issue.title}</bdi>
       <span className="meta">
-        <bdi className="num">{issueNumber(issue)}</bdi>
+        <bdi className="sr-only">{issueNumber(issue)}</bdi>
         {worker ? (
           <>
             <span className="assignee">
-              <ActorMark actor={worker} small />
               <bdi>{worker.name}</bdi>
             </span>
             <span className="sr-only">
@@ -171,7 +186,10 @@ export function IssueCard({
             <bdi>{department_name}</bdi> · {ko ? "작업자 없음" : "No worker"}
           </span>
         )}
-        <span className="cut">· {hint || statusLabel(status)}</span>
+        <span className="cut">
+          {worker && "· "}
+          {hint || statusLabel(status)}
+        </span>
       </span>
       <span className="sr-only">
         {ko ? "작성자 " : "Opened by "}
@@ -184,7 +202,7 @@ export function IssueCard({
           </>
         )}
       </span>
-    </a>
+    </motion.a>
   );
 }
 
@@ -216,7 +234,7 @@ export function Page({
 }) {
   return (
     <main>
-      <div className="scroll">
+      <motion.div layoutScroll className="scroll">
         <div className="page">
           <header className="head">
             <MenuButton onMenu={onMenu} />
@@ -225,7 +243,7 @@ export function Page({
           </header>
           {children}
         </div>
-      </div>
+      </motion.div>
     </main>
   );
 }

@@ -1,8 +1,10 @@
 # Web design
 
-`layout.html` is the layout to build. Open it in a browser: every screen has a hash (`#home`, `#issue`, `#issues`, `#inbox`, `#machines`, `#settings`, `#welcome`), and it follows the system's light or dark theme. The data is made up.
+For how the web looks and moves, the "Web" section and `web.html` replace `layout.html` (2026-12-28). `layout.html` still shows which screens, states and wording exist.
 
-Reproduce its structure, spacing, wording and responsive behavior. Do not redesign it. If a screen is missing, extend what is there. If the layout and `SPEC.md` disagree, `SPEC.md` wins; note it in `PROGRESS.md`.
+`layout.html` was the first layout. Open it in a browser: every screen has a hash (`#home`, `#issue`, `#issues`, `#inbox`, `#machines`, `#settings`, `#welcome`), and it follows the system's light or dark theme. The data is made up.
+
+If a screen is missing, extend what is there. If the layout and `SPEC.md` disagree, `SPEC.md` wins; note it in `PROGRESS.md`.
 
 ## Idea
 
@@ -92,7 +94,7 @@ wide and is the one motion of that length in the apps.
 Approved by the owner on 2026-12-27. On Android this section replaces the
 drawer, the phone layout in the table above and the values in "Native motion".
 The rules for red, amber, actor shapes, status labels, wording and reduced
-motion still apply. The web and desktop apps do not change.
+motion still apply. This section does not change the web or desktop apps.
 
 Charlotte sets how it looks: color meaning, type hierarchy, corner softness,
 density and status glyphs. Android sets how it feels: bottom navigation,
@@ -171,6 +173,64 @@ from the phone, looked at by someone who did not write the code. Record each row
 in `PROGRESS.md` as pass, fail or not verified, with the measured value. Still
 screenshots of end states and reading the code are not evidence. Changing a
 number or a row here needs the owner's approval.
+
+## Web
+
+Started on 2026-12-28 after the owner found the web layout and motion crude.
+Draft until the owner accepts it. The desktop app does not change.
+
+`web.html` is the draft: `#home`, `#BA-12` (an open issue), `#issues`, `#inbox`.
+Its CSS variables are the values. It shows direction, not every state; machines,
+settings, welcome, dialogs and all the states below use the same parts. The
+rules for red, amber, actor shapes, status labels, wording, widths, keyboard
+use and reduced motion still apply.
+
+- **Few values.** Five text styles, six spacing steps and three corner radii,
+  named once in `styles.css`. No other font size, spacing, radius, duration or
+  easing in a screen's CSS, except the size of a fixed part.
+- **One header line.** Every pane and page has the same 52 px header. Titles,
+  icons and the sidebar's first row share its center line. No rule under it.
+- **Boxes are rare.** Issue lists are rows without boxes or a border per group.
+  Issues made in one answer are one bordered group. Chat replies are plain text;
+  only the user's messages have a bubble.
+- **One quiet line.** At most one line of secondary text per item. Show delivery
+  only while it is not yet delivered or has a problem. A finished run is one
+  quiet "How this was done" control above its answer, never a success label.
+  Failed, stopped and unknown runs still say so.
+- **Issue.** Title, then chips for status, worker and repository, then the body
+  and activity on one thin line. Branch and author details go in the chips'
+  menu or the first entry. "Start fresh" goes in the worker chip's menu.
+- **The open issue** is marked by a soft fill and a short red bar, not an outline.
+- **Buttons** are solid (one per view), soft or icon-only. Both composers use the
+  same box and round send button.
+- **Phone width.** The issue has a back arrow. Chat shows an "Issues" button with
+  a count.
+
+### Web motion acceptance
+
+A fade or a snap in place of required movement is a fail. `framer-motion` with
+one shared set of springs in one file; CSS only for hover and press.
+
+| Interaction | Required | Fails if |
+|---|---|---|
+| Open and close an issue, over 820 px | The pane slides from the right as the chat narrows, in one movement; closing reverses it. Works again from the shown position when reversed midway | Chat jumps or its text wraps on every frame; opening waits for data |
+| Open and close, up to 820 px | The issue travels the full width over the chat and back | Cut, or a blank page in between |
+| Switch between issues | Header and composer stay; only the content changes | The pane slides again or blinks |
+| Change page | New content appears within 160 ms with at most 8 px of travel; the sidebar's selection slides to the new row | Whole screen blinks |
+| Status change | The row moves to its new group once, and its glyph changes in place | Row disappears and reappears |
+| New row or message | Neighbors make room in one movement; someone reading history does not move | List jumps |
+| Expand and collapse a run | Height and chevron move together, reversible | Snap; content overflows |
+| Decide an approval | Card settles from request to result in one movement | Buttons vanish before the card settles |
+| Press and hover | Buttons scale slightly, rows tint, within 100 ms | Rows scale, or feedback leaves the shape |
+| Loading | No loader under 150 ms; content replaces it without moving anything | Flash of a loader; layout shift |
+
+Animate transforms and opacity. Animate height only for expand, collapse and
+approval cards. Travel ends within 350 ms with at most 2% overshoot, and never
+delays input or focus. With reduced motion, state changes at once.
+
+**Evidence:** for each row a browser test that reads positions on intermediate
+frames, not only the end state, plus consecutive frames that were looked at.
+Record each row in `PROGRESS.md` as pass, fail or not verified.
 
 ## Desktop
 

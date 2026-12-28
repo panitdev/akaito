@@ -317,9 +317,13 @@ test("a clipped notice label and Tab to an offscreen issue scroll only their pan
   page,
   scene,
 }) => {
-  // Let the penultimate card wrap far enough to put the last card below the fold.
-  scene.data.issues[0].issue.title =
-    "Index run events by issue and keep them in order when the daemon reconnects after a network outage";
+  // Compact rows truncate titles. Populate enough real rows to require scrolling.
+  for (let i = 0; i < 5; i++) {
+    const item = structuredClone(scene.data.issues.at(-1)!);
+    item.issue.id = crypto.randomUUID();
+    item.issue.number = 100 + i;
+    scene.data.issues.push(item);
+  }
   await page.setViewportSize({ width: 320, height: 568 });
   const messages = scene.data.departments[0].thread.messages.items;
   messages.push({

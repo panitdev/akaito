@@ -1,5 +1,51 @@
 # Akaito progress
 
+## Web layout and motion · 2026-12-28
+
+Implemented the Web draft for owner review. Common 52 px headers, compact
+rows, chips, composers and quiet run disclosures use the shared scale.
+Chat stays mounted. The grid changes once per direction and transforms move
+the final layout. The active issue keeps its header and composer across
+issue changes. Writes are scoped to the issue to prevent a late result
+from affecting another issue. Source CSS went from 1,662 to 1,559 lines
+and source TSX from 6,302 to 6,546.
+
+In `web/` with `TMPDIR=/run/user/1000`, `bun run format:check`,
+`bun run lint`, `bun run build` and `AKAITO_FRAMES=1 bun run test --workers=4`
+passed (163 tests). After adjusting the moving row's stacking order,
+the three static checks and `AKAITO_FRAMES=1 bun run test motion.spec.ts --workers=1`
+passed (12 tests). The final test refinement uses natural polling to
+avoid triggering a session check and adds a mid-fold reversal. Static checks
+and `AKAITO_FRAMES=1 bun run test motion.spec.ts -g 'regroup|new row|fold and|detached' --workers=1`
+passed (4 tests).
+
+Reviewed all 84 comparisons under `.akaito/runs/web-ux/` in system Chromium.
+The reference is web.html for its four screens and layout.html for machines,
+settings and welcome. English and Korean app captures use both themes at
+1440, 1000 and 390 px. The layout tests also check reduced motion, horizontal
+overflow and small touch targets. Reviewed consecutive compositor frames in
+travel.jpg, interactions.jpg and the individual strips. Raw frames and
+requestAnimationFrame samples are in motion/. Poll timings below measure
+movement after data arrival. Reversal timings start at the turning point.
+Sampled travel stayed within its endpoints.
+
+| Interaction | Result | Chromium observations |
+|---|---|---|
+| Open and close over 820 px | Pass | At 1440, pane x 1440 → 715.2 → 1440 in 298/297 ms. Chat center 676 → 473.6 with one width change 888 → 483. At 1000, x 1000 → 232 → 1000 in 298/312 ms. Reversed at x 1163.3 and 656.1, returning in 291/297 ms. |
+| Open and close up to 820 px | Pass | At 390, x 390 → 0 → 390 in 303/299 ms over mounted chat. Reversed at 160.8 and returned in 300 ms. |
+| Switch issues | Pass | Same header and textarea for 33 samples. Pane x 715.2, header y 0 and composer y 802 throughout. |
+| Change page | Pass | Content visible at 21 ms, 4.29 px maximum sampled offset, settled by 144 ms. Selection y 192 → 86 by 288 ms. |
+| Status change | Pass | Running → Done on the same anchor. Row y 220 → 424 in 272 ms, glyph changed in its slot. |
+| New row or message | Pass | Neighbor y 220 → 264 in 287 ms. A detached reader stayed at y 68 for 115 samples as human messages increased from two to three. |
+| Expand and collapse run | Pass | 168 → 0 → 168 px in 310/296 ms with 90° chevron rotation. Reversal from 77.1 px reached 168 in 288 ms. |
+| Decide approval | Pass | In the issue, height 118 → 106 px by 270 ms, result y 456.8 → 420 by 303 ms. Outgoing controls removed at 321 ms. |
+| Press and hover | Pass | First scale change 1 → 0.989 within 22 ms of sampled press onset, 0.96012 at 85 ms. Tint changed within 16 ms and settled in 96 ms. Row width held at 848 px. |
+| Loading | Pass | No loader on fast opens. Delayed issue showed it at 162 ms and content at 309 ms. Header and composer stayed at y 0 and 802. |
+
+These are measurements of the sampled flows with Playwright fixtures.
+The approval measurement covers the issue detail. Inbox removal on a fast
+refresh, real devices and other browser engines have no separate motion trace.
+
 ## Remote Pyratite · 2026-12-28
 
 - The owner chose the host's existing Pyratite server for hosted Akaito.

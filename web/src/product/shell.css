@@ -1,7 +1,7 @@
 .product.workspace-shell {
   display: grid;
   height: 100dvh;
-  grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-columns: 232px minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
 }
 
@@ -12,10 +12,10 @@
 .workspace-feedback {
   grid-area: 1 / -2;
   display: flex;
-  gap: 10px;
+  gap: var(--s2);
   flex-wrap: wrap;
   align-items: center;
-  padding: 10px 16px;
+  padding: var(--s2) var(--s4);
   max-height: 50dvh;
   overflow-y: auto;
 }
@@ -55,26 +55,19 @@
 
 .product .workspace-side {
   --sidebar-foreground: var(--foreground);
-  --nav-height: 36px;
+  --nav-height: 32px;
   grid-area: 1 / 1 / -1;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 12px 10px;
+
+  padding: 0 var(--s2);
   overflow-y: auto;
   scrollbar-width: thin;
   background: var(--sidebar);
-  border-right: 1px solid var(--border);
 }
 
 .workspace-side > * {
   flex: none;
-}
-
-.workspace-head {
-  display: flex;
-  align-items: center;
-  margin-bottom: 8px;
 }
 
 .product .workspace-head button:first-child {
@@ -93,19 +86,19 @@
 
 .workspace-head .row {
   width: 100%;
-  padding-inline: 10px;
-  gap: 10px;
+  padding-inline: var(--s2);
+  gap: var(--s2);
 }
 
 .workspace-side h3 {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 18px 4px 4px 10px;
+  padding: var(--s2) 0 0 var(--s2);
 }
 
 .workspace-side > p {
-  padding: 4px 10px;
+  padding: var(--s1) var(--s2);
 }
 
 /* Both Charlotte nav groups scroll together with the workspace menu. */
@@ -140,8 +133,8 @@
 }
 
 .workspace-links [data-sidebar-row] a > span:not([data-slot]) {
-  padding: 0 10px;
-  gap: 10px;
+  padding: 0 var(--s2);
+  gap: var(--s2);
 }
 
 .workspace-side svg:not(.st) {
@@ -150,15 +143,9 @@
 }
 
 .workspace-count {
-  min-width: 20px;
-  padding: 0 6px;
-  border-radius: 99px;
-  background: var(--attention-bg);
   color: var(--attention);
-  font: 600 12px/20px var(--font-geist-sans);
-  text-align: center;
+  font: var(--tiny);
 }
-
 /* Sidebar's icon slot takes a component type. Keep each mark in the
    node slot and place it first so polling never remounts the icon. */
 .workspace-departments .mark {
@@ -170,16 +157,17 @@
 }
 
 .workspace-departments .cut {
-  margin-left: -6px;
+  margin-left: calc(-1 * var(--s1));
   max-width: 45%;
 }
 
 .workspace-live {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--s1);
   margin-left: auto;
-  font-size: 12px;
+  font: var(--tiny);
+  color: var(--thread);
 }
 
 .product.workspace-menu {
@@ -210,12 +198,7 @@
   .product .workspace-side {
     --nav-height: 44px;
     height: 100%;
-    padding-top: 8px;
   }
-  .workspace-head {
-    margin-bottom: 4px;
-  }
-
   /* Charlotte renders the drawer shell and its body separately below 640px. */
   .product.workspace-drawer {
     display: block;
@@ -243,4 +226,18 @@
   ) {
     background: oklch(0 0 0/0.4);
   }
+}
+.workspace-side {
+  position: relative;
+}
+.selection {
+  position: absolute;
+  inset: 0 var(--s2) auto;
+  height: var(--nav-height);
+  background: var(--press);
+  border-radius: var(--r1);
+  pointer-events: none;
+}
+.workspace-links [data-sidebar-row][data-active="true"] {
+  background: transparent;
 }

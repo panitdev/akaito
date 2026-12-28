@@ -47,23 +47,26 @@ export default function Product({
                   ownerName={account.name}
                   onMenu={onMenu}
                 >
-                  {(department) =>
-                    page.kind === "issue" ? (
-                      <IssuePane
-                        key={page.issueId}
-                        issueId={page.issueId}
-                        departmentId={page.departmentId}
-                        department={department}
-                        onMenu={onMenu}
-                      />
-                    ) : (
-                      <Board
-                        key={page.kind}
-                        departmentId={page.departmentId}
-                        department={department}
-                      />
-                    )
-                  }
+                  {(department, covered, shown) => (
+                    <>
+                      {!covered && (
+                        <Board
+                          key={page.kind === "board" ? "board" : "home"}
+                          departmentId={page.departmentId}
+                          department={department}
+                        />
+                      )}
+                      {shown && (
+                        <IssuePane
+                          closing={page.kind !== "issue"}
+                          issueId={shown}
+                          departmentId={page.departmentId}
+                          department={department}
+                          onMenu={onMenu}
+                        />
+                      )}
+                    </>
+                  )}
                 </DepartmentView>
               );
             default:
