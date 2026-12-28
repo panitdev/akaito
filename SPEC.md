@@ -20,7 +20,7 @@ Items marked **[default]** were chosen by the design discussion, not stated by t
 - Web: Vite, React 19, Tailwind v4, Charlotte UI (`@charlotte-ui/*` from npm), `@pyratite/client`, `@pyratite/auth-react`. Use Bun.
 - Web design: build `design/layout.html` as described in `design/DESIGN.md`.
 - Daemon: a standalone Rust binary, with no dependency on any desktop UI.
-- Out of scope before M7 passes: GPUI and Compose apps (see stretch goals). Out of scope entirely: builtin agent and Sign in with ChatGPT, memory layers, budgets, routines, MCP connectors, sandboxing beyond what each runtime provides, automatic push or merge.
+- Out of scope before M7 passes: GPUI and Compose apps (see stretch goals). Planned after v1 (owner, 2026-12-28): a builtin agent, starting with a coordinator that runs on the server. Sign in with ChatGPT for it is undecided. Out of scope entirely: memory layers, budgets, routines, MCP connectors, sandboxing beyond what each runtime provides, automatic push or merge.
 
 ## 3. Actors and identity
 
