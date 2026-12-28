@@ -159,7 +159,10 @@ async function checkColumns(page: Page, screen: Screen, width: number) {
   } else {
     await expect(main.locator(".page")).toHaveCSS(
       "width",
-      Math.min(screen === "issues" ? 880 : 720, content) + "px",
+      Math.min(
+        screen === "issues" ? 880 : screen === "settings" ? 560 : 720,
+        content,
+      ) + "px",
     );
   }
 }
@@ -197,7 +200,14 @@ for (const locale of ["en-US", "ko-KR"]) {
                 page.getByRole("button", {
                   name: ko ? "탐색 메뉴 열기" : "Open navigation",
                 }),
-              ).toHaveCount(width <= 820 ? 1 : 0);
+              ).toHaveCount(width <= 820 && screen !== "settings" ? 1 : 0);
+              if (screen === "settings")
+                await expect(
+                  page.getByRole("link", {
+                    name: ko ? "뒤로" : "Back",
+                    exact: true,
+                  }),
+                ).toBeVisible();
               await checkColumns(page, screen, width);
               // Inspects motion, overflow and touch targets before capture.
               await compareLayout(page, screen);

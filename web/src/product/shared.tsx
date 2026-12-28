@@ -1,3 +1,4 @@
+import { ArrowLeft } from "lucide-react";
 import { motion, useReducedMotion } from "framer-motion";
 import { travel, quick, useMovingRow } from "./motion";
 import { Button } from "@charlotte-ui/button";
@@ -222,11 +223,13 @@ export function MenuButton({ onMenu }: { onMenu: () => void }) {
 }
 
 export function Page({
+  back,
   title,
   onMenu,
   actions,
   children,
 }: {
+  back?: string;
   title: ReactNode;
   onMenu: () => void;
   actions?: ReactNode;
@@ -237,7 +240,15 @@ export function Page({
       <motion.div layoutScroll className="scroll">
         <div className="page">
           <header className="head">
-            <MenuButton onMenu={onMenu} />
+            {back ? (
+              <Button variant="ghost" size="icon" asChild>
+                <a href={back} aria-label={language === "ko" ? "뒤로" : "Back"}>
+                  <ArrowLeft aria-hidden />
+                </a>
+              </Button>
+            ) : (
+              <MenuButton onMenu={onMenu} />
+            )}
             <h2 className="grow">{title}</h2>
             {actions}
           </header>

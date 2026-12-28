@@ -80,10 +80,6 @@
   margin-top: var(--s2);
 }
 
-.product .setup-limit .group {
-  width: 96px;
-}
-
 .product .setup-access {
   max-width: 60ch;
 }
@@ -110,4 +106,245 @@
 .setup-machines section + section,
 .setup-steps section + section {
   border-top: 1px solid var(--border);
+}
+.product .page:has(.setup-settings) {
+  max-width: 560px;
+}
+.product :is(.setup-settings, .key-dialog),
+.product.key-dialog {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.product .setup-settings .sect {
+  padding-block: var(--s5);
+  grid-template-columns: minmax(0, 1fr);
+}
+.product .setup-settings .sect:first-child {
+  padding-top: var(--s2);
+}
+.setup-settings .sect + .sect,
+.place + .place,
+.key-row + .key-row {
+  border-top: 1px solid var(--border);
+}
+.product .setup-settings h3 {
+  padding: 0;
+  font: var(--strong);
+  color: inherit;
+  margin-bottom: var(--s1);
+}
+.product :is(.setup-settings, .key-dialog) .field,
+.product.key-dialog .field {
+  align-content: start;
+  gap: var(--s1);
+  min-width: 0;
+  max-width: none;
+  grid-template-columns: minmax(0, 1fr);
+}
+.product .setup-settings .field label,
+.product.key-dialog label {
+  font: var(--quiet);
+  font-weight: 500;
+}
+.product .setup-settings .field .group {
+  width: 100%;
+  border-radius: var(--r1);
+}
+.product .setup-settings .field [data-slot="select-trigger"] {
+  border-radius: var(--r1);
+  width: 100%;
+  min-width: 0;
+}
+.settings-pair {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: var(--s3);
+}
+.choices {
+  border: 1px solid var(--border);
+  border-radius: var(--r2);
+  overflow: hidden;
+}
+.place {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  column-gap: var(--s3);
+  padding: var(--s3);
+  cursor: pointer;
+  transition: background var(--fast);
+  font-weight: 500;
+}
+.place:hover {
+  background: var(--muted);
+}
+.place .sm {
+  grid-column: 2;
+}
+.server-fields {
+  margin-top: calc(-1 * var(--s4));
+  min-width: 0;
+  overflow: clip;
+}
+.server-fields:has([aria-expanded="true"]#model) {
+  overflow: visible;
+  z-index: 1;
+}
+.server-inner,
+.key-row {
+  display: grid;
+  gap: var(--s4);
+  grid-template-columns: minmax(0, 1fr);
+}
+.server-inner {
+  padding-top: var(--s4);
+}
+.key-row {
+  padding: var(--s3);
+}
+.product.key-dialog {
+  width: calc(100% - var(--s6));
+  max-width: 440px;
+  gap: var(--s4);
+  border-radius: var(--r3);
+  padding: var(--s5);
+  background: var(--background);
+  grid-template-columns: minmax(0, 1fr);
+}
+.product .remove-key[data-size] {
+  color: var(--destructive);
+}
+.plain-input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r1);
+  padding-inline: var(--s3);
+  background: var(--background);
+}
+.product .field .row button {
+  flex: none;
+  height: 100%;
+}
+.model-picker {
+  position: relative;
+}
+.model-picker input {
+  padding-right: var(--s6);
+}
+.model-picker svg {
+  position: absolute;
+  right: var(--s3);
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--muted-foreground);
+}
+.model-picker ul {
+  position: absolute;
+  inset: auto 0;
+  max-height: min(30dvh, 240px);
+  overflow: auto;
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: var(--r1);
+  padding: var(--s1);
+  overscroll-behavior: contain;
+}
+.model-picker li {
+  padding: var(--s2);
+  cursor: pointer;
+  border-radius: var(--r1);
+}
+.model-picker li:is(:hover, [aria-selected="true"]) {
+  background: var(--muted);
+}
+#model-info:empty {
+  display: none;
+}
+@media (max-width: 820px) {
+  .settings-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.place {
+  position: relative;
+}
+.place input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  margin: 0;
+  border: 0;
+  opacity: 0;
+}
+.place:before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--muted-foreground);
+  border-radius: 50%;
+  align-self: center;
+}
+.place:has(:checked):before {
+  border: 5px solid var(--foreground);
+}
+.place:has(:focus-visible) {
+  outline: 2px solid var(--foreground);
+  outline-offset: calc(-1 * var(--s1));
+}
+/* Charlotte uses a drawer shell on phones. Keep this short dialog centered. */
+.key-shell[data-slot="dialog-content"] {
+  inset: 0;
+  margin: auto;
+  width: calc(100% - var(--s6));
+  max-width: 440px;
+  height: fit-content;
+  border: 0;
+  border-radius: var(--r3);
+  transform: none !important;
+  animation: none !important;
+}
+.key-shell > [aria-hidden] {
+  display: none;
+}
+.key-shell .product.key-dialog {
+  width: 100%;
+  display: grid;
+}
+.key-shell .choices {
+  overflow: visible;
+}
+:is([data-vaul-overlay], [data-slot="dialog-overlay"]):has(
+  + :is(.key-shell, .key-dialog)
+) {
+  background: rgb(0 0 0 / 40%);
+}
+.product
+  .setup-settings
+  .field
+  :is(.group:has(input), [data-slot="select-trigger"]) {
+  background: var(--background);
+}
+.product .setup-settings .field .group:has(input) {
+  gap: var(--s1);
+}
+.product .setup-settings .field .group input {
+  background: transparent;
+}
+@media (min-width: 821px) {
+  .product .setup-settings .field [data-slot="select-trigger"] {
+    min-height: 36px;
+  }
+}
+.key-shell[data-vaul-drawer]::after {
+  display: none;
+}
+.key-row b {
+  font-weight: 500;
+}
+.key-shell[data-vaul-drawer],
+.product.key-dialog {
+  corner-shape: round;
 }

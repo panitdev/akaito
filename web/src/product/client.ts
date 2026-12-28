@@ -20,6 +20,10 @@ import type {
   PageQuery,
   PairingCode,
   ProgressEvent,
+  Provider,
+  Providers,
+  Selection,
+  Wakeup,
   Receipt,
   Repository,
   Revocation,
@@ -161,9 +165,40 @@ function attributed(
   );
 }
 
+function selection(config: Selection | null) {
+  return (
+    config === null ||
+    (!!config &&
+      ["openai", "anthropic"].includes(config.provider) &&
+      label(config.model))
+  );
+}
+function wakeup(w: Wakeup | null | undefined, pending: boolean) {
+  return (
+    w == null ||
+    (id(w.request_id) &&
+      id(w.daemon_id) &&
+      optionalId(w.run_id) &&
+      (pending
+        ? w.outcome === null && w.ended_at === null
+        : w.ended_at !== null &&
+          integer(w.ended_at) &&
+          !!w.outcome &&
+          [
+            "fired",
+            "expired",
+            "revoked",
+            "replaced",
+            "canceled",
+            "switched",
+          ].includes(w.outcome)))
+  );
+}
+
 function department(d: Department, owner: string) {
   return (
     id(d.id) &&
+    selection(d.coordinator_config) &&
     label(d.name) &&
     d.coordinator.kind === "coordinator" &&
     actor(d.coordinator, d.id, owner) &&
@@ -375,6 +410,7 @@ function receipt(r: Receipt, action: HumanAction) {
   }
   if (r.delivery !== null || r.message_id !== null) return false;
   switch (action.action) {
+    case "cancel_wakeup":
     case "create_department":
     case "save_department":
       return r.issue_id === null && r.run_id === null;
@@ -407,12 +443,19 @@ function actionBody(input: HumanAction) {
   if ("issue_id" in input) pathId(input.issue_id);
   if ("body" in input && !text(input.body)) throw invalid;
   switch (action) {
+    case "cancel_wakeup":
+      return JSON.stringify({
+        action,
+        department_id: input.department_id,
+        request_id: pathId(input.request_id),
+      });
     case "create_department":
     case "save_department": {
       function settings(value: DepartmentSettings) {
         const { name, coordinator_name, repository_id, runtime, run_limit } =
           value;
         if (
+          !selection(value.coordinator) ||
           !text(name) ||
           !(coordinator_name === null || text(coordinator_name)) ||
           !id(repository_id) ||
@@ -425,6 +468,12 @@ function actionBody(input: HumanAction) {
         return {
           name,
           coordinator_name,
+          coordinator: value.coordinator
+            ? {
+                provider: value.coordinator.provider,
+                model: value.coordinator.model,
+              }
+            : null,
           repository_id,
           runtime,
           run_limit,
@@ -537,6 +586,7 @@ export function createClient({
     cancel?: AbortSignal,
     body?: string,
     key?: string,
+    method = body ? "POST" : "GET",
   ): Promise<T> {
     const signal = AbortSignal.any([
       lifetime,
@@ -546,20 +596,21 @@ export function createClient({
     try {
       signal.throwIfAborted();
       const response = await fetch(root + url, {
-        method: body ? "POST" : "GET",
+        method,
         credentials: "same-origin",
         mode: "same-origin",
         cache: "no-store",
         redirect: "error",
         signal,
-        headers: body
-          ? {
-              "Content-Type": "application/json",
-              "X-Pyratite-CSRF": "1",
-              "X-Akaito-Expected-Identity": identityId,
-              ...(key && { "Idempotency-Key": key }),
-            }
-          : undefined,
+        headers:
+          method !== "GET"
+            ? {
+                "Content-Type": "application/json",
+                "X-Pyratite-CSRF": "1",
+                "X-Akaito-Expected-Identity": identityId,
+                ...(key && { "Idempotency-Key": key }),
+              }
+            : undefined,
         body,
       });
       signal.throwIfAborted();
@@ -596,6 +647,33 @@ export function createClient({
   }
 
   return {
+    providers(signal: AbortSignal) {
+      return request<Providers>(
+        "/providers",
+        (d) =>
+          typeof d.available === "boolean" &&
+          typeof d.openai.configured === "boolean" &&
+          typeof d.anthropic.configured === "boolean",
+        signal,
+      );
+    },
+    models(provider: Provider, signal: AbortSignal) {
+      return request<{ models: string[] }>(
+        "/providers/" + provider + "/models",
+        (d) => Array.isArray(d.models) && d.models.every(label),
+        signal,
+      );
+    },
+    saveKey(provider: Provider, key: string | null, signal: AbortSignal) {
+      return request<{ configured: boolean }>(
+        "/providers/" + provider,
+        (d) => d.configured === (key !== null),
+        signal,
+        key === null ? undefined : JSON.stringify({ key }),
+        undefined,
+        key === null ? "DELETE" : "PUT",
+      );
+    },
     departments(q: PageQuery = {}, signal?: AbortSignal) {
       return request<Page<Department>>(
         "/departments" + query(q),
@@ -655,6 +733,8 @@ export function createClient({
         (data) =>
           data.department.id === departmentId &&
           department(data.department, actorId) &&
+          wakeup(data.pending_wakeup, true) &&
+          wakeup(data.last_wakeup, false) &&
           thread(data.thread, departmentId, null, actorId, q),
         signal,
       );

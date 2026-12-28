@@ -116,6 +116,7 @@ export function sample() {
       },
       runtime: "codex",
       run_limit: 2,
+      coordinator_config: null,
     };
   }
   // Both admitted attempts count, including Juniper's pending approval.

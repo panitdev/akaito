@@ -103,7 +103,9 @@ pepper and reuse it on restart. Back up the database before upgrading.
 The [server coordinator API](docs/server-coordinator.md) lets the owner
 save an OpenAI or Anthropic key and select a model per department. Chat
 and issue data can go to that provider at the owner's expense. Workers
-still run on the machine. This stage adds the API only.
+still run on the machine. In department settings, under **Coordinator**, choose
+**Run on server**, select a provider, save your key and pick or enter a model ID.
+Use **Manage API keys** there to replace or delete workspace keys.
 
 ## Pair and run in terminal 2
 

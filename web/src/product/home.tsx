@@ -6,7 +6,7 @@ import {
   AgentUserMessage,
   useSendMotion,
 } from "@charlotte-ui/labs/agent-chat";
-import { Info, SlidersHorizontal } from "lucide-react";
+import { Monitor, Info, SlidersHorizontal } from "lucide-react";
 import {
   useLayoutEffect,
   useRef,
@@ -62,15 +62,17 @@ export function DepartmentView({ route, ownerName, onMenu, children }: Props) {
   const subtitle =
     department &&
     (department.name_overridden ? department.name + " " : "") +
-      (ko
-        ? defaults +
-          department.repository.daemon_name +
-          "의 " +
-          runtimeLabel(department.runtime)
-        : defaults +
-          runtimeLabel(department.runtime) +
-          " on " +
-          department.repository.daemon_name);
+      (department.coordinator_config
+        ? (ko ? "서버 · " : "Server · ") + department.coordinator_config.model
+        : ko
+          ? defaults +
+            department.repository.daemon_name +
+            "의 " +
+            runtimeLabel(department.runtime)
+          : defaults +
+            runtimeLabel(department.runtime) +
+            " on " +
+            department.repository.daemon_name);
   return (
     <main
       ref={root}
@@ -92,7 +94,11 @@ export function DepartmentView({ route, ownerName, onMenu, children }: Props) {
               <span className="sr-only"> {roleLabel("coordinator")}</span>
             </h1>
             {subtitle && (
-              <p className="mut sm cut" title={subtitle}>
+              <p
+                className="mut sm cut"
+                data-server={department?.coordinator_config ? true : undefined}
+                title={subtitle}
+              >
                 {subtitle}
               </p>
             )}
@@ -159,13 +165,19 @@ function Chat({
   ownerName: string;
   issueId?: string;
 }) {
-  const { department, thread } = detail.data!;
+  const {
+    department,
+    thread,
+    pending_wakeup: pending,
+    last_wakeup: last,
+  } = detail.data!;
   const index = useWorkspace();
   const log = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const { capture, landing } = useSendMotion(log, composer);
   const send = useAction();
   const stop = useAction();
+  const cancelWake = useAction();
   const [draft, setDraft] = useState("");
   const [outgoing, setOutgoing] = useState<Outgoing | null>(null);
   const [freshRun, setFreshRun] = useState<string | null>(null);
@@ -185,7 +197,9 @@ function Chat({
     (active.status === "canceling" ||
       (active.id === stopTarget && !stop.error));
   const blocked =
-    !!canceling || active?.status === "unknown" || (revoked && !active);
+    !!canceling ||
+    active?.status === "unknown" ||
+    (revoked && !department.coordinator_config && !active);
   const tooLong =
     draft.length > 32_768 ||
     (draft.length > 16_384 && Array.from(draft).length > 16_384);
@@ -204,7 +218,23 @@ function Chat({
       setOutgoing(null);
   }
   const shown = landing && outgoing ? outgoing.before : thread;
-  const rows = useTranscript(department, shown, index, issueId, freshRun);
+  const rows = useTranscript(
+    department,
+    shown,
+    index,
+    issueId,
+    freshRun,
+    last?.outcome === "fired" ? last.run_id : null,
+  );
+  const wakeName = index.machines.find(
+    (m) => m.id === pending?.daemon_id,
+  )?.name;
+  const ended =
+    !pending &&
+    last?.ended_at != null &&
+    last.ended_at >= (thread.messages.items.at(-1)?.created_at ?? 0) &&
+    !outgoing &&
+    (last.outcome === "expired" || last.outcome === "revoked");
 
   async function submit(body: string) {
     // Charlotte clears a controlled value on submit. Keep the actual draft
@@ -306,39 +336,94 @@ function Chat({
         )}
       </AgentChatLog>
       <div className="compose home-compose">
-        {!active && machine && machine.status !== "online" && (
-          <div className="row mut sm">
-            <Info size={16} aria-hidden />
-            <span>
-              <bdi>{machine.name}</bdi>
-              {revoked
-                ? ko
-                  ? " 머신의 연결 권한이 취소되었습니다."
-                  : " has been revoked."
-                : ko
-                  ? " 머신이 오프라인입니다."
-                  : " is offline."}
+        {pending ? (
+          <div className="row mut sm wake" role="status">
+            <Monitor size={16} aria-hidden />
+            <span className="cut">
+              {ko
+                ? (wakeName ? wakeName + " " : "") +
+                  "머신이 연결되면 이어서 진행합니다"
+                : "Will resume when " +
+                  (wakeName ?? "the machine") +
+                  " reconnects"}
             </span>
-            <Button variant="outline" size="sm" asChild>
-              <a
-                href={href(
-                  index.workspace.id,
-                  revoked
-                    ? { kind: "settings", departmentId: department.id }
-                    : { kind: "machines" },
-                )}
-              >
-                {revoked
-                  ? ko
-                    ? "설정"
-                    : "Settings"
-                  : ko
-                    ? "머신"
-                    : "Machines"}
-              </a>
+            <Button
+              variant="outline"
+              size="sm"
+              type="button"
+              disabled={cancelWake.busy}
+              onClick={() =>
+                cancelWake.submit({
+                  action: "cancel_wakeup",
+                  department_id: department.id,
+                  request_id: pending.request_id,
+                })
+              }
+            >
+              {ko ? "취소" : "Cancel"}
             </Button>
           </div>
+        ) : ended ? (
+          <p role="status" className="mut sm">
+            {last.outcome === "expired"
+              ? ko
+                ? "머신 연결 대기 시간이 만료되었습니다."
+                : "Wake-up expired before the machine reconnected."
+              : ko
+                ? "머신 연결이 해제되어 대기를 종료했습니다."
+                : "Wake-up canceled because machine access was revoked."}
+          </p>
+        ) : department.coordinator_config ? (
+          machine &&
+          machine.status !== "online" && (
+            <p className="mut sm">
+              {revoked
+                ? ko
+                  ? "머신 연결이 해제되어 작업자를 시작할 수 없습니다."
+                  : "Machine access revoked. Workers can’t start."
+                : ko
+                  ? "머신이 오프라인입니다. 작업자는 다시 연결되면 시작할 수 있습니다."
+                  : "Machine offline. Workers can start when it reconnects."}
+            </p>
+          )
+        ) : (
+          !active &&
+          machine &&
+          machine.status !== "online" && (
+            <div className="row mut sm">
+              <Info size={16} aria-hidden />
+              <span>
+                <bdi>{machine.name}</bdi>
+                {revoked
+                  ? ko
+                    ? " 머신의 연결 권한이 취소되었습니다."
+                    : " has been revoked."
+                  : ko
+                    ? " 머신이 오프라인입니다."
+                    : " is offline."}
+              </span>
+              <Button variant="outline" size="sm" asChild>
+                <a
+                  href={href(
+                    index.workspace.id,
+                    revoked
+                      ? { kind: "settings", departmentId: department.id }
+                      : { kind: "machines" },
+                  )}
+                >
+                  {revoked
+                    ? ko
+                      ? "설정"
+                      : "Settings"
+                    : ko
+                      ? "머신"
+                      : "Machines"}
+                </a>
+              </Button>
+            </div>
+          )
         )}
+        {pending && cancelWake.error && <Problem>{cancelWake.error}</Problem>}
         {canceling && active.status !== "canceling" && (
           <p role="status" className="mut sm">
             {ko ? "중지 중" : "Stopping"}

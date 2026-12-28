@@ -157,6 +157,7 @@ test.describe("Korean mobile setup", () => {
         settings: {
           name: "Web",
           coordinator_name: null,
+          coordinator: null,
           repository_id: scene.data.machines[0].repositories[0].id,
           runtime: "codex",
           run_limit: 2,
@@ -226,6 +227,7 @@ test("retrying a rename with no coordinator override after a lost receipt", asyn
   const expected_settings = {
     name: department.name,
     coordinator_name: department.coordinator.name,
+    coordinator: null,
     repository_id: department.repository.id,
     runtime: department.runtime,
     run_limit: department.run_limit,
@@ -295,6 +297,7 @@ test("retrying a rename with no coordinator override after a lost receipt", asyn
       settings: {
         name: "개발",
         coordinator_name: null,
+        coordinator: null,
         repository_id: storefront.id,
         runtime: "opencode",
         run_limit: 3,

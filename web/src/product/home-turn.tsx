@@ -63,13 +63,59 @@ function preview(events: RunEvent[]) {
   return text || undefined;
 }
 
+// Owner run views omit native_stop_reason. Match only the exact terminal
+// results written by builtin/turn.rs, never arbitrary assistant prose.
+const failures = new Map([
+  [
+    "API key rejected. API 키가 거부되었습니다.",
+    {
+      code: "key_rejected",
+      message: ko
+        ? "제공업체가 API 키를 거부했습니다. 설정에서 키를 교체하세요."
+        : "The provider rejected the API key. Replace it in settings.",
+      settings: true,
+    },
+  ],
+  [
+    "Limit reached. 사용 한도에 도달했습니다.",
+    {
+      code: "limit_reached",
+      message: ko
+        ? "사용 한도에 도달했습니다. 잠시 후 더 짧은 요청으로 다시 시도하세요."
+        : "The usage limit was reached. Wait a bit and try a shorter request.",
+      settings: false,
+    },
+  ],
+  [
+    "Model unavailable. 모델을 사용할 수 없습니다.",
+    {
+      code: "model_unavailable",
+      message: ko
+        ? "이 모델을 사용할 수 없습니다. 설정에서 다른 모델을 선택하세요."
+        : "This model is unavailable. Choose another model in settings.",
+      settings: true,
+    },
+  ],
+  [
+    "Provider unreachable. 제공업체에 연결할 수 없습니다.",
+    {
+      code: "provider_unreachable",
+      message: ko
+        ? "제공업체에 연결할 수 없습니다. 잠시 후 다시 시도하세요."
+        : "Couldn’t reach the provider. Try again in a few minutes.",
+      settings: false,
+    },
+  ],
+]);
 function Turn({
+  woke,
   run,
   result,
   issues,
   issueId,
   fresh,
 }: {
+  woke?: boolean;
   run?: Run;
   result?: Message;
   issues?: Issue[];
@@ -83,9 +129,20 @@ function Turn({
   const progress = useRun(run && (loaded || live) ? run : null);
   const streaming = run?.status === "running";
   const [animate] = useState(fresh || live);
+  const failure =
+    run?.status === "failed" && result?.kind === "result"
+      ? failures.get(result.body)
+      : undefined;
 
   return (
     <AgentChatTurn fresh={fresh}>
+      {woke && (
+        <span className="mut sm">
+          {ko
+            ? "머신이 다시 연결되어 작업을 이어갑니다."
+            : "The machine reconnected and started this turn."}
+        </span>
+      )}
       {run && (
         <RunProgress
           run={run}
@@ -102,29 +159,46 @@ function Turn({
           {result.actor.name} · {roleLabel(result.actor.kind)}
         </span>
       )}
-      {(result?.body || live) && (
-        <AgentReply
-          className={live && (expanded || !streaming) ? "hidden" : undefined}
-          text={
-            result?.body ??
-            (streaming && !expanded ? preview(progress.events) : undefined)
-          }
-          streaming={streaming}
-          fresh={animate}
-          labels={{
-            thinking: ko ? "생각 중" : "Thinking",
-            responding: ko ? "답변 중" : "Responding",
-          }}
-          render={
-            result?.mentions.length
-              ? (text) => (
-                  <span className="whitespace-pre-wrap">
-                    <MentionText body={text} mentions={result.mentions} />
-                  </span>
-                )
-              : undefined
-          }
-        />
+      {failure ? (
+        <p data-failure={failure.code}>
+          {failure.message}{" "}
+          {failure.settings && run?.actor.department_id && (
+            <a
+              className="underline"
+              href={href(index.workspace.id, {
+                kind: "settings",
+                departmentId: run.actor.department_id,
+              })}
+            >
+              {ko ? "부서 설정" : "Department settings"}
+            </a>
+          )}
+        </p>
+      ) : (
+        (result?.body || live) && (
+          <AgentReply
+            className={live && (expanded || !streaming) ? "hidden" : undefined}
+            text={
+              result?.body ??
+              (streaming && !expanded ? preview(progress.events) : undefined)
+            }
+            streaming={streaming}
+            fresh={animate}
+            labels={{
+              thinking: ko ? "생각 중" : "Thinking",
+              responding: ko ? "답변 중" : "Responding",
+            }}
+            render={
+              result?.mentions.length
+                ? (text) => (
+                    <span className="whitespace-pre-wrap">
+                      <MentionText body={text} mentions={result.mentions} />
+                    </span>
+                  )
+                : undefined
+            }
+          />
+        )
       )}
       {!!issues?.length && (
         <div className="answer-group">
@@ -149,9 +223,17 @@ export function useTranscript(
   index: ReturnType<typeof useWorkspace>,
   issueId?: string,
   freshRunId?: string | null,
+  wakeRunId?: string | null,
 ) {
   const messages = thread.messages.items;
   const attempts = thread.attempts.items;
+  // A newer wake-up can replace last_wakeup while older turns are still visible.
+  const fired = new Set(
+    thread.activity.items
+      .filter((a) => a.action === "wakeup_fired" && a.actor.kind === "system")
+      .map((a) => a.after),
+  );
+  if (wakeRunId) fired.add(wakeRunId);
   const runs = new Map(attempts.map((run) => [run.id, run]));
   const origins = new Map<string, string>();
   const replies = new Map<string, Message>();
@@ -199,6 +281,7 @@ export function useTranscript(
       rows.push(
         <Turn
           key={run.id}
+          woke={fired.has(run.id)}
           run={run}
           issues={cards.get(run.id)}
           issueId={issueId}
@@ -304,6 +387,7 @@ export function useTranscript(
       rows.push(
         <Turn
           key={last ? key : message.id}
+          woke={last && fired.has(key)}
           result={message}
           run={run}
           issues={linked}
@@ -320,6 +404,7 @@ export function useTranscript(
     rows.push(
       <Turn
         key={run.id}
+        woke={fired.has(run.id)}
         run={run}
         issues={cards.get(run.id)}
         issueId={issueId}

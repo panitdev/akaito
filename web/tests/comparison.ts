@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import type { Screen } from "./scene";
 
 export function referenceURL(screen: Screen) {
-  const file = ["home", "issues", "issue", "inbox"].includes(screen)
+  const file = ["home", "issues", "issue", "inbox", "settings"].includes(screen)
     ? "web"
     : "layout";
   return new URL(

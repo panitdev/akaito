@@ -171,3 +171,23 @@ main[data-sliding] .home > :not(.bar) {
 main[data-sliding] .home .bar > a:last-child {
   transform: translateX(calc(2 * var(--shift)));
 }
+.home .bar p[data-server] {
+  display: block;
+}
+.home .wake {
+  padding: 0 var(--s1) var(--s2) var(--s4);
+}
+.home .wake svg,
+.home .wake button {
+  flex: none;
+}
+.product .compose .wake {
+  flex-wrap: nowrap;
+  margin-bottom: 0;
+}
+.product .compose .wake button[data-size] {
+  --button-height: 28px;
+  border-radius: var(--r1);
+  color: var(--foreground);
+  background: var(--muted);
+}

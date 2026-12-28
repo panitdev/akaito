@@ -343,6 +343,9 @@ function useScope() {
   return context;
 }
 
+export function useClient() {
+  return useScope().source.client;
+}
 export function useWorkspace() {
   return useScope().index;
 }

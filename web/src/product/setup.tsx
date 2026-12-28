@@ -26,6 +26,8 @@ import type { Department, Machine, PairingCode } from "./model";
 import { href, type Route } from "./routes";
 import { Page } from "./shared";
 import "./setup.css";
+import { Coordinator, useProviders } from "./coordinator";
+import type { Selection } from "./model";
 
 const ko = language === "ko";
 const t = (en: string, kr: string) => (ko ? kr : en);
@@ -465,9 +467,16 @@ function Settings({
   onMenu,
 }: { departmentId: string | null } & Menu) {
   const detail = useDepartment(departmentId);
+  const keys = useProviders();
+  const { workspace } = useWorkspace();
   const department = detail.data?.department;
   return (
     <Page
+      back={
+        departmentId
+          ? href(workspace.id, { kind: "home", departmentId })
+          : undefined
+      }
       title={
         !departmentId ? (
           newDepartment
@@ -482,7 +491,7 @@ function Settings({
       }
       onMenu={onMenu}
     >
-      {detail.loading && (
+      {(detail.loading || keys.state === undefined) && (
         <Loading>{t("Loading settings…", "설정을 불러오는 중…")}</Loading>
       )}
       {detail.error && (
@@ -493,15 +502,19 @@ function Settings({
           </Button>
         </div>
       )}
-      {(department || !departmentId) && (
-        <DepartmentForm department={department} unavailable={!!detail.error} />
+      {keys.state !== undefined && (department || !departmentId) && (
+        <DepartmentForm
+          keys={keys}
+          department={department}
+          unavailable={!!detail.error}
+        />
       )}
     </Page>
   );
 }
 
 function repoName(name: string, machine: string) {
-  return ko ? machine + "의 " + name : name + " on " + machine;
+  return ko ? name + " · " + machine : name + " on " + machine;
 }
 
 function trimmed(name: string) {
@@ -513,9 +526,11 @@ function invalidName(name: string) {
 }
 
 function DepartmentForm({
+  keys,
   department,
   unavailable,
 }: {
+  keys: ReturnType<typeof useProviders>;
   department?: Department;
   unavailable: boolean;
 }) {
@@ -534,7 +549,10 @@ function DepartmentForm({
   const available = repositories.filter((r) => r.machine.runtimes.length);
   const first =
     available.find((r) => r.machine.status === "online") ?? available[0];
+  const saved = department?.coordinator_config;
   const initial = {
+    server: !!saved,
+    selection: saved ?? ({ provider: "openai", model: "" } as Selection),
     name: department?.name ?? "",
     coordinator: department?.name_overridden ? department.coordinator.name : "",
     repository: department?.repository.id ?? first?.id ?? "",
@@ -542,7 +560,7 @@ function DepartmentForm({
     limit: String(department?.run_limit ?? 2),
   };
   type Draft = typeof initial;
-  // Freeze the five fields on the first edit. Index and thread polls may
+  // Freeze all settings on the first edit. Index and thread polls may
   // replace every object even when these settings haven't changed.
   const [draft, setDraft] = useState<{
     base: Draft;
@@ -556,6 +574,10 @@ function DepartmentForm({
   // A lost receipt may be followed by a poll showing our own saved values.
   function matchesCurrent(draft: Draft) {
     return (
+      draft.server === initial.server &&
+      (!draft.server ||
+        (draft.selection.provider === initial.selection.provider &&
+          trimmed(draft.selection.model) === initial.selection.model)) &&
       trimmed(draft.name) === initial.name &&
       trimmed(draft.coordinator) === initial.coordinator &&
       draft.repository === initial.repository &&
@@ -569,6 +591,10 @@ function DepartmentForm({
     !matchesCurrent(draft.base) &&
     !matchesCurrent(values);
   const blocked = !!(
+    keys.busy ||
+    (values.server &&
+      (!keys.state?.available ||
+        !keys.state[values.selection.provider].configured)) ||
     action.busy ||
     unavailable ||
     error ||
@@ -600,13 +626,19 @@ function DepartmentForm({
     const name = trimmed(values.name);
     const coordinator = trimmed(values.coordinator);
     const limit = Number(values.limit);
+    const model = trimmed(values.selection.model);
     const problem = invalidName(name)
       ? "department-name"
       : coordinator && invalidName(coordinator)
         ? "coordinator-name"
-        : !Number.isInteger(limit) || limit < 1 || limit > 255
-          ? "run-limit"
-          : null;
+        : values.server &&
+            (!model ||
+              Array.from(model).length > 240 ||
+              /[\p{Cc}\p{Cs}\u2028\u2029]/u.test(model))
+          ? "model"
+          : !Number.isInteger(limit) || limit < 1 || limit > 255
+            ? "run-limit"
+            : null;
     if (problem) {
       setInvalid(problem);
       event.currentTarget
@@ -617,6 +649,7 @@ function DepartmentForm({
     const settings = {
       name,
       coordinator_name: coordinator || null,
+      coordinator: values.server ? { ...values.selection, model } : null,
       repository_id: selected.id,
       runtime,
       run_limit: limit,
@@ -630,6 +663,7 @@ function DepartmentForm({
             expected_settings: {
               name: base.name,
               coordinator_name: base.coordinator || null,
+              coordinator: base.server ? base.selection : null,
               repository_id: base.repository,
               runtime: base.runtime,
               run_limit: Number(base.limit),
@@ -672,6 +706,8 @@ function DepartmentForm({
       "사용 가능한 에이전트를 선택하세요.",
     );
   const old = department?.repository;
+  const machine =
+    selected?.machine.name ?? old?.daemon_name ?? t("machine", "머신");
   const unavailableRepo =
     old && old.id === values.repository
       ? repoName(old.name, old.daemon_name)
@@ -702,28 +738,6 @@ function DepartmentForm({
             <Problem>{text.invalidWorkspaceName}</Problem>
           )}
         </div>
-        <div className="field">
-          <Input
-            id="coordinator-name"
-            label={t("Coordinator name", "코디네이터 이름")}
-            placeholder={trimmed(values.name)}
-            value={values.coordinator}
-            onChange={(coordinator) => edit({ coordinator })}
-            disabled={action.busy}
-            autoComplete="off"
-          />
-          <span className="mut sm">
-            {t(
-              "Leave empty to use the department's name.",
-              "비워 두면 부서 이름을 사용합니다.",
-            )}
-          </span>
-          {invalid === "coordinator-name" && (
-            <Problem>{text.invalidWorkspaceName}</Problem>
-          )}
-        </div>
-      </div>
-      <div className="sect">
         <div className="field">
           <label htmlFor="repository">{t("Repository", "저장소")}</label>
           <Select
@@ -774,85 +788,135 @@ function DepartmentForm({
           {selected?.machine.status === "offline" && (
             <span className="mut sm">
               {t(
-                "New work queues until the machine reconnects.",
-                "머신이 다시 연결될 때까지 새 작업은 대기합니다.",
+                "Worker jobs queue until the machine reconnects.",
+                "머신이 다시 연결될 때까지 작업자는 대기합니다.",
               )}
             </span>
           )}
         </div>
+      </div>
+      <div className="sect">
+        <div>
+          <h3>{t("Coordinator", "코디네이터")}</h3>
+          <p className="sm mut">
+            {t(
+              "Answers in chat and assigns issues to workers.",
+              "채팅에 답하고 이슈를 만들어 작업자에게 맡깁니다.",
+            )}
+          </p>
+        </div>
         <div className="field">
-          <label htmlFor="agent">{t("Agent", "에이전트")}</label>
-          <Select
-            value={runtime ?? ""}
-            disabled={action.busy || !selected?.machine.runtimes.length}
-            onValueChange={(value) => {
-              const next = selected?.machine.runtimes.find((r) => r === value);
-              if (next) edit({ runtime: next });
-            }}
-          >
-            <SelectTrigger id="agent">
-              <SelectValue
-                placeholder={
-                  values.runtime && selected
-                    ? runtimeLabel(values.runtime) +
-                      t(" (unavailable)", " (사용 불가)")
-                    : t("Select an agent", "에이전트 선택")
-                }
-              />
-            </SelectTrigger>
-            <SelectContent className="product">
-              {selected?.machine.runtimes.map((r) => (
-                <SelectItem key={r} value={r}>
-                  {runtimeLabel(r)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {missing && (
-            <div className="stack justify-items-start">
-              {values.repository ? (
-                <Problem>{missing}</Problem>
-              ) : (
-                <p className="row mut sm">
-                  <Monitor aria-hidden size={16} />
-                  {missing}
-                </p>
-              )}
-              {(partial.machines || partial.repositories) && (
-                <span className="mut sm">
-                  {t(
-                    "Some repositories are outside this list.",
-                    "일부 저장소만 표시됩니다.",
-                  )}
-                </span>
-              )}
-              <Button asChild variant="outline" size="sm">
-                <a href={href(workspace.id, { kind: "machines" })}>
-                  {machinesTitle}
-                </a>
-              </Button>
-            </div>
+          <Input
+            id="coordinator-name"
+            label={t("Coordinator name", "코디네이터 이름")}
+            placeholder={trimmed(values.name)}
+            value={values.coordinator}
+            onChange={(coordinator) => edit({ coordinator })}
+            disabled={action.busy}
+            autoComplete="off"
+          />
+          <span className="mut sm">
+            {t(
+              "Leave empty to use the department's name.",
+              "비워 두면 부서 이름을 사용합니다.",
+            )}
+          </span>
+          {invalid === "coordinator-name" && (
+            <Problem>{text.invalidWorkspaceName}</Problem>
           )}
         </div>
-        <div className="field setup-limit">
-          <Input
-            id="run-limit"
-            type="number"
-            label={t("Issues running at once", "동시에 실행할 이슈 수")}
-            value={values.limit}
-            onChange={(limit) => edit({ limit })}
-            disabled={action.busy}
-          />
-          {invalid === "run-limit" && <Problem>{limitError}</Problem>}
+
+        <Coordinator
+          machine={machine}
+          server={values.server}
+          selection={values.selection}
+          keys={keys}
+          saved={saved}
+          choose={(server, selection) => edit({ server, selection })}
+          disabled={action.busy}
+          invalid={invalid === "model"}
+        />
+      </div>
+      <div className="sect">
+        <div>
+          <h3>{t("Workers", "작업자")}</h3>
+          <p className="sm mut">
+            {ko
+              ? machine + "에서 이슈를 처리합니다."
+              : "Handle issues on " + machine + "."}
+          </p>
+        </div>
+        <div className="settings-pair">
+          <div className="field">
+            <label htmlFor="agent">{t("Agent", "에이전트")}</label>
+            <Select
+              value={runtime ?? ""}
+              disabled={action.busy || !selected?.machine.runtimes.length}
+              onValueChange={(value) => {
+                const next = selected?.machine.runtimes.find(
+                  (r) => r === value,
+                );
+                if (next) edit({ runtime: next });
+              }}
+            >
+              <SelectTrigger id="agent">
+                <SelectValue
+                  placeholder={
+                    values.runtime && selected
+                      ? runtimeLabel(values.runtime) +
+                        t(" (unavailable)", " (사용 불가)")
+                      : t("Select an agent", "에이전트 선택")
+                  }
+                />
+              </SelectTrigger>
+              <SelectContent className="product">
+                {selected?.machine.runtimes.map((r) => (
+                  <SelectItem key={r} value={r}>
+                    {runtimeLabel(r)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {missing && (
+              <div className="stack justify-items-start">
+                {values.repository ? (
+                  <Problem>{missing}</Problem>
+                ) : (
+                  <p className="row mut sm">
+                    <Monitor aria-hidden size={16} />
+                    {missing}
+                  </p>
+                )}
+                {(partial.machines || partial.repositories) && (
+                  <span className="mut sm">
+                    {t(
+                      "Some repositories are outside this list.",
+                      "일부 저장소만 표시됩니다.",
+                    )}
+                  </span>
+                )}
+                <Button asChild variant="outline" size="sm">
+                  <a href={href(workspace.id, { kind: "machines" })}>
+                    {machinesTitle}
+                  </a>
+                </Button>
+              </div>
+            )}
+          </div>
+          <div className="field">
+            <Input
+              id="run-limit"
+              type="number"
+              label={t("Issues running at once", "동시에 실행할 이슈 수")}
+              value={values.limit}
+              onChange={(limit) => edit({ limit })}
+              disabled={action.busy}
+            />
+            {invalid === "run-limit" && <Problem>{limitError}</Problem>}
+          </div>
         </div>
       </div>
       <div className="sect">
-        <p className="mut sm setup-access">
-          {t(
-            "Departments organize work. Agents on a machine share the daemon user’s access to files and logins.",
-            "부서는 업무를 구분합니다. 에이전트는 같은 머신에서 데몬을 실행하는 사용자 계정의 파일과 로그인 정보를 공유합니다.",
-          )}
-        </p>
         {changed && (
           <div className="stack justify-items-start">
             <Problem>
@@ -882,10 +946,16 @@ function DepartmentForm({
               ? t("Save changes", "변경 사항 저장")
               : t("Create department", "부서 만들기")}
           </Button>
-          <Button variant="ghost" asChild>
+          <Button variant="outline" asChild>
             <a href={back}>{cancel}</a>
           </Button>
         </div>
+        <p className="mut sm setup-access">
+          {t(
+            "Departments organize work. Agents on a machine share the daemon user’s access to files and logins.",
+            "부서는 업무를 구분합니다. 에이전트는 같은 머신에서 데몬을 실행하는 사용자 계정의 파일과 로그인 정보를 공유합니다.",
+          )}
+        </p>
       </div>
     </form>
   );

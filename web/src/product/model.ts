@@ -33,7 +33,28 @@ export type Repository = {
 };
 
 export type Runtime = "fake" | "codex" | "opencode";
+export type Provider = "openai" | "anthropic";
+export type Providers = { available: boolean } & Record<
+  Provider,
+  { configured: boolean }
+>;
+export type Selection = { provider: Provider; model: string };
+export type Wakeup = {
+  request_id: string;
+  daemon_id: string;
+  ended_at: number | null;
+  outcome:
+    | "fired"
+    | "expired"
+    | "revoked"
+    | "replaced"
+    | "canceled"
+    | "switched"
+    | null;
+  run_id: string | null;
+};
 export type Department = {
+  coordinator_config: Selection | null;
   id: string;
   name: string;
   coordinator: Actor;
@@ -43,7 +64,12 @@ export type Department = {
   run_limit: number;
   active_runs: number;
 };
-export type DepartmentDetail = { department: Department; thread: Thread };
+export type DepartmentDetail = {
+  department: Department;
+  pending_wakeup?: Wakeup | null;
+  last_wakeup?: Wakeup | null;
+  thread: Thread;
+};
 
 export type IssueStatus =
   "open" | "in_progress" | "in_review" | "done" | "canceled";
@@ -141,12 +167,14 @@ export type Activity = {
 export type DepartmentSettings = {
   name: string;
   coordinator_name: string | null;
+  coordinator: Selection | null;
   repository_id: string;
   runtime: Runtime;
   run_limit: number;
 };
 
 export type HumanAction =
+  | { action: "cancel_wakeup"; department_id: string; request_id: string }
   | { action: "create_department"; settings: DepartmentSettings }
   | {
       action: "save_department";

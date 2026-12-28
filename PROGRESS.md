@@ -1,5 +1,41 @@
 # Akaito progress
 
+## Server coordinator · stage 2 web · 2026-12-28
+
+- New and existing departments share the three-part form. The selection is
+  part of the frozen draft and both sides of the conflict check. Model
+  discovery never writes a default. The editable list accepts unlisted IDs.
+- Keys are separate workspace writes. The unnamed, detached password input
+  is cleared on success, unmount and page hide. No key goes into action
+  retries. Deletion confirms the affected departments.
+- Chat distinguishes the server from offline workers, cancels by request
+  ID and identifies fired turns by run ID and system activity. Public run
+  summaries and events omit the native stop reason. For failed coordinator
+  results only, the UI recognizes the four exact fallback strings from
+  `server/src/product/builtin/turn.rs` and gives localized recovery advice.
+  Changing those strings requires keeping the web mapping in sync.
+- Compared the five `design/web.html` states in Chromium at 1280 and 390
+  pixels, light and dark. See `.akaito/runs/coordinator3/pair-*.png`
+  (draft left, app right). The app keeps explicit labels, a searchable
+  model field, the access notice below the actions, existing sidebar
+  controls and the test workspace's own chat and issues.
+- Server field height and reversal passed. Ran
+  `AKAITO_FRAMES=1 bun run test coordinator.spec -g 'height|switching back|phone key' --workers=2`
+  and inspected 30 consecutive frames (`frames.jpg` and `height/`).
+  Measured height reversed at 93 px, returned to 19 px and expanded to
+  112 px. Reduced-motion phone and desktop tests check the collapsed state.
+
+Checks used `TMPDIR=/run/user/1000` and
+`PLAYWRIGHT_CHROMIUM_EXECUTABLE=/usr/bin/chromium`. Built the local binaries
+with `cargo build --locked --bin akaito-server --bin akaito`. From `web/`,
+`bun run format:check`, `bun run lint` and `bun run build` passed.
+`bun run test --workers=4` passed all 178 tests, including 15 new coordinator tests.
+`AKAITO_TEST_SERVER=$PWD/../target/debug/akaito-server AKAITO_TEST_DAEMON=$PWD/../target/debug/akaito bun run test:integration`
+passed all 6 tests. Start integration after Playwright finishes its own Vite
+build to avoid reading an incomplete dist directory. Provider calls were
+mocked. Live credentials, external password managers and a physical screen
+reader were not tested.
+
 ## Server coordinator · stage 1 review · 2026-12-28
 
 - OpenAI now uses Responses with storage disabled. The split-stream HTTP

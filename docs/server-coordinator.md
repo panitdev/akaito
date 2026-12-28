@@ -62,9 +62,18 @@ to the machine remain possible.
 
 ## Department settings and chat
 
-Use the existing [product actions](product.md). Select a configured provider
-and copy a model ID from its list. The original runtime and repository still
-apply to workers.
+In the web app, open department settings and choose **Coordinator → Run on
+server**. Select a provider and use **Check and save** if it needs a key.
+This saves the workspace key immediately, even if you later cancel department
+edits. **Manage API keys** lists the departments using each provider and lets
+you replace or delete a key. Deleting a key leaves model selections intact.
+
+Search the provider list or enter a model ID directly, then save the department.
+A provider can return non-chat models or omit a previously saved ID. The
+web app keeps the saved ID when the list changes or fails to load.
+
+Use the existing [product actions](product.md) for department changes.
+The original runtime and repository still apply to workers.
 
 ```json
 {
@@ -112,7 +121,9 @@ The last ended request has the same fields, an end time and one of
 `fired`, `replaced`, `expired`, `canceled`, `revoked` or `switched`.
 Only `fired` has the new run ID. Cancel via `POST /actions` with a fresh
 idempotency key and the displayed request ID. A stale cancel leaves a
-replacement intact. To stop an already fired run, use `stop_run`.
+replacement intact. To stop an already fired run, use `stop_run`. The
+`wakeup_fired` system activity also records the new run ID in `after`, so a
+client can identify earlier wake-ups in loaded history.
 
 ```json
 {

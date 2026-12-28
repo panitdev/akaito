@@ -139,6 +139,12 @@ export class Scene {
       query(params);
       return this.workspace;
     }
+    if (path === "providers")
+      return {
+        available: false,
+        openai: { configured: false },
+        anthropic: { configured: false },
+      };
     if (path === "departments") {
       query(params, "before");
       return this.list(
