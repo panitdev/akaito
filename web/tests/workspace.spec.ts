@@ -35,6 +35,8 @@ test.beforeEach(async ({ page, baseURL }) => {
         headers: { "Set-Cookie": "pyratite_session=test; Path=/; HttpOnly" },
       });
     }
+    if (url.pathname === "/auth/v1/registration")
+      return route.fulfill({ json: { enabled: true, domain: null } });
     if (url.pathname === "/auth/v1/login") {
       return route.fulfill({
         json: {

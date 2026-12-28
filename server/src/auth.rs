@@ -7,12 +7,21 @@ use axum::{
 };
 use cookie::{Cookie, SameSite};
 use pyratite::{
-    AuthProvider, AuthSession, EmbeddedConfig, EmbeddedProvider,
+    AuthProvider, AuthSession, EmbeddedConfig, EmbeddedProvider, RemoteConfig, RemoteProvider,
     router::{BrowserRouterConfig, PostgresRateLimiter},
 };
+use secrecy::SecretString;
 use std::{path::Path, sync::Arc, time::Duration};
 use url::Url;
 use uuid::Uuid;
+
+pub enum AuthConfig {
+    Embedded(SecretString),
+    Remote {
+        base_url: Url,
+        service_token: SecretString,
+    },
+}
 
 #[derive(Clone)]
 pub(crate) struct Auth(Arc<dyn AuthProvider>);
@@ -26,40 +35,62 @@ impl AsRef<Arc<dyn AuthProvider>> for Auth {
 pub(crate) async fn browser(
     path: &Path,
     origin: &Url,
-    pepper: String,
+    auth: AuthConfig,
 ) -> Result<(Auth, Router), &'static str> {
     const AUTH_ERROR: &str =
         "Cannot open the sign-in database. 로그인 데이터베이스를 열 수 없습니다.";
     let session_ttl = Duration::from_secs(7 * 24 * 60 * 60);
-    // Pyratite seeds the self-service directory at UUID 1 in its SQLite migrations.
-    let bare_identifier_directory = Some(Uuid::from_u128(1));
-    let provider = Arc::new(
-        EmbeddedProvider::new(EmbeddedConfig {
-            database_url: path.to_str().ok_or(AUTH_ERROR)?.into(),
-            pepper: pepper.into(),
-            session_ttl,
-            bare_identifier_directory,
-        })
-        .await
-        .map_err(|_| AUTH_ERROR)?,
-    );
     let public = origin.origin().ascii_serialization();
-    // Despite its name this limiter uses the embedded engine's SQLite counters.
-    let limiter = PostgresRateLimiter::new(provider.engine(), Default::default());
-    let router = provider.clone().browser_router(BrowserRouterConfig {
+    // The remote proxy uses only the cookie domain and browser origins.
+    let mut config = BrowserRouterConfig {
         cookie_domain: origin.host_str().ok_or(AUTH_ERROR)?.to_owned(),
         session_ttl,
         auth_ui_origin: public.clone(),
         session_cors_origins: vec![],
         browser_public_origin: Some(public),
-        rate_limiter: Some(Arc::new(limiter)),
+        rate_limiter: None,
         return_origins: None,
-        bare_identifier_directory,
+        bare_identifier_directory: None,
         factor_policy: None,
         allow_inline: Some(true),
         multi_account: false,
         maintenance_interval: None,
-    });
+    };
+    let provider: Arc<dyn AuthProvider> = match auth {
+        AuthConfig::Embedded(pepper) => {
+            // Pyratite seeds the self-service directory at UUID 1 in SQLite.
+            config.bare_identifier_directory = Some(Uuid::from_u128(1));
+            let provider = EmbeddedProvider::new(EmbeddedConfig {
+                database_url: path.to_str().ok_or(AUTH_ERROR)?.into(),
+                pepper,
+                session_ttl,
+                bare_identifier_directory: config.bare_identifier_directory,
+            })
+            .await
+            .map_err(|_| AUTH_ERROR)?;
+            // Despite its name this uses the embedded engine's SQLite counters.
+            config.rate_limiter = Some(Arc::new(PostgresRateLimiter::new(
+                provider.engine(),
+                Default::default(),
+            )));
+            Arc::new(provider)
+        }
+        AuthConfig::Remote {
+            base_url,
+            service_token,
+        } => Arc::new(
+            RemoteProvider::new(RemoteConfig {
+                base_url,
+                service_token,
+                // Proxied logout cannot invalidate cached bearer sessions.
+                cache_ttl: Duration::from_secs(5),
+                cache_max_entries: 10_000,
+                timeout: Duration::from_secs(5),
+            })
+            .map_err(|_| "Cannot initialize Pyratite. Pyratite를 초기화할 수 없습니다.")?,
+        ),
+    };
+    let router = provider.clone().browser_router(config);
     Ok((
         Auth(provider),
         router.layer(middleware::map_response(host_only)),

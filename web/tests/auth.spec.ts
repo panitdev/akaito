@@ -214,6 +214,26 @@ test("sign-out during creation clears the draft and list before another login", 
   await expect(page.locator("body")).not.toContainText(/민아|First workspace/);
 });
 
+test("disabled registration hides sign-up and accepts a bare username", async ({
+  page,
+}) => {
+  await page.route("**/v1/registration", (route) =>
+    route.fulfill({ json: { domain: "panit.so", enabled: false } }),
+  );
+  await page.goto("/");
+  await expect(page.getByText("Registration is closed.")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Create account" }),
+  ).toHaveCount(0);
+  const identify = page.waitForRequest("**/flows/flow1/identify");
+  await submit(page, "Username or email", user.username);
+  expect((await identify).postDataJSON().identifier).toBe(user.username);
+  await submit(page, "Password", password, "flow1/password");
+  await expect(page.getByRole("heading")).toHaveText(
+    user.identity.display_name,
+  );
+});
+
 test("sign-in survives closed registration and clears invalid credentials", async ({
   page,
 }) => {

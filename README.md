@@ -271,14 +271,21 @@ protocol reserves `opencode`. There is no OpenCode adapter.
   `AKAITO_SERVER` to the same public HTTPS origin without a path, preserve
   the public `Host` and forward WebSocket upgrades for
   [`/daemon/v1/link`](docs/protocol.md). Keep the backend private. The daemon
-  connects outbound. HTTP is limited to loopback. Registration is open.
+  connects outbound. The public origin allows HTTP only on loopback.
+- Embedded Pyratite is the default, with open registration. To use an existing
+  Pyratite server, set both `AKAITO_PYRATITE_URL` (an HTTP or HTTPS base URL,
+  e.g. `http://surge:3000`) and `AKAITO_PYRATITE_TOKEN` (a private service token
+  with `introspect` and `browser_proxy` grants). Omit userinfo, query and fragment
+  from the URL. That server manages accounts and registration. Akaito ignores
+  `AKAITO_PEPPER` and leaves `auth.db` untouched. Switching modes does not carry
+  over workspaces because the identity IDs differ.
 - Sign-in limits count attempts per address. If only the proxy can reach the
   server, set `AKAITO_TRUST_PROXY=1` so that they use the last address in
   `X-Forwarded-For`. Otherwise all visitors share one limit.
 - `docker build .` makes an image with the server and the web app. It listens
-  on port 3210 and keeps its data in `/data`. Set `AKAITO_ORIGIN` and
-  `AKAITO_PEPPER`. Back up `/data` and the pepper together: without the pepper
-  nobody can sign in.
+  on port 3210 and keeps its data in `/data`. Set `AKAITO_ORIGIN`. For
+  embedded auth, set `AKAITO_PEPPER` and back it up with `/data`. Losing the
+  pepper prevents sign-in.
 
 ## Verify
 

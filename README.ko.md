@@ -270,7 +270,16 @@ codex_bin=$(command -v codex) && AKAITO_CODEX_BIN="$codex_bin" "$daemon" run
   `AKAITO_SERVER`에 경로 없는 동일한 공개 HTTPS 주소를 지정하세요. 프록시가
   공개 `Host`를 유지하고 [`/daemon/v1/link`](docs/protocol.md)의 WebSocket
   업그레이드를 전달하도록 하세요. 백엔드는 외부에 직접 노출하지 마세요. 데몬이
-  서버로 연결하며 HTTP는 루프백에서만 허용됩니다. 회원가입은 열려 있습니다.
+  서버로 연결하며 공개 주소에는 루프백에서만 HTTP를 사용할 수 있습니다.
+- 기본값은 회원가입이 열린 내장 Pyratite입니다. 기존 Pyratite 서버를 사용하려면
+  `AKAITO_PYRATITE_URL`에 HTTP 또는 HTTPS 기본 주소(예: `http://surge:3000`)를,
+  `AKAITO_PYRATITE_TOKEN`에 `introspect`와 `browser_proxy` 권한이 있는 비공개
+  서비스 토큰을 함께 지정하세요. 주소에는 사용자 정보, 쿼리, 프래그먼트를
+  넣지 마세요. 계정과 회원가입은 해당 서버에서 관리합니다. Akaito는
+  `AKAITO_PEPPER`를 무시하고 `auth.db`를 만들거나 열지 않습니다. 인증 방식을
+  바꾸면 사용자 ID가 달라져 기존 워크스페이스가 새 계정으로 이전되지 않습니다.
+- 프록시만 서버에 접근할 수 있다면 `AKAITO_TRUST_PROXY=1`로 설정하세요.
+  로그인 시도 횟수를 제한할 때 `X-Forwarded-For`의 마지막 주소를 사용합니다.
 
 ## 검증하기
 

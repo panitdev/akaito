@@ -5,9 +5,20 @@ browser client with `baseUrl` set to `${location.origin}/auth`. Its routes
 are under `/auth/v1/`. Registration and password sign-in establish a session
 cookie. Logout revokes the session.
 
+By default, embedded Pyratite uses `auth.db` and `AKAITO_PEPPER`. Set both
+`AKAITO_PYRATITE_URL` (HTTP or HTTPS base URL without userinfo, query or
+fragment) and `AKAITO_PYRATITE_TOKEN` to let an existing server manage accounts
+and registration. The service token needs `introspect` for session verification
+and browser session resolution, and `browser_proxy` for forwarding the visitor
+IP on `/auth/v1/` requests. Cookies stay host-only. Identity IDs differ between
+modes, so switching does not transfer workspaces.
+
 Every `/api/` request requires a verified Pyratite session. Send JSON with
 `Content-Type: application/json` and `X-Pyratite-CSRF: 1` on mutations.
 Missing or revoked sessions and missing CSRF headers return `401`.
+If Pyratite is unreachable during verification, the API returns `503`. Keep
+the session and retry later. Remote requests time out after five seconds.
+Cached bearer tokens can remain valid for up to five seconds after logout.
 Identifiers in responses are UUID strings.
 
 ## GET /api/session

@@ -4,6 +4,8 @@ mod approvals;
 mod machines;
 #[path = "http/product.rs"]
 mod product;
+#[path = "http/remote.rs"]
+mod remote;
 pub mod support;
 
 use akaito_server::{open_database, router};
@@ -46,7 +48,7 @@ async fn start(data: &Path, web: &Path) -> Result<Router, &'static str> {
         ORIGIN,
         data,
         web,
-        "local-fixture-pepper-for-reopening-tests".into(),
+        akaito_server::AuthConfig::Embedded("local-fixture-pepper-for-reopening-tests".into()),
     )
     .await
 }

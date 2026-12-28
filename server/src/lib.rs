@@ -1,4 +1,5 @@
 mod auth;
+pub use auth::AuthConfig;
 pub mod contract;
 pub mod daemon;
 pub mod product;
@@ -11,6 +12,7 @@ use axum::{
     middleware::{self, Next},
     response::{IntoResponse, Response},
 };
+use secrecy::ExposeSecret;
 use sqlx::{
     SqlitePool,
     sqlite::{SqliteConnectOptions, SqliteJournalMode},
@@ -86,10 +88,12 @@ pub async fn router(
     origin: &str,
     data: &Path,
     web: &Path,
-    pepper: String,
+    auth: AuthConfig,
 ) -> Result<Router, &'static str> {
     let origin = public_origin(bind, origin)?;
-    if pepper.trim().len() < 32 {
+    if let AuthConfig::Embedded(pepper) = &auth
+        && pepper.expose_secret().trim().len() < 32
+    {
         return Err(
             "Set AKAITO_PEPPER to a private random value of at least 32 bytes. AKAITO_PEPPER에 32바이트 이상의 무작위 비밀 값을 지정하세요.",
         );
@@ -133,7 +137,7 @@ pub async fn router(
         .execute(&pool)
         .await
         .map_err(|_| "Cannot reset machine connections. 기기 연결을 초기화할 수 없습니다.")?;
-    let (provider, browser) = auth::browser(&data.join("auth.db"), &origin, pepper).await?;
+    let (provider, browser) = auth::browser(&data.join("auth.db"), &origin, auth).await?;
     let api = workspace::routes(pool.clone())
         .fallback(|| async { StatusCode::NOT_FOUND })
         .layer(middleware::from_fn_with_state(

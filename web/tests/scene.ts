@@ -249,6 +249,8 @@ export class Scene {
           headers: { "Set-Cookie": "pyratite_session=test; Path=/; HttpOnly" },
         });
       }
+      if (pathname === "/auth/v1/registration")
+        return route.fulfill({ json: { enabled: true, domain: null } });
       if (pathname === "/auth/v1/login") {
         return route.fulfill({
           json: {

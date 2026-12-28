@@ -62,7 +62,7 @@ impl Instance {
             &format!("http://{addr}"),
             &data,
             &web,
-            "test-only-key-for-daemon-link-server".into(),
+            akaito_server::AuthConfig::Embedded("test-only-key-for-daemon-link-server".into()),
         )
         .await
         .unwrap();

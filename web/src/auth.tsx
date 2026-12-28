@@ -94,6 +94,10 @@ function Identify({ open }: { open: boolean }) {
   const [value, setValue] = useState("");
   const [submitted, setSubmitted] = useState(false);
 
+  useEffect(() => {
+    if (open) void controller.loadRegistration();
+  }, [controller, open]);
+
   const creating = mode === "signup";
   const pending = busy || mode === "loading";
   const name = value.trim();
@@ -158,7 +162,7 @@ function Identify({ open }: { open: boolean }) {
           <Button type="submit" disabled={!name || pending} loading={busy}>
             {text.next}
           </Button>
-          {open && registration?.enabled !== false && (
+          {open && (registration?.enabled || (!registration && !!error)) && (
             <Button
               type="button"
               variant="ghost"

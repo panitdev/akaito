@@ -56,6 +56,7 @@ dependencies = [
  "icu_normalizer",
  "icu_properties",
  "pyratite",
+ "secrecy",
  "serde",
  "serde_json",
  "sha2 0.11.3",

@@ -16,7 +16,7 @@ Items marked **[default]** were chosen by the design discussion, not stated by t
 ## 2. Stack
 
 - Server: Rust, Axum 0.8, SQLite. One process per instance.
-- Auth: the published `pyratite` crate, with default features off and `sqlite`, `embedded`, `router` on. `test-provider` is for tests only.
+- Auth: the published `pyratite` crate, with default features off and `sqlite`, `embedded`, `router` on. Use embedded SQLite by default or an existing Pyratite server via `RemoteProvider` when both `AKAITO_PYRATITE_URL` and `AKAITO_PYRATITE_TOKEN` are set. `test-provider` is for tests only.
 - Web: Vite, React 19, Tailwind v4, Charlotte UI (`@charlotte-ui/*` from npm), `@pyratite/client`, `@pyratite/auth-react`. Use Bun.
 - Web design: build `design/layout.html` as described in `design/DESIGN.md`.
 - Daemon: a standalone Rust binary, with no dependency on any desktop UI.

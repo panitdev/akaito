@@ -1,5 +1,27 @@
 # Akaito progress
 
+## Remote Pyratite · 2026-12-28
+
+- The owner chose the host's existing Pyratite server for hosted Akaito.
+  Embedded SQLite remains the default for self-hosters. Remote mode leaves
+  `auth.db` untouched. Different identity IDs prevent workspace carryover.
+- Proxied logout cannot clear the bearer cache, so its lifetime is five
+  seconds. The request timeout is also five seconds. Web sign-in checks the
+  registration policy before offering sign-up and accepts bare usernames.
+- Passed `cargo fmt --all -- --check`,
+  `cargo clippy --workspace --all-targets --locked -- -D warnings` and
+  `cargo test -p akaito-server --locked` (202 tests). Loopback tests cover
+  ownership, 401 and 503 responses, proxy headers, cookies and startup settings.
+- In `web/`, `bun run format:check`, `bun run lint`, `bun run build`,
+  `bun run test --workers=4` (151 tests) and `bun run test:integration`
+  (6 tests using local binaries from `cargo build --workspace --locked`) passed.
+  Updated browser mocks after two tests rejected the earlier policy request.
+  Used the default temporary directory after read-only `/var/tmp` blocked tests.
+- Against a real local Pyratite 0.1 server with a token holding only the two
+  grants: the native flow fixture passed, and in Chromium sign-up, sign-out (401
+  at once) and sign-in with a bare username passed. With that server stopped the
+  API returned 503. Native apps cannot enter a second factor yet.
+
 ## Sign-in logo · 2026-12-28
 
 - Owner decision: the wordmark is written once on the sign-in screens of web,
