@@ -3,7 +3,8 @@ import data from "./brand/wordmark.json";
 
 // The logo, written once by a pen when the sign-in screen opens. For every
 // stroke, brand/wordmark.json holds the line the pen follows and how far the
-// ink has come on each frame. The Android and desktop apps paint the same file.
+// ink has come on each frame. `seconds` there sets how long the whole takes.
+// The Android and desktop apps paint the same file.
 
 type Line = {
   x: number[];
@@ -208,9 +209,10 @@ export function Wordmark() {
     let last: number | undefined;
     let frame = 0;
     const step = (now: number) => {
-      // A late frame slows the pen down rather than making it jump.
+      // After a pause the pen goes on from where it was.
       if (last !== undefined)
-        frame += (Math.min(now - last, 34) * data.fps) / 1000;
+        frame +=
+          (Math.min(now - last, 100) / 1000) * (data.frames / data.seconds);
       last = now;
       if (frame >= data.frames || reducedMotion.matches) {
         setWriting(false);

@@ -12,6 +12,7 @@ import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import dev.akaito.ui.Logo
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -78,6 +79,10 @@ class WordmarkTest {
         c.waitForIdle()
     }
 
+    /** Moves on by a share of the whole animation. */
+    private fun advance(share: Float) =
+        advance((share * Logo.load(c.activity.assets).seconds * 1000).toLong())
+
     @Test
     fun theLogoIsWrittenOnceWhileTheFormWorks() {
         c.mainClock.autoAdvance = false
@@ -85,22 +90,22 @@ class WordmarkTest {
         val place = top("Server")
         val seen = mutableListOf(ink())
         assertEquals(0, seen[0].first)
-        fun write(ms: Long) {
-            advance(ms)
+        fun write(share: Float) {
+            advance(share)
             seen += ink()
         }
-        write(1000)
+        write(.145f)
         c.onNodeWithContentDescription("Username").performTextInput("Mina")
-        write(1000)
+        write(.145f)
         c.onNodeWithContentDescription("Password").performTextInput("temporary")
-        write(1000)
-        write(1000)
+        write(.145f)
+        write(.145f)
         assertEquals(0, seen.last().second)
-        write(1500)
+        write(.215f)
         assertTrue("thread ${seen.last()}", seen.last().second > 50)
         seen.zipWithNext { before, after -> assertTrue("ink $seen", after.first > before.first) }
         c.onNodeWithContentDescription("Username").assertTextContains("Mina")
-        advance(1700)
+        advance(.25f)
         val finished = shot()
         advance(1000)
         assertTrue(finished.sameAs(shot()))
@@ -112,7 +117,7 @@ class WordmarkTest {
         val restoration = StateRestorationTester(c)
         c.mainClock.autoAdvance = false
         restoration.setContent { Screen() }
-        advance(3000)
+        advance(.43f)
         val before = ink().first
         restoration.emulateSavedInstanceStateRestore()
         advance(32)

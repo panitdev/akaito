@@ -39,6 +39,8 @@ struct Art {
 }
 #[derive(Deserialize)]
 struct Data {
+    /// How long the whole takes.
+    seconds: f32,
     fps: f32,
     frames: usize,
     #[serde(rename = "box")]
@@ -122,6 +124,7 @@ impl From<Source> for Stroke {
 }
 
 struct Logo {
+    seconds: f32,
     fps: f32,
     frames: usize,
     view: [f32; 4],
@@ -136,6 +139,7 @@ static LOGO: LazyLock<Logo> = LazyLock::new(|| {
     let data: Data =
         serde_json::from_str(include_str!("../../web/src/brand/wordmark.json")).unwrap();
     Logo {
+        seconds: data.seconds,
         fps: data.fps,
         frames: data.frames,
         view: data.view,
@@ -326,9 +330,10 @@ impl Pen {
         if reduced {
             self.frame = LOGO.frames as f32;
         } else if let Some(seen) = self.seen {
-            // A late frame slows the pen down rather than making it jump.
+            // After a pause the pen goes on from where it was.
             let passed = now.saturating_duration_since(seen);
-            self.frame += passed.min(Duration::from_millis(34)).as_secs_f32() * LOGO.fps;
+            self.frame += passed.min(Duration::from_millis(100)).as_secs_f32()
+                * (LOGO.frames as f32 / LOGO.seconds);
         }
         self.seen = Some(now);
         (self.frame < LOGO.frames as f32).then_some(self.frame)
@@ -416,13 +421,15 @@ mod tests {
         assert_eq!(pen.advance(now, false), Some(0.));
         // A pause in the middle does not skip ahead.
         now += Duration::from_secs(5);
-        assert!(pen.advance(now, false).unwrap() < 3.);
+        assert!(pen.advance(now, false).unwrap() < LOGO.frames as f32 / 20.);
         let mut frames = 0;
         while pen.advance(now, false).is_some() {
             now += Duration::from_millis(16);
             frames += 1;
         }
-        assert!((400..450).contains(&frames), "{frames}");
+        // The pause counted for 100 ms.
+        let seconds = 0.1 + frames as f32 * 0.016;
+        assert!((seconds - LOGO.seconds).abs() < 0.05, "{seconds}");
         assert_eq!(pen.advance(now, false), None);
     }
 

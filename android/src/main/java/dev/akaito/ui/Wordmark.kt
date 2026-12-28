@@ -32,6 +32,8 @@ import kotlinx.serialization.json.Json
 
 @Serializable
 internal class LogoData(
+    /** How long the whole takes. */
+    val seconds: Float,
     val fps: Int,
     val frames: Int,
     val box: List<Float>,
@@ -194,7 +196,8 @@ internal class Logo(data: LogoData) {
     private val ink = drawn(data.art.ink)
     private val bar = drawn(data.art.thread)
     val frames = data.frames.toFloat()
-    val perNano = data.fps / 1e9f
+    val seconds = data.seconds
+    val perNano = frames / seconds / 1e9f
     val box = data.box.let { (x, y, width, height) -> Rect(Offset(x, y), Size(width, height)) }
 
     /** The red crossbar is pulled across like a thread and comes to rest late. */
@@ -288,9 +291,9 @@ fun Wordmark(modifier: Modifier = Modifier) {
         val speed = coroutineContext[MotionDurationScale]
         var last = 0L
         while (frame < logo.frames) withFrameNanos { now ->
-            // A late frame slows the pen down rather than making it jump.
+            // After a pause the pen goes on from where it was.
             if (last > 0)
-                frame += min(now - last, 34_000_000L) * logo.perNano / (speed?.scaleFactor ?: 1f)
+                frame += min(now - last, 100_000_000L) * logo.perNano / (speed?.scaleFactor ?: 1f)
             last = now
         }
     }
