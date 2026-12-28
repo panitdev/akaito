@@ -396,7 +396,7 @@ test.describe("reply that starts hidden", () => {
   }) => {
     const { attempts, messages } = scene.data.departments[0].thread;
     const run = attempts.items.at(-1)!;
-    const reply = messages.items.findLast((m) => m.run_id === run.id)!;
+    const reply = messages.items.find((m) => m.run_id === run.id)!;
     const done = { status: run.status, ended_at: run.ended_at };
     messages.items = messages.items.filter((m) => m !== reply);
     Object.assign(run, { status: "running", ended_at: null });
@@ -413,7 +413,10 @@ test.describe("reply that starts hidden", () => {
     messages.items.push(reply);
     await expect(answer).toContainText(reply.body, { timeout: 10_000 });
     const size = () =>
-      answer.evaluate((e) => ({ w: e.offsetWidth, h: e.offsetHeight }));
+      answer.evaluate((e: HTMLElement) => ({
+        w: e.offsetWidth,
+        h: e.offsetHeight,
+      }));
     await expect.poll(async () => (await size()).w).toBeGreaterThan(300);
     expect((await size()).h).toBeLessThan(80);
   });
