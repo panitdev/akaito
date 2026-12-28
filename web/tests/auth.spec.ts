@@ -473,3 +473,70 @@ for (const language of ["en", "ko"]) {
     });
   });
 }
+
+test("the logo is written once and never holds up the form", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.clock.install({ time: 0 });
+  await page.goto("/");
+  const logo = page.getByRole("img", { name: "Akaito" });
+  const canvas = page.locator(".wordmark canvas");
+  const field = page.getByLabel("Username or email");
+  await expect(field).toBeEditable();
+  await page.clock.pauseAt(60_000);
+  const place = await field.boundingBox();
+
+  const ink = () =>
+    canvas.evaluate((element: HTMLCanvasElement) => {
+      const { data } = element
+        .getContext("2d")!
+        .getImageData(0, 0, element.width, element.height);
+      let all = 0;
+      let red = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] < 128) continue;
+        all++;
+        if (data[i] > 180 && data[i + 1] < 90) red++;
+      }
+      return { all, red };
+    });
+  const seen = [await ink()];
+  const write = async (seconds: number) => {
+    await page.clock.runFor(seconds * 1000);
+    seen.push(await ink());
+  };
+
+  await write(1);
+  await field.fill(user.username);
+  await write(1);
+  expect(await field.boundingBox()).toEqual(place);
+  // The next step of the form leaves the pen where it was.
+  await field.press("Enter");
+  await expect(page.getByLabel("Password")).toBeFocused();
+  await write(1);
+  await write(1);
+  expect(seen.at(-1)!.red).toBe(0);
+  await write(1.5);
+  expect(seen.at(-1)!.red).toBeGreaterThan(50);
+  for (let i = 1; i < seen.length; i++)
+    expect(seen[i].all).toBeGreaterThan(seen[i - 1].all);
+  await expect(logo).toHaveCSS("opacity", "0");
+
+  await page.clock.runFor(2000);
+  await expect(canvas).toHaveCount(0);
+  await expect(logo).toHaveCSS("opacity", "1");
+  await page.getByRole("button", { name: "Change account" }).click();
+  await expect(field).toBeVisible();
+  await expect(canvas).toHaveCount(0);
+  expect(await field.boundingBox()).toEqual(place);
+});
+
+test("reduced motion shows the finished logo at once", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("img", { name: "Akaito" })).toHaveCSS(
+    "opacity",
+    "1",
+  );
+  await expect(page.locator(".wordmark canvas")).toHaveCount(0);
+});

@@ -100,6 +100,9 @@ fun palette(dark: Boolean): ColorScheme {
     )
 }
 
+/** The thread in the logo, the one red in the app. */
+fun logoThread(dark: Boolean) = Color(if (dark) 0xfffb5f64 else 0xffd7253a)
+
 object Motion {
     fun <T> press() = spring<T>(1f, 1800f)
 

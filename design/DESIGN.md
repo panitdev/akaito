@@ -19,7 +19,7 @@ The open issue is part of the URL, so links and the Back button work. Keep the c
 ## Rules
 
 - **Red means a live thread.** Use `--thread` only for work running now and for the issue that is open. Not for buttons, errors or decoration. Errors use Charlotte's `destructive` with an icon and words.
-- **The logo** is the script wordmark in `design/brand`. Its red thread is the one exception to the rule above and appears only in the README, the app icon and the favicon. Inside the apps, use the single-color wordmark.
+- **The logo** is the script wordmark in `design/brand`. Its red thread is the one exception to the rule above and appears only in the README, the app icon, the favicon and the sign-in screen (owner update, 2026-12-28). Everywhere else inside the apps, use the single-color wordmark.
 - **Amber means it needs the user:** approvals and reviews. Nothing else.
 - **Shape tells who acted.** Rounded square: coordinator. Outlined circle: worker. Solid circle: person. Hue tells the department. Always write the name, and the role where someone first appears in a thread.
 - Every status has its own glyph and a text label. Never rely on color alone.
@@ -71,6 +71,21 @@ Track seen IDs per workspace. Initial history, polling, scrolling back and
 reopening never replay arrivals. Follow only at the tail. Preserve scroll
 anchors and drafts by conversation. System reduced motion sets durations
 to zero and leaves a static running glyph. Keep red and amber rules intact.
+
+## Sign-in logo
+
+Approved by the owner on 2026-12-28 for web, Android and desktop. The wordmark
+is written once in 6.9 s when the sign-in screen opens: one slow start, one
+peak, one long glide, with the red crossbar pulled across last. It is 240 px
+wide and is the one motion of that length in the apps.
+
+- `web/src/brand/wordmark.json` holds the strokes and, at 60 frames a second,
+  how far the ink has come. All three apps read it, so change the motion there.
+- The form is usable from the first frame and never moves.
+- It does not start over on typing, an error, the next sign-in step or a turned
+  phone. A new sign-in screen, as after signing out, writes it again.
+- A late frame slows the pen down. It never skips ahead.
+- Reduced motion shows the finished logo at once.
 
 ## Android
 

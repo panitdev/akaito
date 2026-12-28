@@ -412,14 +412,15 @@ impl Desktop {
             .gap(px(18.))
             .my_auto()
             .mx_auto()
-            .flex_shrink_0()
-            .child(title("Akaito").text_size(px(23.)));
+            .flex_shrink_0();
         if let Some(session) = self.auth.session.clone() {
-            form = form.child(title(format!(
-                "{} · {}",
-                session.account().name,
-                self.tr("Workspaces", "워크스페이스")
-            )));
+            form = form
+                .child(title("Akaito").text_size(px(23.)))
+                .child(title(format!(
+                    "{} · {}",
+                    session.account().name,
+                    self.tr("Workspaces", "워크스페이스")
+                )));
             for workspace in &session.account().workspaces {
                 let id = workspace.id;
                 form = form.child(self.keyed_button(
@@ -460,7 +461,9 @@ impl Desktop {
                 );
         } else {
             let server = self.server.clone();
+            let c = self.c();
             form = form
+                .child(logo::wordmark(self.view.motion.logo(), c.ink, c.thread))
                 .child(self.field("server", self.tr("Server", "서버"), &server, w, cx))
                 .child(self.field("user", self.tr("Username", "사용자 이름"), "", w, cx))
                 .child(self.field("password", self.tr("Password", "비밀번호"), "", w, cx))

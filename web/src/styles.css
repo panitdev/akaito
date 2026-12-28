@@ -104,6 +104,35 @@ pre {
   display: none;
 }
 
+/* The canvas and the drawn logo lie on each other and cross-fade at the end
+   without the ink getting lighter in between. */
+.wordmark {
+  position: relative;
+  isolation: isolate;
+  width: 240px;
+  max-width: 100%;
+  aspect-ratio: 561 / 180;
+}
+
+.wordmark > * {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.wordmark svg {
+  mix-blend-mode: plus-lighter;
+}
+
+.wordmark .ink {
+  fill: var(--foreground);
+}
+
+.wordmark .thread {
+  fill: var(--thread);
+}
+
 .hint {
   margin-top: 6px;
   font-size: 13px;

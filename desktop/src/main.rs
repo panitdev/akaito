@@ -3,6 +3,7 @@ use akaito_desktop::{
     storage::{self, Command, Saved},
 };
 use std::sync::mpsc::{Receiver, Sender};
+mod logo;
 mod motion;
 #[cfg(feature = "specimen")]
 mod specimen;

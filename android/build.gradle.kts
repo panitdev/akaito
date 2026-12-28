@@ -39,6 +39,8 @@ android {
         }
     }
     buildFeatures { compose = true }
+    // The logo's strokes and timing are shared with the web and desktop apps.
+    sourceSets["main"].assets.directories.add("../web/src/brand")
     if (System.getenv("AKAITO_NATIVE_URL") != null) {
         sourceSets["test"].kotlin.directories.add("src/live/java")
     }
