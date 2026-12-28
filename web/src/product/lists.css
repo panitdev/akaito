@@ -1,6 +1,9 @@
 .board {
   padding: 0 var(--s2) var(--s4);
 }
+.product .board > p {
+  padding: var(--s4) var(--s3);
+}
 .product .li .d {
   color: var(--muted-foreground);
 }

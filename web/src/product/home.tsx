@@ -6,7 +6,7 @@ import {
   AgentUserMessage,
   useSendMotion,
 } from "@charlotte-ui/labs/agent-chat";
-import { Info, MessageCircle, SlidersHorizontal } from "lucide-react";
+import { Info, SlidersHorizontal } from "lucide-react";
 import {
   useLayoutEffect,
   useRef,
@@ -290,10 +290,7 @@ function Chat({
         style={{ "--h": departmentHue(department.id) } as CSSProperties}
       >
         {!rows.length && !outgoing && (
-          <AgentNotice
-            className="home-notice"
-            icon={<MessageCircle size={16} />}
-          >
+          <AgentNotice className="home-empty">
             {ko ? "첫 메시지를 보내세요." : "Send your first message."}
           </AgentNotice>
         )}

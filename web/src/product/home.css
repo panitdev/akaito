@@ -102,6 +102,13 @@
 .home .cui-chat-turn-body {
   overflow-clip-margin: var(--s1);
 }
+.home .cui-chat-log:has(.home-empty) {
+  align-content: center;
+}
+.home .home-empty {
+  justify-content: center;
+  text-align: center;
+}
 .home .home-notice {
   display: block;
   max-width: 100%;
