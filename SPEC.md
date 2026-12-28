@@ -97,8 +97,20 @@ Every business table has `workspace_id`. Use composite foreign keys so that rows
 - A human comment on an issue with an active worker reaches that worker. If the runtime can steer mid-turn, it is delivered now; otherwise it is queued for the next turn, and the UI says which.
 - A human comment on an idle issue starts nothing by itself, unless it mentions the department, the coordinator or the worker **[default]**.
 - Stop requests cancellation. The UI shows "stopping" until the daemon confirms.
-- When a run ends, its result is posted as a message by the worker, and a linked notice appears in the home conversation. The notice does not start a model turn. The coordinator sees it on its next turn **[default]**.
+- When a run ends, its result is posted as a message by the worker, and a linked notice appears in the home conversation. The notice does not start a model turn. The coordinator sees it on its next turn **[default]**. The one exception is a machine wake-up that a server coordinator asked for (see below).
 - Progress is shown as an expandable run, not as many comments.
+
+### Server coordinator
+
+Decided by the owner on 2026-12-28. It is the first step of the builtin agent.
+
+- A department can run its coordinator on the machine, as before and by default, or on the server. Workers always run on the machine.
+- The owner of the workspace enters their own API key for OpenAI or Anthropic and picks the provider and model for each department. Only these two are supported. No model name is built in; the list comes from the provider. The server sends keys only to that provider's fixed address, stores them encrypted with a key from its environment, and never returns or logs them. Without that environment key the feature is off.
+- It has the coordinator tools below and `notify_when_online`. It has no shell, file, repository or web access, and must not guess about code it has not seen. It asks a worker to look.
+- When it starts an issue and the machine is offline, the call fails at once with `machine_offline` and creates no run. Shortly after a lost connection or a server start, it first waits up to 10 seconds for the machine. A human's Start still queues.
+- `notify_when_online` stores a one-time request with a note, and does not hold the run open. When the machine has been connected for 10 seconds, the server uses up the request and starts one coordinator run in the same transaction, after any active home run ends. If the machine is already online it says so and stores nothing. A department has at most one request; a new one replaces it. It ends after 7 days, when the user cancels it, or when the machine is revoked. The chat shows it and how it ended. The run is initiated by the human behind the original run.
+- A run in progress when the server stops becomes `interrupted` and is never restarted automatically. Each run has a limit on model calls and tokens.
+- Model calls use `rig-core`, pinned to an exact version, behind one module. The agent loop is Akaito's, in its own crate, so the daemon can use it later.
 
 ### Loop prevention
 - Mentions written by agents render as mentions but start nothing in v1.
@@ -106,8 +118,8 @@ Every business table has `workspace_id`. Use composite foreign keys so that rows
 - A coordinator run can open at most 5 issues **[default]**.
 
 ### Agent tools
-The daemon gives each session a local MCP server with only the tools for its actor kind:
-- Coordinator: `list_issues`, `read_issue`, `create_issue`, `start_issue`, `comment`, `set_status`, `stop_run`. Limited to its own department.
+The daemon gives each session a local MCP server with only the tools for its actor kind. A server coordinator calls the same tools in process:
+- Coordinator: `list_issues`, `read_issue`, `create_issue`, `start_issue`, `comment`, `set_status`, `stop_run`. Limited to its own department. A server coordinator also has `notify_when_online`.
 - Worker: `read_issue`, `comment`, `request_review`. Limited to its own issue.
 
 The server authorizes every call again using the run's credential. It never trusts the daemon's tool filtering.
@@ -140,7 +152,7 @@ Capabilities: `resume`, `history_replay`, `steer`, `approval_kinds`, `mcp_transp
 - An interrupt is pending until the runtime reports a terminal event.
 - Do not assume that approvals mean every tool call was seen.
 - If a session cannot be resumed, start a new one from the issue, recent messages and the last result, and say so in the UI.
-- Runtimes use their own installed logins. Never read, copy or transmit their credentials.
+- Installed runtimes use their own logins. Never read, copy or transmit their credentials.
 
 Order: a scriptable fake, then Codex app-server over stdio (generate its schema from the installed CLI). The fake must be able to imitate a runtime with no steering, no resume and delayed cancellation.
 
