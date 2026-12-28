@@ -11,6 +11,10 @@ COPY . .
 RUN cargo build --release --locked -p akaito-server
 
 FROM debian:bookworm-slim
+# The coordinator checks provider certificates against the system's roots.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 # A fixed ID, so that a mounted /data can be given to it.
 RUN groupadd --gid 1000 akaito \
     && useradd --uid 1000 --gid akaito --no-create-home --home-dir /nonexistent akaito \

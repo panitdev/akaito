@@ -1,5 +1,15 @@
 # Akaito progress
 
+## Server coordinator · deployment fixes · 2026-12-28
+
+- The image build failed because `.dockerignore` left out `agent/`. Local
+  `docker build .` now passes.
+- The image had no root certificates, so every provider call failed. With
+  `ca-certificates`, a fake key sent from the image's file system changed from
+  `provider_unreachable` to `key_rejected` for both OpenAI and Anthropic.
+- Migration 0012 kept every row in a copy of the production database. The only
+  difference was `daemon.connection_id`, which each server start clears.
+
 ## Server coordinator · stage 2 web · 2026-12-28
 
 - New and existing departments share the three-part form. The selection is
