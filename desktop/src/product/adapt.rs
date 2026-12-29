@@ -136,6 +136,15 @@ fn reply(id: &str, label: &str, primary: bool) -> Reply {
 fn tr(ko: bool, en: &'static str, kr: &'static str) -> &'static str {
     if ko { kr } else { en }
 }
+pub fn priority_label(priority: &str, ko: bool) -> &'static str {
+    match priority {
+        "urgent" => tr(ko, "Urgent", "긴급"),
+        "high" => tr(ko, "High", "높음"),
+        "medium" => tr(ko, "Medium", "보통"),
+        "low" => tr(ko, "Low", "낮음"),
+        _ => tr(ko, "None", "없음"),
+    }
+}
 pub fn status_label(status: &str, ko: bool) -> &'static str {
     let (en, kr) = match status {
         "open" => ("Open", "열림"),

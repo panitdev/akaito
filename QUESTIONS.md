@@ -196,8 +196,8 @@ The original window regression measured 180 px for 284 px of content.
   Geist Mono font, shaped truncation in room links, inset avatar outlines,
   thread curves, subtle link underlines and the web button shadows.
 
-The app uses charlotte-gpui af9dd6f0. The reference scenes and limits are
-unchanged.
+The previous check used charlotte-gpui af9dd6f0. The reference scenes and
+limits are unchanged.
 The full run of `scripts/desktop-reference desktop/target/polish`
 matched 200 of 200 scenes (23,452 elements).
 See `desktop/target/polish/compare.log` and the pairs in `diff/`.
@@ -215,18 +215,26 @@ slightly between renderers.
 without changing the measured line count. Keep native wrapping until
 upstream support is available. No break characters were inserted.
 
-**Outside the static comparison.** In the Xvfb motion captures, Escape
-restores focus but Charlotte applies its focus shadow to a rectangular
-custom-trigger wrapper. This leaves a gray rectangle behind the account
-circle and status pill. An opt-in outline following the trigger shape
-would match the web. Closing previews deliberately release application
-elements, so option icons and the custom dialog body disappear before
-the surface finishes fading. Preserving those would require a separate
-non-interactive preview. During the send flight the bubble can briefly
-cross earlier text. The side pane retains the web's clipped half-width
-shift during travel. Text baselines, glyph edges and vector antialiasing
-can still differ. Release performance on the owner's monitor remains
-unmeasured.
+**Desktop follow-up · 2026-12-30.** The local Charlotte worktree supplies
+opt-in trigger radii, closing pictures and send motion. The app still
+needs the matching library revision pinned at integration. Escape now
+restores the account circle and status pill outlines. The closing menu,
+select and dialog retain non-interactive pictures of the icons and content.
+Repeated day headings keep separate identities. In the middle-insertion
+capture the headings below the insert stayed at 406 and 603 px and the
+following turn at 641 px. The desktop send flight kept 18–48 px of
+clearance above the bubble. Both browser and desktop started at y=802
+and landed at y=709, rounded to CSS pixels. The side pane retains the
+web's clipped half-width shift during travel. Release performance on the
+owner's display remains unmeasured.
+
+The third pass captured all 200 scenes once. The wrapper was interrupted
+while writing the pairs. Running the unchanged
+`python3 desktop/reference/compare.py desktop/target/desk4/compare` on
+those captures matched all 200. Independent review covered every pair.
+It also caught clipped retry text outside the reference set. A narrow
+failure now wraps inside the heading (`retry-wrap` in
+`scripts/desktop-frames`).
 
 ## Conversation UI · web wiring · 2026-12-30 (closed)
 

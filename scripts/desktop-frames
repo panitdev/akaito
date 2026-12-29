@@ -156,6 +156,17 @@ def changes(images, box):
     return list((np.abs(region - region[0]) > 9).sum(axis=(1, 2)))
 
 
+def outline(label, key, image):
+    node = motion[label][-1][key]
+    x, y, w, h = (round(node[k]) for k in ("x", "y", "w", "h"))
+    # A two-pixel outer ring with a gap. The unpainted corner
+    # distinguishes both rounded triggers from the old rectangle.
+    top = image[y-5:y, x+w//2].min()
+    side = image[y+h//2, x-5:x].min()
+    corner = image[y-4:y, x-4:x].min()
+    check(label+"-outline", [top,side,corner], max(top,side)<70 and corner>220)
+
+
 def test():
     # The initial stream is already on screen. With reduced motion its
     # extension must paint completely in a single reflow.
@@ -222,6 +233,11 @@ def test():
     travel("above-approval",[r["agent-chat-turn[2]"]["y"] for r in inserted],8)
     fixed=[r["agent-chat-turn[3]"]["y"] for r in inserted]
     check("approval-stays",fixed,len(set(fixed))==1)
+    # Both days can have the same caption, separated by today's
+    # waiting request. Each separator below the insertion stays put.
+    for key in ("v-day[1]", "v-day[2]", "agent-chat-turn[4]"):
+        fixed = [row[key]["y"] for row in inserted if key in row]
+        check("stationary-" + key, fixed, len(fixed) == len(inserted) and len(set(fixed)) == 1)
     capture("decision","key F6",0.6)
     height=series("decision","v-answer[0]","h")
     travel("buttons-leave",height,25)
@@ -233,6 +249,10 @@ def test():
         capture(label,click("v-more"))
         h=series(label,"v-exchange[0]","h")
         travel(label,h,100)
+    capture("recipient", click("v-to"))
+    options=count(motion["recipient"][-1],"dropdown-menu-radio-item")
+    check("recipient-options",[options],options>=2)
+    capture("recipient-exit","key Escape")
     x(*click("textarea").split())
     # Accept by keyboard at the end and before an existing space.
     for key in ("Tab","Return"):
@@ -260,8 +280,22 @@ def test():
     capture("sent","key Return",1.4)
     yy=series("sent","agent-user-message[0]")
     check("flight",yy,len(set(yy))>4 and max(yy)-min(yy)>30)
+    # Compare the flight with the moving bottom of the preceding
+    # turns, from the composer until the first receipt (480 ms).
+    times=json.loads(Path(out, "sent", "paint-ms.json").read_text())
+    prompts = [(t, r) for t,r in zip(times,motion["sent"]) if "agent-user-message[0]" in r]
+    landing = [r for t,r in prompts if t-prompts[0][0] <= 350]
+    tail = [max(v["y"]+v["h"] for k,v in r.items() if k.startswith("agent-chat-turn[")) for r in landing]
+    gaps = [r["agent-user-message[0]"]["y"]-b for r,b in zip(landing,tail)]
+    check("flight-clears-text", gaps, min(gaps)>=17 and len(set(tail))>=4 and max(tail)-min(tail)>55)
     under=[r["v-replies[0]"]["y"] for r in motion["sent"] if count(r,"v-replies")==controls_before+1]
     check("under",under,len(set(under))>2)
+    # The saved row appears in server order and opens its details there.
+    # A second flight from the tail would cross the intervening rows.
+    saved_y=[r["agent-user-message[0]"]["y"] for _,r in prompts
+             if "v-replies[0]" in r and list(r).index("agent-user-message[0]") < list(r).index("v-replies[0]")]
+    # One 36px action row, the delivery line and their vertical gaps.
+    check("receipt-opens-in-place",saved_y, bool(saved_y) and max(saved_y)-min(saved_y)<=70)
     # Acknowledging a prompt must not swap its position with a live run.
     check("receipt-position",yy[-8:],max(yy[-8:])-min(yy[-8:])<=2)
     swap=capture("room",click("v-roomlink[1]"),0.55)
@@ -329,7 +363,8 @@ def test():
     area=(0,480,320,818)
     delta=changes(menu,area)
     check("menu",delta,len(set(delta))>3 and delta[-1]>300)
-    capture("dismiss","key Escape")
+    dismissed = capture("dismiss","key Escape")
+    outline("dismiss","v-account[0]",dismissed[-1])
     returned=capture("menu-return","key Return")
     delta=changes(returned,area)
     check("menu-return",delta,delta[-1]>300)
@@ -357,7 +392,55 @@ def phone(wid):
             select=capture("select",click("v-choice"))
             delta=changes(select,(100,326,650,660))
             check("select",delta,len(set(delta))>3 and delta[-1]>500)
-            capture("select-exit","key Escape")
+            closed = capture("select-exit","key Escape")
+            outline("select-exit","v-choice[0]",closed[-1])
+            capture("priority",click("v-choice[1]"))
+            capture("priority-exit","key Escape")
+            # The disconnected client follows the ordinary failure path.
+            # Editing and closing the picker must not discard the draft.
+            capture("picker",click("button[4]"))
+            picks=motion["picker"][-1]
+            check("picker-index",[count(picks,"v-issue")],count(picks,"v-issue")==2
+                  and picks["v-picks[0]"]["h"]==312)
+            capture("query", "type notes", 0.75)
+            queried=motion["query"][-1]
+            check("picker-search", [count(queried,"v-issue")],
+                  count(queried,"v-issue")==0 and "problem[0]" in queried
+                  and any(v.get("text")=="notes" for v in queried.values()))
+            x("key","ctrl+a","BackSpace")
+            sleep(0.3)
+            capture("pick-by-key","key Tab Return",0.6)
+            chosen=motion["pick-by-key"][-1]
+            check("picker-link-failure", [count(chosen,"v-issue")],
+                  count(chosen,"v-issue")==2 and "confirm" in chosen.get("problem[0]",{}).get("text",""))
+            capture("picker-exit","key Escape")
+            capture("labels",click("dropdown-menu-trigger"))
+            capture("new-label","key End Return")
+            capture("label-type","type Audit")
+            capture("label-failure","key Return")
+            label=motion["label-failure"][-1]
+            check("label-kept",[count(label,"v-new-label")], "v-new-label[0]" in label
+                  and any(v.get("text")=="Audit" for v in label.values()) and "problem[0]" in label)
+            x("key","Escape")
+            sleep(0.35)
+    for index,submit in enumerate(("Return","ctrl+Return")):
+        key=f"v-edit[{index}]"
+        before=read_frames()[-1][1][key]["text"]
+        x(*click(key).split())
+        x("key","ctrl+a")
+        x("type","Reconnect")
+        capture(f"edit-{index}","key "+submit)
+        draft=motion[f"edit-{index}"][-1]
+        check(f"draft-{index}",[count(draft,"problem")],draft[key]["text"]=="Reconnect" and
+              any("confirm" in (v.get("text") or "") for k,v in draft.items() if k.startswith("problem[")))
+        if index == 0:
+            problem=draft["problem[0]"]
+            check("retry-wrap",[problem["w"],problem["h"]],problem["h"]>draft[key]["h"]
+                  and problem["x"]+problem["w"]<=draft[key]["x"]+draft[key]["w"])
+        x(*click(key).split())
+        capture(f"revert-{index}","key Escape")
+        reverted=motion[f"revert-{index}"][-1]
+        check(f"revert-{index}",[len(before)],reverted[key]["text"]==before)
     target=click("dialog-trigger")
     b=read_frames()[-1][1]["dialog-trigger[0]"]
     box=tuple(round(v) for v in (b["x"],b["y"],b["x"]+b["w"],b["y"]+b["h"]))

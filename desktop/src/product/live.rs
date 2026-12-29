@@ -6,7 +6,42 @@ use akaito_desktop::{
     model::{Issue, Stream},
 };
 use serde_json::{Value, json};
+use std::collections::HashSet;
 use uuid::Uuid;
+
+pub(crate) struct SentPrompt {
+    pub(super) message: Message,
+    before: Option<HashSet<String>>,
+}
+
+impl SentPrompt {
+    // Until landing, keep the sent text below the previous turns. A fast
+    // poll can update existing rows or show an approval immediately, but
+    // must not send the flying bubble through the next reply.
+    fn show(&mut self, items: &mut Vec<TimelineItem>, landing: bool) -> bool {
+        let sent = &self.message;
+        if landing {
+            let before = self.before.get_or_insert_with(|| {
+                items
+                    .iter()
+                    .map(|row| row.display_id().to_owned())
+                    .collect()
+            });
+            items.retain(|row| {
+                row.display_id() != sent.id
+                    && (before.contains(row.display_id())
+                        || matches!(row, TimelineItem::Message(m) if m.feedback.is_some()))
+            });
+        } else {
+            self.before = None;
+            if items.iter().any(|row| row.display_id() == sent.id) {
+                return false;
+            }
+        }
+        items.push(TimelineItem::Message(Box::new(sent.clone())));
+        true
+    }
+}
 
 impl WorkspaceView {
     pub(crate) fn leave_chats(&mut self, next: Route) {
@@ -30,15 +65,18 @@ impl WorkspaceView {
             .insert(key.clone(), message.to_string().into());
         self.sent.insert(
             key,
-            Message {
-                id: message.to_string(),
-                from: Person {
-                    kind: "human".into(),
+            SentPrompt {
+                before: None,
+                message: Message {
+                    id: message.to_string(),
+                    from: Person {
+                        kind: "human".into(),
+                        ..Default::default()
+                    },
+                    body: vec![TextPart::Text(text.into())],
+                    at: now(),
                     ..Default::default()
                 },
-                body: vec![TextPart::Text(text.into())],
-                at: now(),
-                ..Default::default()
             },
         );
     }
@@ -46,26 +84,21 @@ impl WorkspaceView {
     // The action can finish a poll before the conversation catches up.
     // Keep the same prompt ID on both sides of that poll.
     fn show_sent(&mut self, key: String, items: &mut Vec<TimelineItem>) {
-        if let Some(sent) = self.sent.get(&key) {
-            if items.iter().any(|row| row.display_id() == sent.id) {
+        if let Some(sent) = self.sent.get_mut(&key) {
+            let landing = self.flight_targets.contains_key(&key)
+                || self
+                    .product
+                    .chat
+                    .scrolls
+                    .get(&key)
+                    .is_some_and(|h| h.is_landing());
+            if !sent.show(items, landing) {
                 self.sent.remove(&key);
-            } else {
-                // A live turn is emitted after the server's message page.
-                // Land on the same side of it as the next page will.
-                let before = items
-                    .iter()
-                    .position(|row| {
-                        matches!(row,
-                            TimelineItem::Message(m) if m.after_history
-                        )
-                    })
-                    .unwrap_or(items.len());
-                items.insert(before, TimelineItem::Message(Box::new(sent.clone())));
             }
         }
     }
 
-    fn adapter(&self, ko: bool, stale: bool) -> Adapter<'_> {
+    pub(super) fn adapter(&self, ko: bool, stale: bool) -> Adapter<'_> {
         Adapter {
             workspace: self
                 .client
@@ -396,19 +429,7 @@ impl Desktop {
             self.view.sending = None;
         }
     }
-    pub(super) fn change_field(&mut self, field: &str, value: Value, cx: &mut Cx) {
-        if field == "status"
-            && let Some(status) = value.as_str()
-            && let Some(issue) = self
-                .view
-                .route
-                .issue
-                .and_then(|id| self.view.data.details.get(&id))
-        {
-            self.submit(status_action(&issue.issue, status), cx);
-        }
-    }
-    pub(super) fn reply(&mut self, item: &str, id: &str, cx: &mut Cx) {
+    pub(crate) fn reply(&mut self, item: &str, id: &str, cx: &mut Cx) {
         let route = self.view.route;
         let item_id = Uuid::parse_str(item).ok();
         let found =
@@ -683,11 +704,11 @@ fn sent_prompt_survives_poll_until_the_same_message_lands() {
     assert_eq!(target.as_ref(), first[0].display_id());
     let mut poll = vec![TimelineItem::Message(Box::new(Message {
         id: "answered request".into(),
-        after_history: true,
         ..Default::default()
     }))];
     view.show_sent(key.clone(), &mut poll);
-    assert_eq!(poll[0].display_id(), first[0].display_id());
+    assert_eq!(poll[1].display_id(), first[0].display_id());
+    poll.reverse(); // The server stores it before the outstanding request.
     view.show_sent(key.clone(), &mut poll);
     assert_eq!(poll.len(), 2);
     assert_eq!(poll[1].display_id(), "answered request");
@@ -700,4 +721,48 @@ fn sent_prompt_survives_poll_until_the_same_message_lands() {
     view.sent_message(room, "room", message, "Late receipt");
     assert!(view.flight_targets.is_empty());
     assert!(view.sent.is_empty());
+}
+
+#[core::prelude::v1::test]
+fn fast_receipt_does_not_move_the_landing_or_hide_an_approval() {
+    let row = |id: &str, approval: bool| {
+        TimelineItem::Message(Box::new(Message {
+            id: id.into(),
+            feedback: approval.then(|| "Approval required".into()),
+            ..Default::default()
+        }))
+    };
+    let mut sent = SentPrompt {
+        message: Message {
+            id: "sent".into(),
+            ..Default::default()
+        },
+        before: None,
+    };
+    let mut rows = vec![row("first", false)];
+    assert!(sent.show(&mut rows, true));
+    let saved = vec![
+        row("first", false),
+        row("sent", false),
+        row("reply", false),
+        row("approval", true),
+    ];
+    let mut during = saved.clone();
+    assert!(sent.show(&mut during, true));
+    assert_eq!(
+        during
+            .iter()
+            .map(TimelineItem::display_id)
+            .collect::<Vec<_>>(),
+        ["first", "approval", "sent"]
+    );
+    let mut after = saved;
+    assert!(!sent.show(&mut after, false));
+    assert_eq!(
+        after
+            .iter()
+            .map(TimelineItem::display_id)
+            .collect::<Vec<_>>(),
+        ["first", "sent", "reply", "approval"]
+    );
 }

@@ -13,8 +13,11 @@ pub(super) struct IssueUi {
 }
 
 impl State {
-    pub(crate) fn reset_issue(&mut self) {
-        self.issue = IssueUi::default();
+    pub(crate) fn reset_issue(&mut self, keep_edits: bool) {
+        let previous = std::mem::take(&mut self.issue);
+        if keep_edits {
+            self.issue.edits = previous.edits;
+        }
         self.travel.remove("properties");
     }
 }
@@ -498,7 +501,7 @@ impl Desktop {
             let height = self.view.product.issue.fold_height.clone();
             let body = col().flex_none().children(self.property_list(p, w, cx));
             let fold = col()
-                .overflow_hidden()
+                .when(t < 1., |d| d.overflow_hidden())
                 .px(px(S3))
                 .opacity(t.clamp(0., 1.))
                 .when(t < 1., |d| d.h(height.get() * t))
@@ -698,7 +701,13 @@ impl Desktop {
             .role(Role::Alert)
             .text_color(color)
             .child(icon(icons::CIRCLE_ALERT, 16., color.to_rgb()))
-            .child(problem.to_owned())
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .whitespace_normal()
+                    .words("problem", problem.to_owned()),
+            )
             .into_any_element()
     }
 }

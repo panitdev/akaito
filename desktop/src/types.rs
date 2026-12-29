@@ -123,9 +123,6 @@ pub struct Message {
     pub delivery: Option<String>,
     #[serde(default)]
     pub streaming: bool,
-    /// The room adapter places pending run output after the message page.
-    #[serde(skip)]
-    pub after_history: bool,
 }
 impl Message {
     pub fn display_id(&self) -> &str {

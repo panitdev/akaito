@@ -1,5 +1,5 @@
 //! Run with scripts/native-flow cargo run --locked --manifest-path desktop/Cargo.toml --example native_flow
-use akaito_desktop::{Owner, Session, local::Operation, model::Step};
+use akaito_desktop::{IssueEdit, Owner, Session, local::Operation, model::Step};
 use serde_json::json;
 use std::{
     env,
@@ -19,6 +19,99 @@ fn wait<T>(mut poll: impl FnMut() -> Option<T>) -> T {
         assert!(Instant::now() < deadline, "native flow timed out");
         sleep(Duration::from_millis(150));
     }
+}
+// The shared flow verifies exactly one coordinator issue in Studio.
+// Use a second private workspace for the two ends of a link.
+fn check_fields(client: &Owner, repository: Uuid) {
+    let dept = client.action(Uuid::new_v4(), &json!({
+        "action":"create_department", "settings":{"name":"Fields", "runtime":"fake","repository_id":repository,"run_limit":1}
+    })).unwrap().department_id;
+    let issue = client
+        .action(
+            Uuid::new_v4(),
+            &json!({
+                "action":"create_issue","department_id":dept,"title":"Reconnect","body":""
+            }),
+        )
+        .unwrap()
+        .issue_id
+        .unwrap();
+    let detail = || client.detail(dept, issue).unwrap();
+    let other = client.action(Uuid::new_v4(), &json!({
+        "action":"create_issue", "department_id":dept, "title":"Check #2 & 재연결", "body":""
+    })).unwrap().issue_id.unwrap();
+    let matches = client.candidates(issue, "Check #2 & 재연결").unwrap();
+    assert_eq!(matches.items.len(), 1);
+    assert_eq!(matches.items[0].id, other);
+    assert_eq!(
+        client
+            .candidates(issue, &format!("#{}", matches.items[0].number))
+            .unwrap()
+            .items[0]
+            .id,
+        other
+    );
+    for edit in [
+        IssueEdit::Title("Reconnect after a delay".into()),
+        IssueEdit::Description("Inspect the connection".into()),
+        IssueEdit::Priority("urgent".into()),
+        IssueEdit::AddLabel("검토".into()),
+        IssueEdit::AddRelation(other),
+    ] {
+        let payload = edit.action(issue).unwrap();
+        let key = Uuid::new_v4();
+        client.action(key, &payload).unwrap();
+        client.action(key, &payload).unwrap();
+    }
+    let updated = detail();
+    assert_eq!(updated.issue.title, "Reconnect after a delay");
+    assert_eq!(updated.body, "Inspect the connection");
+    assert_eq!(updated.issue.priority.as_deref(), Some("urgent"));
+    assert_eq!(updated.labels.unwrap(), ["검토"]);
+    assert_eq!(updated.related.unwrap()[0].id, other);
+    assert_eq!(
+        client.detail(dept, other).unwrap().related.unwrap()[0].id,
+        issue
+    );
+    for action in [
+        "title_changed",
+        "body_changed",
+        "priority_changed",
+        "label_added",
+        "relation_added",
+    ] {
+        assert_eq!(
+            updated
+                .thread
+                .activity
+                .items
+                .iter()
+                .filter(|event| event.action == action)
+                .count(),
+            1
+        );
+    }
+    for edit in [
+        IssueEdit::Description(String::new()),
+        IssueEdit::RemoveLabel("검토".into()),
+        IssueEdit::RemoveRelation(other),
+    ] {
+        client
+            .action(Uuid::new_v4(), &edit.action(issue).unwrap())
+            .unwrap();
+    }
+    let cleared = detail();
+    assert!(cleared.body.is_empty());
+    assert!(cleared.labels.unwrap().is_empty() && cleared.related.unwrap().is_empty());
+    assert!(
+        client
+            .detail(dept, other)
+            .unwrap()
+            .related
+            .unwrap()
+            .is_empty()
+    );
+    assert!(cleared.issue.latest_run.is_none());
 }
 fn pair_local(api: &Owner, origin: &str) {
     use std::{fs, os::unix::fs::DirBuilderExt, path::PathBuf, process::Child};
@@ -49,15 +142,43 @@ fn pair_local(api: &Owner, origin: &str) {
         server: origin.into(),
         code: api.pair().unwrap().code,
     });
+    // As in scripts/native/flow.js, only the disposable fixture gets a base revision.
+    let repo = root.join("drafts");
+    fs::create_dir(&repo).unwrap();
+    for args in [
+        &["init", "--initial-branch=main", "--template="][..],
+        &["commit", "--allow-empty", "-m", "Test fixture"],
+    ] {
+        assert!(
+            Command::new("/usr/bin/git")
+                .current_dir(&repo)
+                .env_clear()
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .args([
+                    "-c",
+                    "user.name=Fixture",
+                    "-c",
+                    "user.email=test@example.invalid"
+                ])
+                .args(args)
+                .stdout(Stdio::null())
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    run(Operation::Register(repo.to_str().unwrap().into()));
     machine.1 = run(Operation::Start);
     let fresh = wait(|| {
-        api.index()
-            .unwrap()
-            .machines
-            .into_iter()
-            .find(|m| m.status == "online" && !known.iter().any(|old| old.id == m.id))
+        api.index().unwrap().machines.into_iter().find(|m| {
+            m.status == "online"
+                && !m.repositories.is_empty()
+                && !known.iter().any(|old| old.id == m.id)
+        })
     });
     assert_eq!(fresh.runtimes, ["fake"]);
+    check_fields(api, fresh.repositories[0].id);
     api.revoke(fresh.id).unwrap();
     assert!(
         api.index()
@@ -157,10 +278,13 @@ fn main() {
         ).then(|| approval.clone())
     });
     assert_eq!(approval.actor_id, first.actor.id);
+    assert!(client.approval_available(&approval, "allow_once").unwrap());
+    assert!(client.approval_available(&approval, "deny").unwrap());
     assert_eq!(
         client.decide(approval.id, true).unwrap().decided_by,
         Some(client.workspace().actor_id)
     );
+    assert!(!client.approval_available(&approval, "deny").unwrap());
     wait(|| {
         progress = client
             .progress(first.id, std::mem::take(&mut progress))
@@ -232,7 +356,13 @@ fn main() {
         plain.addressed_to[0].actor.as_ref().unwrap().id,
         dep.coordinator.id
     );
-    pair_local(&client, auth.server());
+    let extra = auth.create("Issue edits").unwrap();
+    pair_local(
+        &extra
+            .open(extra.account().workspaces.last().unwrap().id)
+            .unwrap(),
+        auth.server(),
+    );
     auth.logout().unwrap();
     assert!(matches!(saved.resume(), Err(akaito_desktop::Error::Ended)));
     assert!(matches!(client.index(), Err(akaito_desktop::Error::Ended)));

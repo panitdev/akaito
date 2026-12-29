@@ -1,5 +1,6 @@
 //! Owner-facing types. A UUID is the only wire value interpolated into a path.
 use serde::Deserialize;
+use std::collections::HashSet;
 use uuid::Uuid;
 
 #[derive(Clone, Deserialize)]
@@ -74,12 +75,66 @@ pub struct Issue {
     pub title: String,
     pub number: u64,
     pub status: String,
+    pub priority: Option<String>,
     pub opened_by: Actor,
     pub initiated_by: Actor,
     pub worker: Option<Actor>,
     pub latest_run: Option<Run>,
     pub origin_message_id: Option<Uuid>,
 }
+
+pub fn valid_priority(value: &str) -> bool {
+    matches!(value, "none" | "urgent" | "high" | "medium" | "low")
+}
+
+fn single_line(value: &str, limit: usize) -> bool {
+    !value.contains(char::is_control)
+        && !value.contains(['\u{2028}', '\u{2029}'])
+        && !value.trim().is_empty()
+        && value.trim().chars().count() <= limit
+}
+
+pub fn valid_issue_title(value: &str) -> bool {
+    single_line(value, 240)
+}
+
+pub fn valid_issue_body(value: &str) -> bool {
+    value.chars().count() <= 16_384
+        && !value.contains(|ch: char| ch.is_control() && !matches!(ch, '\r' | '\n' | '\t'))
+}
+
+pub fn valid_label(value: &str) -> bool {
+    single_line(value.trim(), 40)
+}
+
+impl Issue {
+    pub fn valid_fields(&self) -> bool {
+        // Read legacy titles as the web does. New writes must be single-line.
+        !self.title.trim().is_empty()
+            && self.priority.as_deref().is_none_or(valid_priority)
+            && matches!(
+                self.status.as_str(),
+                "open" | "in_progress" | "in_review" | "done" | "canceled"
+            )
+            && (1..(1 << 53)).contains(&self.number)
+            && !self.department_name.trim().is_empty()
+    }
+}
+
+fn valid_issues(items: &[Issue]) -> bool {
+    let mut ids = HashSet::new();
+    items.len() <= 50 && items.iter().all(|i| ids.insert(i.id) && i.valid_fields())
+}
+
+impl Page<Issue> {
+    pub fn valid_candidates(&self) -> bool {
+        valid_issues(&self.items)
+            && self
+                .next_before
+                .is_none_or(|cursor| self.items.last().is_some_and(|last| last.id == cursor))
+    }
+}
+
 #[derive(Clone, Deserialize, PartialEq)]
 pub struct Run {
     pub origin_message_id: Option<Uuid>,
@@ -328,6 +383,9 @@ pub struct Home {
 pub struct Detail {
     pub issue: Issue,
     pub body: String,
+    pub labels: Option<Vec<String>>,
+    pub known_labels: Option<Vec<String>>,
+    pub related: Option<Vec<Issue>>,
     pub repository: Repository,
     pub branch: Option<String>,
     pub thread: Thread,
@@ -429,6 +487,24 @@ impl Stream {
 }
 
 impl Detail {
+    pub fn valid_fields(&self) -> bool {
+        fn labels(items: &[String], limit: usize) -> bool {
+            let mut names = HashSet::new();
+            items.len() <= limit && items.iter().all(|s| valid_label(s) && names.insert(s))
+        }
+
+        self.issue.valid_fields()
+            && self.body.encode_utf16().count() <= 32_768
+            && self.labels.as_deref().is_none_or(|items| labels(items, 16))
+            && self
+                .known_labels
+                .as_deref()
+                .is_none_or(|items| labels(items, 256))
+            && self.related.as_deref().is_none_or(|items| {
+                valid_issues(items) && !items.iter().any(|other| other.id == self.issue.id)
+            })
+    }
+
     /// Only the log supplies activity and attempt order. Keep paging cursors
     /// separate and attach both message pages for the timeline walk.
     pub fn with_comments(&self, comments: &Self) -> crate::Result<Self> {

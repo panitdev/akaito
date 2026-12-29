@@ -74,4 +74,4 @@ impl State {
 }
 
 #[cfg(feature = "specimen")]
-pub(crate) use probe::capture::start_frames;
+pub(crate) use probe::capture::{end_frame, start_frames};

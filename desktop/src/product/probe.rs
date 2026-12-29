@@ -352,7 +352,15 @@ pub mod capture {
                     }
                 });
             }
-            if self.name == "v-frame" {
+        }
+    }
+
+    // The overlay host paints after the page. Flush only after both have
+    // painted, so the motion trace includes the actual menu and dialog rows.
+    pub(crate) fn end_frame() -> impl IntoElement {
+        canvas(
+            |_, _, _| (),
+            |_, _, _, _| {
                 RECORDING.with_borrow_mut(|file| {
                     use std::io::Write;
                     if let Some(file) = file {
@@ -363,7 +371,9 @@ pub mod capture {
                         writeln!(file, "{}", json!([now, snapshot()])).unwrap();
                     }
                 });
-            }
-        }
+            },
+        )
+        .absolute()
+        .inset_0()
     }
 }

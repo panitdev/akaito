@@ -1,12 +1,17 @@
 use super::*;
+use akaito_desktop::{Error, IssueEdit};
 use charlotte_gpui::{DropdownMenu, MenuRow, Select};
 use gpui_component::{
     Sizable, Size,
     input::{Input, InputEvent, InputState, Textarea, TextareaState},
 };
 use issue::{icon_size, phone, small_size};
-use serde_json::json;
+use std::collections::HashMap;
+use std::time::Instant;
+
 use uuid::Uuid;
+
+mod picker;
 
 // Charlotte keeps the callback that opened the menu. A poll can replace
 // the result under review before the user chooses Done.
@@ -41,6 +46,9 @@ pub(super) struct Edits {
     title: Option<Editor>,
     description: Option<Editor>,
     label: Option<Entity<InputState>>,
+    saving: HashMap<&'static str, Uuid>,
+    errors: HashMap<&'static str, &'static str>,
+    picker: Option<picker::Picker>,
 }
 struct Editor {
     input: Entity<TextareaState>,
@@ -101,16 +109,6 @@ impl RenderOnce for ChoiceArrow {
 
 fn value() -> Div {
     row().px(px(S3)).ty((14., 20., 500.))
-}
-fn priority(ko: bool, key: &str) -> &'static str {
-    let (en, kr) = match key {
-        "urgent" => ("Urgent", "긴급"),
-        "high" => ("High", "높음"),
-        "medium" => ("Medium", "보통"),
-        "low" => ("Low", "낮음"),
-        _ => ("None", "없음"),
-    };
-    if ko { kr } else { en }
 }
 fn single_line(text: &str) -> String {
     let mut breaks = false;
@@ -212,7 +210,14 @@ impl Desktop {
                                 state.set_value(editor.saved.clone(), w, cx)
                             });
                         } else {
-                            a.change_field(key, json!(next), cx);
+                            a.save_edit(
+                                if multiline {
+                                    IssueEdit::Description(next.into())
+                                } else {
+                                    IssueEdit::Title(next.into())
+                                },
+                                cx,
+                            );
                         }
                     }
                     _ => {}
@@ -300,9 +305,12 @@ impl Desktop {
             ));
         outer
             .child(field)
-            .when_some(f.problem.as_ref(), |d, message| {
-                d.child(self.issue_problem(key, message))
-            })
+            .when_some(
+                f.problem
+                    .as_deref()
+                    .or(self.view.product.issue.edits.errors.get(key).copied()),
+                |d, message| d.child(self.issue_problem(key, message)),
+            )
             .probe(name)
     }
 
@@ -319,7 +327,7 @@ impl Desktop {
             if state {
                 status_label(self.ko, v)
             } else {
-                priority(self.ko, v)
+                akaito_desktop::adapt::priority_label(v, self.ko)
             }
         };
         if !field.on_change {
@@ -334,8 +342,21 @@ impl Desktop {
         };
         let opened = choice_context(self.auth.generation, &self.view);
         let handle = cx.listener(move |a, next: &SharedString, _, cx| {
-            if choice_context(a.auth.generation, &a.view) == opened {
-                a.change_field(key, json!(next.as_ref()), cx)
+            if a.auth.generation == opened.generation
+                && a.view.route == opened.route
+                && (!state || choice_context(a.auth.generation, &a.view) == opened)
+            {
+                if state {
+                    if let Some(issue) = opened
+                        .route
+                        .issue
+                        .and_then(|id| a.view.data.details.get(&id))
+                    {
+                        a.submit(live::status_action(&issue.issue, next), cx);
+                    }
+                } else {
+                    a.save_edit(IssueEdit::Priority(next.to_string()), cx);
+                }
             }
         });
         let chosen = value()
@@ -369,6 +390,8 @@ impl Desktop {
             })
             .trigger_with(trigger)
             .style(charlotte_gpui::MenuStyle {
+                trigger_outline_radius: Some(px(PILL)),
+                keep_leading: true,
                 min_width: Some(px(128.)),
                 shadows: Some(overlay_shadows()),
                 row_height: Some(px(if narrow { 44. } else { 32. })),
@@ -380,13 +403,19 @@ impl Desktop {
                 ..Default::default()
             })
             .theme(theme)
-            .disabled(self.busy)
+            .disabled(if state {
+                self.busy
+            } else {
+                self.view.product.issue.edits.saving.contains_key(key)
+            })
             .value(field.value.clone())
             .on_change(move |v, w, cx| handle(&v, w, cx));
         for option in options {
             let row = MenuRow::new(display(option));
             let row = if state {
-                row.leading(move || status(option, Palette { ink: c.sub, ..c }, false))
+                row.leading_with(move |closing| {
+                    status_icon(option, Palette { ink: c.sub, ..c }, false, !closing)
+                })
             } else {
                 row
             };
@@ -399,9 +428,13 @@ impl Desktop {
         ));
         col()
             .child(select)
-            .when_some(field.problem.as_ref(), |d, problem| {
-                d.child(self.issue_problem(key, problem))
-            })
+            .when_some(
+                field
+                    .problem
+                    .as_deref()
+                    .or(self.view.product.issue.edits.errors.get(key).copied()),
+                |d, problem| d.child(self.issue_problem(key, problem)),
+            )
             .into_any_element()
     }
 
@@ -423,6 +456,7 @@ impl Desktop {
         if !field.on_change && field.value.is_empty() {
             tags = tags.child(self.tr("None", "없음"));
         }
+        let saving = self.view.product.issue.edits.saving.contains_key("labels");
         let label = self.tr("New label", "새 라벨");
         if field.on_change && self.view.product.issue.edits.label.is_none() {
             let trigger = row()
@@ -436,25 +470,30 @@ impl Desktop {
                 .style(dropdown_style(w, c))
                 .aria_label(self.tr("Change labels", "라벨 바꾸기"))
                 .theme(self.theme())
-                .disabled(self.busy)
+                .disabled(saving)
                 .trigger(trigger);
             let mut all = std::collections::HashSet::new();
             for name in l.known.iter().chain(&field.value) {
                 if !all.insert(name) {
                     continue;
                 }
-                let mut next = field.value.clone();
-                let selected = next.contains(name);
-                if selected {
-                    next.retain(|s| s != name);
+                // Capture the name and direction shown to the user. A poll
+                // can add other labels before this menu is dismissed.
+                let selected = field.value.contains(name);
+                let edit = if selected {
+                    IssueEdit::RemoveLabel(name.clone())
                 } else {
-                    next.push(name.clone());
-                }
+                    IssueEdit::AddLabel(name.clone())
+                };
+                let issue = self.view.route.issue;
+                let generation = self.auth.generation;
                 menu = menu.checkbox_item(
                     MenuRow::new(name.clone()),
                     selected,
                     Self::action(cx, move |a, _, cx| {
-                        a.change_field("labels", json!(next), cx)
+                        if a.auth.generation == generation && issue == a.view.route.issue {
+                            a.save_edit(edit.clone(), cx);
+                        }
                     }),
                 );
             }
@@ -469,18 +508,17 @@ impl Desktop {
             tags = tags.child(menu);
         }
         let mut out = col().child(tags.probe("v-tags"));
-        if let Some(input) = self.view.product.issue.edits.label.clone() {
+        if field.on_change
+            && let Some(input) = self.view.product.issue.edits.label.clone()
+        {
             let values = field.value.clone();
             let submit = move |a: &mut Desktop, cx: &mut Cx| {
-                if a.busy {
-                    return;
-                }
-                if let Some(input) = a.view.product.issue.edits.label.take() {
+                if !saving && let Some(input) = &a.view.product.issue.edits.label {
                     let name = input.read(cx).value().trim().to_owned();
-                    if !name.is_empty() && !values.contains(&name) {
-                        let mut next = values.clone();
-                        next.push(name);
-                        a.change_field("labels", json!(next), cx);
+                    if name.is_empty() || values.contains(&name) {
+                        a.view.product.issue.edits.label = None;
+                    } else {
+                        a.save_edit(IssueEdit::AddLabel(name), cx);
                     }
                 }
                 cx.notify();
@@ -489,14 +527,14 @@ impl Desktop {
             let add = Button::new("add-label")
                 .size(small_size(w))
                 .label(self.tr("Add", "더하기"))
-                .disabled(self.busy)
+                .disabled(saving)
                 .on_click(cx.listener(move |a, _, _, cx| click(a, cx)));
             let text = input.read(cx).value();
             let editor = Input::new(&input)
                 .appearance(false)
                 .bordered(false)
                 .aria_label(label)
-                .disabled(self.busy)
+                .disabled(saving)
                 .ty(if phone(w) { (16., 20., 400.) } else { QUIET })
                 .h(px(if phone(w) { 44. } else { 32. }))
                 .rounded(px(PILL))
@@ -534,9 +572,17 @@ impl Desktop {
                 .probe("v-new-label");
             out = out.child(form);
         }
-        out.when_some(field.problem.as_ref(), |d, problem| {
-            d.child(self.issue_problem("labels", problem))
-        })
+        out.when_some(
+            field.problem.as_deref().or(self
+                .view
+                .product
+                .issue
+                .edits
+                .errors
+                .get("labels")
+                .copied()),
+            |d, problem| d.child(self.issue_problem("labels", problem)),
+        )
         .into_any_element()
     }
 
@@ -623,15 +669,14 @@ impl Desktop {
                     .size(icon_size(w))
                     .icon(icon(icons::PLUS, 16., c.sub))
                     .aria_label(self.tr("Add a related issue", "관련 이슈 더하기"))
-                    .on_click(
-                        cx.listener(|a, _, _, cx| a.change_field("add_related", json!(null), cx)),
-                    );
+                    .on_click(cx.listener(|a, _, w, cx| a.open_picker(w, cx)));
                 header = header.child(div().flex_none().rounded_full().child(btn).probe("button"));
             }
             let mut section = col().flex_none().child(header.probe("v-line"));
             for i in &related.items {
                 let mut line = row().child(issue_link(i, "related", c, cx));
-                if related.on_remove {
+                if related.on_remove && !self.view.product.issue.edits.saving.contains_key("unlink")
+                {
                     let id = i.id.clone();
                     let label = if self.ko {
                         format!("관련 이슈에서 #{} 빼기", i.number)
@@ -645,7 +690,9 @@ impl Desktop {
                         .icon(icon(icons::X, 16., c.sub))
                         .aria_label(label)
                         .on_click(cx.listener(move |a, _, _, cx| {
-                            a.change_field("remove_related", json!(id), cx)
+                            if let Ok(id) = id.parse() {
+                                a.save_edit(IssueEdit::RemoveRelation(id), cx);
+                            }
                         }));
                     line = line.child(
                         div()
@@ -657,15 +704,174 @@ impl Desktop {
                 }
                 section = section.child(line.probe("v-line"));
             }
+            if let Some(message) = self.view.product.issue.edits.errors.get("unlink") {
+                section = section.child(self.issue_problem("unlink", message));
+            }
             content.push(section.probe("v-related"));
         }
         content
     }
 }
 
+impl Desktop {
+    fn edit_error(&self, error: Error) -> &'static str {
+        match error {
+            Error::LabelLimit => self.tr(
+                "Remove a label first. Each issue can have 16 labels and each workspace can have 256.",
+                "라벨을 먼저 빼 주세요. 이슈당 16개, 작업 공간당 256개까지 사용할 수 있어요.",
+            ),
+            Error::RelationLimit => self.tr(
+                "Each issue can have up to 50 related issues. Remove a link first.",
+                "이슈당 관련 이슈를 50개까지 연결할 수 있어요. 먼저 연결을 하나 빼 주세요.",
+            ),
+            Error::Status(403) => self.tr("This action isn’t available.", "이 작업을 할 수 없습니다."),
+            Error::Status(404) => self.tr("This item is no longer available.", "이 항목을 더 이상 사용할 수 없습니다."),
+            Error::Status(409) => self.tr("This request has changed. Check its current status.", "요청이 변경되었습니다. 현재 상태를 확인해 주세요."),
+            Error::Status(400 | 413 | 415 | 422) => self.tr("Check the details and try again.", "입력 내용을 확인한 후 다시 시도해 주세요."),
+            _ => self.tr("Couldn’t confirm the change. Check the current status before retrying.",
+                "변경 결과를 확인할 수 없습니다. 현재 상태를 확인한 후 다시 시도해 주세요."),
+        }
+    }
+
+    // Blurring one editor can focus another in the same event. Keep writes
+    // independent, and share retry keys with the other workspace actions.
+    fn save_edit(&mut self, edit: IssueEdit, cx: &mut Cx) {
+        let Some(id) = self.view.route.issue else {
+            return;
+        };
+        let Some(detail) = self.view.data.details.get(&id) else {
+            return;
+        };
+        if matches!(detail.issue.status.as_str(), "done" | "canceled") {
+            return;
+        }
+        let field = match edit {
+            IssueEdit::Title(_) => "title",
+            IssueEdit::Description(_) => "description",
+            IssueEdit::Priority(_) => "priority",
+            IssueEdit::AddLabel(_) | IssueEdit::RemoveLabel(_) => "labels",
+            IssueEdit::AddRelation(_) => "link",
+            IssueEdit::RemoveRelation(_) => "unlink",
+        };
+        if self.view.product.issue.edits.saving.contains_key(field) {
+            return;
+        }
+        let prepared = edit.action(id).and_then(|body| {
+            let payload = body.to_string();
+            let key = self.view.action_key(&payload)?;
+            Ok((body, payload, key))
+        });
+        let (body, payload, key) = match prepared {
+            Ok(values) => values,
+            Err(error) => {
+                let problem = self.edit_error(error);
+                self.view.product.issue.edits.errors.insert(field, problem);
+                cx.notify();
+                return;
+            }
+        };
+        let owner = self.view.client.clone();
+        let generation = self.auth.generation;
+        let edits = &mut self.view.product.issue.edits;
+        edits.errors.remove(field);
+        edits.saving.insert(field, key);
+        let picker_id = edits.picker.as_ref().map(|p| p.input.entity_id());
+        let work = cx
+            .background_executor()
+            .spawn(async move { owner.ok_or(Error::Offline)?.action(key, &body) });
+        cx.spawn(async move |this, cx| {
+            let result = work.await;
+            let _ = this.update_in(cx, |app, w, cx| {
+                let Some(result) = app.auth.current(generation, result) else {
+                    return;
+                };
+                if result.as_ref().err().is_none_or(|e| e.rejected()) {
+                    app.view.pending.remove(&payload);
+                }
+                app.view.revision = app.view.revision.wrapping_add(1);
+                app.refresh_at = Instant::now();
+                cx.notify();
+                if matches!(result, Err(Error::Ended)) {
+                    app.failure(Error::Ended);
+                    return;
+                }
+                let problem = result.err().map(|e| app.edit_error(e));
+                let edits = &mut app.view.product.issue.edits;
+                if edits.saving.get(field) != Some(&key) {
+                    return;
+                }
+                edits.saving.remove(field);
+                if field == "link"
+                    && picker_id != edits.picker.as_ref().map(|p| p.input.entity_id())
+                {
+                    return;
+                }
+                if let Some(problem) = problem {
+                    edits.errors.insert(field, problem);
+                    return;
+                }
+                match edit {
+                    IssueEdit::AddLabel(_) => edits.label = None,
+                    IssueEdit::AddRelation(_) => {
+                        if let Some(picker) = edits.picker.take() {
+                            picker.handle.close(w, cx);
+                        }
+                    }
+                    IssueEdit::Title(ref saved) | IssueEdit::Description(ref saved) => {
+                        let multiline = field == "description";
+                        // Don't overwrite typing that followed the submitted draft.
+                        if let Some(editor) = edits.get(multiline) {
+                            let current = editor.input.read(cx).value();
+                            let value = if multiline {
+                                current.trim_end()
+                            } else {
+                                current.trim()
+                            };
+                            if value == saved && !editor.input.read(cx).is_composing() {
+                                editor.saved.clone_from(saved);
+                                editor.dirty = false;
+                                if current.as_ref() != saved {
+                                    editor.input.update(cx, |input, cx| {
+                                        input.set_value(saved.clone(), w, cx)
+                                    });
+                                }
+                            }
+                        }
+                        if let Some(detail) = app.view.data.details.get_mut(&id) {
+                            if multiline {
+                                detail.body.clone_from(saved)
+                            } else {
+                                detail.issue.title.clone_from(saved)
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{choice_context, single_line};
+
+    #[test]
+    fn editing_retries_are_bound_to_the_complete_payload() {
+        let mut view = crate::WorkspaceView::default();
+        let id = uuid::Uuid::new_v4();
+        let body = |value: &str| {
+            akaito_desktop::IssueEdit::Title(value.into())
+                .action(id)
+                .unwrap()
+                .to_string()
+        };
+        let first = view.action_key(&body("First")).unwrap();
+        assert_ne!(first, view.action_key(&body("Changed")).unwrap());
+        assert_eq!(first, view.action_key(&body("First")).unwrap());
+    }
 
     #[test]
     fn an_open_status_menu_cannot_finish_a_newer_review() {

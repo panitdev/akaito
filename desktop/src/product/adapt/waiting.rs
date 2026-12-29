@@ -517,3 +517,40 @@ impl Index {
             .collect()
     }
 }
+
+impl crate::Owner {
+    /// A notification can outlive its card or arrive while the room is
+    /// unmounted. Recheck the same sender, run, history and controls.
+    pub fn approval_available(&self, request: &Approval, action: &str) -> crate::Result<bool> {
+        let index = self.index()?;
+        if !index.approvals.contains(request) {
+            return Ok(false);
+        }
+        let room = request.department_id;
+        let mut details = HashMap::new();
+        let mut homes = HashMap::new();
+        if let Some(id) = request.issue_id {
+            details.insert(id, self.detail_stream(room, id, Stream::Log)?);
+        } else {
+            homes.insert(room, self.home(room)?);
+        }
+        let progress = self.earlier_approvals(&[request.run_id])?;
+        let adapter = Adapter {
+            workspace: self.workspace().id,
+            index: &index,
+            progress: &progress,
+            details: &details,
+            homes: &homes,
+            receipts: &HashMap::new(),
+            now: jiff::Timestamp::now().as_millisecond(),
+            ko: false,
+            stale: false,
+        };
+        Ok(progress[&request.run_id].approvals.contains(request)
+            && adapter
+                .waiting_request(request)
+                .replies
+                .iter()
+                .any(|r| r.id == action && !r.disabled))
+    }
+}

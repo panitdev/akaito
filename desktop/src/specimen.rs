@@ -69,6 +69,7 @@ pub fn install(mut app: Desktop, window: &mut Window, cx: &mut Cx) -> Desktop {
         repositories_next_before: None,
     });
     view.data.index.issues.push(Issue {
+        priority: Some("none".into()),
         id: ISSUE,
         department_id: DEPT,
         department_name: department.name.clone(),
@@ -194,6 +195,9 @@ pub fn detail(app: &mut Desktop) {
         data.details.insert(
             id,
             Detail {
+                labels: Some(vec![]),
+                known_labels: Some(vec!["Fix".into(), "Backlog".into()]),
+                related: Some(vec![]),
                 issue,
                 body: "Check the columns and header.".into(),
                 repository: data.index.departments[0].repository.clone(),

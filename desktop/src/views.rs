@@ -573,10 +573,13 @@ impl Render for Desktop {
         if self.view.motion.repaint.get() {
             w.request_animation_frame();
         }
-        div()
+        let window = div()
             .size_full()
             .relative()
             .child(root.child(pane().child(body)))
-            .child(self.overlays.clone())
+            .child(self.overlays.clone());
+        #[cfg(feature = "specimen")]
+        let window = window.child(product::end_frame());
+        window
     }
 }

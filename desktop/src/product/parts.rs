@@ -104,6 +104,10 @@ pub fn icon(path: &str, size: f32, color: Rgba) -> AnyElement {
     vector(path, 24., if size == 22. { 1.7 } else { 2. }, size, color).probe("icon")
 }
 pub fn status(state: &str, c: Palette, badge: bool) -> AnyElement {
+    status_icon(state, c, badge, true)
+}
+
+pub(super) fn status_icon(state: &str, c: Palette, badge: bool, animate: bool) -> AnyElement {
     let ring = r#"<circle cx="8" cy="8" r="5.5"/>"#;
     let d = match state {
         "in_progress" => "M8 5v3l2 1",
@@ -144,6 +148,29 @@ pub fn status(state: &str, c: Palette, badge: bool) -> AnyElement {
         }
         _ => c.sub,
     };
+    let svg = vector(
+        &path,
+        16.,
+        if badge { 2. } else { 1.75 },
+        if badge { 14. } else { 16. },
+        stroke,
+    );
+    // A closing picture is mounted in a fresh tree. Do not restart the
+    // glyph's entrance while fading the enclosing surface out.
+    let icon = if animate {
+        svg.with_animation(
+            SharedString::from(format!("status-{state}")),
+            Animation::new(std::time::Duration::from_millis(140)),
+            |svg, t| {
+                svg.opacity(motion::spring(std::time::Duration::from_millis(
+                    (t * 280.).round() as u64,
+                )))
+            },
+        )
+        .into_any_element()
+    } else {
+        svg.into_any_element()
+    };
     div()
         .flex_none()
         .text_color(c.ink)
@@ -156,24 +183,7 @@ pub fn status(state: &str, c: Palette, badge: bool) -> AnyElement {
                 .p(px(2.))
         })
         .size(px(if badge { 18. } else { 16. }))
-        .child(
-            vector(
-                &path,
-                16.,
-                if badge { 2. } else { 1.75 },
-                if badge { 14. } else { 16. },
-                stroke,
-            )
-            .with_animation(
-                SharedString::from(format!("status-{state}")),
-                Animation::new(std::time::Duration::from_millis(140)),
-                |svg, t| {
-                    svg.opacity(motion::spring(std::time::Duration::from_millis(
-                        (t * 280.).round() as u64,
-                    )))
-                },
-            ),
-        )
+        .child(icon)
         .probe("icon")
 }
 pub fn count(value: usize, partial: bool, c: Palette) -> Option<AnyElement> {
@@ -264,7 +274,11 @@ fn quiet_run(value: SharedString, len: usize, c: Palette) -> AnyElement {
     probe::inline_mentions("v-quiet", text, &value, vec![(0..len, quiet)])
 }
 
-pub fn issue_link(i: &IssueItem, scope: &str, c: Palette, cx: &Cx) -> AnyElement {
+pub(super) fn issue_lines(i: &IssueItem, c: Palette) -> Div {
+    issue_lines_with_motion(i, c, true)
+}
+
+pub(super) fn issue_lines_with_motion(i: &IssueItem, c: Palette, animate: bool) -> Div {
     let mut badge = div().flex().relative().flex_none();
     badge = if let Some(p) = &i.worker {
         badge.child(avatar(p, 32., c))
@@ -300,17 +314,23 @@ pub fn issue_link(i: &IssueItem, scope: &str, c: Palette, cx: &Cx) -> AnyElement
                 .words("v-quiet", i.state.clone()),
         )
         .probe("v-two");
-    let el = row()
+    row()
         .gap(px(S3))
         .min_h(px(52.))
         .flex_shrink_0()
         .px(px(S3))
         .py(px(6.))
         .rounded(px(R2))
-        .when(scope == "related", |d| d.ml(px(-S3)).flex_1())
         .when(i.current, |d| d.bg(c.press))
-        .child(badge.child(status(&i.status, c, true)).probe("v-badge"))
-        .child(two);
+        .child(
+            badge
+                .child(status_icon(&i.status, c, true, animate))
+                .probe("v-badge"),
+        )
+        .child(two)
+}
+pub fn issue_link(i: &IssueItem, scope: &str, c: Palette, cx: &Cx) -> AnyElement {
+    let el = issue_lines(i, c).when(scope == "related", |d| d.ml(px(-S3)).flex_1());
     link(el, &i.href, format!("{scope}-{}", i.id), cx)
         .aria_label(format!("#{} {} {}", i.number, i.title, i.state))
         .hover(move |d| d.bg(c.muted))
@@ -618,21 +638,25 @@ impl Desktop {
                             ..Default::default()
                         })
                         .heading(move |_, _| {
-                            col()
-                                .flex_none()
-                                .gap(px(S4))
-                                .child(
-                                    div()
-                                        .ty(TITLE)
-                                        .text_color(theme.foreground)
-                                        .words("dialog-title", title.clone()),
-                                )
-                                .child(
-                                    div()
-                                        .ty((14., 20., 400.))
-                                        .text_color(theme.muted_foreground)
-                                        .words("dialog-description", description.clone()),
-                                )
+                            let title = title.clone();
+                            let description = description.clone();
+                            charlotte_gpui::dialog_picture(move || {
+                                col()
+                                    .flex_none()
+                                    .gap(px(S4))
+                                    .child(
+                                        div()
+                                            .ty(TITLE)
+                                            .text_color(theme.foreground)
+                                            .words("dialog-title", title.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .ty((14., 20., 400.))
+                                            .text_color(theme.muted_foreground)
+                                            .words("dialog-description", description.clone()),
+                                    )
+                            })
                         })
                         .footer(move |w, _| {
                             let cancel_handle = close.clone();
@@ -642,7 +666,9 @@ impl Desktop {
                                     .aria_label(text.clone())
                                     .disabled(close.is_busy())
                                     .full_width(w.viewport_size().width < px(640.))
-                                    .child(div().ty((13., 20., 500.)).child(text))
+                                    .child(charlotte_gpui::dialog_picture(move || {
+                                        div().ty((13., 20., 500.)).child(text.clone())
+                                    }))
                             };
                             let cancel = button("cancel", cancel.to_owned())
                                 .on_click(move |_, w, cx| cancel_handle.close(w, cx));
@@ -803,6 +829,7 @@ pub(super) fn overlay_shadows() -> Vec<BoxShadow> {
 
 pub(crate) fn dialog(title: impl Into<SharedString>) -> Dialog {
     Dialog::new(title)
+        .preview_content(true)
         .corner_radius(px(36.))
         .squircle(true)
         .shadows(overlay_shadows())
@@ -810,6 +837,8 @@ pub(crate) fn dialog(title: impl Into<SharedString>) -> Dialog {
 
 pub(super) fn dropdown_style(w: &Window, c: Palette) -> charlotte_gpui::MenuStyle {
     charlotte_gpui::MenuStyle {
+        trigger_outline_radius: Some(px(PILL)),
+        keep_leading: true,
         min_width: Some(px(192.)),
         max_width: Some(w.viewport_size().width - px(S5)),
         edge_margin: Some(px(0.)),

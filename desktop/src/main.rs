@@ -5,6 +5,7 @@ use akaito_desktop::{
 use std::sync::mpsc::{Receiver, Sender};
 mod logo;
 mod motion;
+mod notifications;
 mod product;
 #[cfg(feature = "specimen")]
 mod specimen;
@@ -172,9 +173,10 @@ struct WorkspaceView {
     expanded: HashSet<Uuid>,
     sending: Option<(Uuid, String, Entity<TextareaState>, SharedString)>,
     flight_targets: HashMap<String, SharedString>,
-    sent: HashMap<String, akaito_desktop::types::Message>,
+    sent: HashMap<String, product::live::SentPrompt>,
     held: HashSet<(Uuid, Stream)>,
     receipts: HashMap<Uuid, Approval>,
+    seen_requests: HashMap<Uuid, i64>,
     pending: HashMap<String, Uuid>,
     revision: u64,
     decisions: HashMap<Uuid, bool>,
@@ -272,6 +274,18 @@ struct Desktop {
     error: Option<Error>,
     poll_error: Option<Error>,
     notice: Option<(&'static str, &'static str)>,
+}
+
+impl WorkspaceView {
+    fn action_key(&mut self, payload: &str) -> Result<Uuid> {
+        if self.pending.len() >= 32 && !self.pending.contains_key(payload) {
+            return Err(Error::Invalid);
+        }
+        Ok(*self
+            .pending
+            .entry(payload.to_owned())
+            .or_insert_with(Uuid::new_v4))
+    }
 }
 
 impl Desktop {
@@ -512,7 +526,7 @@ impl Desktop {
             .spawn(async move { Data::load(owner, route, depth, expanded, previous, page) });
         cx.spawn(async move |this, cx| {
             let result = task.await;
-            let _ = this.update(cx, |app, cx| {
+            let _ = this.update_in(cx, |app, window, cx| {
                 let Some(result) = app.auth.current(generation, result) else {
                     return;
                 };
@@ -533,6 +547,7 @@ impl Desktop {
                         app.refresh_at = Instant::now() + Duration::from_secs(4);
                     }
                     Ok(data) => {
+                        app.notify_requests(&data, window, cx);
                         let view = &mut app.view;
                         let more = data.progress.values().any(|p| p.more);
                         let active = data
@@ -599,7 +614,10 @@ impl Desktop {
             self.view.product.details = false;
         }
         if self.view.route.issue != route.issue || self.view.route.page != route.page {
-            self.view.product.reset_issue();
+            self.view.product.reset_issue(
+                self.view.route.issue == route.issue
+                    && matches!(route.page, Page::Activity | Page::Log),
+            );
         }
         if self.view.route.issue != route.issue {
             self.view.data.comments = None;
@@ -739,15 +757,10 @@ impl Desktop {
             return;
         };
         let payload = body.to_string();
-        if self.view.pending.len() >= 32 && !self.view.pending.contains_key(&payload) {
+        let Ok(key) = self.view.action_key(&payload) else {
             self.error = Some(Error::Invalid);
             return;
-        }
-        let key = *self
-            .view
-            .pending
-            .entry(payload.clone())
-            .or_insert_with(Uuid::new_v4);
+        };
         let route = self.view.route;
         let sent = body.clone();
         self.task(
@@ -868,7 +881,11 @@ impl Desktop {
                         if error.rejected() {
                             app.view.decisions.remove(&id);
                         }
-                        app.failure(error);
+                        if matches!(error, Error::Status(404 | 409)) {
+                            app.request_unavailable();
+                        } else {
+                            app.failure(error);
+                        }
                         return;
                     }
                 };

@@ -28,6 +28,8 @@ pub enum Error {
     Invalid,
     Ended,
     Status(u16),
+    LabelLimit,
+    RelationLimit,
 }
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -37,10 +39,42 @@ impl Error {
     pub fn rejected(self) -> bool {
         matches!(
             self,
-            Self::Ended | Self::Status(400 | 403 | 404 | 409 | 413 | 415 | 422)
+            Self::Ended
+                | Self::LabelLimit
+                | Self::RelationLimit
+                | Self::Status(400 | 403 | 404 | 409 | 413 | 415 | 422)
         )
     }
 }
+#[derive(Clone, Debug, PartialEq)]
+pub enum IssueEdit {
+    Title(String),
+    Description(String),
+    Priority(String),
+    AddLabel(String),
+    RemoveLabel(String),
+    AddRelation(Uuid),
+    RemoveRelation(Uuid),
+}
+
+impl IssueEdit {
+    pub fn action(&self, issue: Uuid) -> Result<Value> {
+        let (action, field, value) = match self {
+            Self::Title(s) if valid_issue_title(s) => ("update_issue", "title", json!(s)),
+            Self::Description(s) if valid_issue_body(s) => ("update_issue", "body", json!(s)),
+            Self::Priority(s) if valid_priority(s) => ("set_priority", "priority", json!(s)),
+            Self::AddLabel(s) if valid_label(s) => ("add_label", "label", json!(s)),
+            Self::RemoveLabel(s) if valid_label(s) => ("remove_label", "label", json!(s)),
+            Self::AddRelation(id) if *id != issue => ("add_relation", "related_id", json!(id)),
+            Self::RemoveRelation(id) if *id != issue => {
+                ("remove_relation", "related_id", json!(id))
+            }
+            _ => return Err(Error::Status(422)),
+        };
+        Ok(json!({"action":action,"issue_id":issue,(field):value}))
+    }
+}
+
 impl Receipt {
     fn matches_action(&self, action: &Value) -> bool {
         if action
@@ -72,9 +106,10 @@ impl Receipt {
             Some("cancel_wakeup" | "create_department" | "save_department") => {
                 self.issue_id.is_none() && self.run_id.is_none()
             }
-            Some("create_issue" | "set_status" | "mark_done") => {
-                self.issue_id.is_some() && self.run_id.is_none()
-            }
+            Some(
+                "create_issue" | "set_status" | "mark_done" | "update_issue" | "set_priority"
+                | "add_label" | "remove_label" | "add_relation" | "remove_relation",
+            ) => self.issue_id.is_some() && self.run_id.is_none(),
             Some("start_issue" | "start_fresh") => self.run_id.is_some(),
             Some("stop_run") => {
                 self.run_id.is_some() && action["target_run_id"] == json!(self.run_id)
@@ -237,6 +272,11 @@ impl Connection {
             401 | 412 if self.cookie.is_some() => Err(Error::Ended),
             409 if write && (path.ends_with("/actions") || path.ends_with("/decision")) => {
                 let body: Value = decode(response)?;
+                match body["code"].as_str() {
+                    Some("label_limit_reached") => return Err(Error::LabelLimit),
+                    Some("relation_limit_reached") => return Err(Error::RelationLimit),
+                    _ => {}
+                }
                 if matches!(
                     body["code"].as_str(),
                     Some(
@@ -448,7 +488,10 @@ impl Owner {
         let departments = self.pages("departments", None, 20, &mut partial)?;
         let mut issues_partial = false;
         let mut approvals_partial = false;
-        let issues = self.pages("issues", None, 20, &mut issues_partial)?;
+        let issues: Vec<Issue> = self.pages("issues", None, 20, &mut issues_partial)?;
+        if !issues.iter().all(Issue::valid_fields) {
+            return Err(Error::Invalid);
+        }
         let approvals = self.pages("approvals", None, 20, &mut approvals_partial)?;
         let mut machines: Vec<Machine> = self.pages("machines", None, 4, &mut partial)?;
         for machine in &mut machines {
@@ -576,9 +619,20 @@ impl Owner {
         }
         Ok(home)
     }
+    pub fn candidates(&self, id: Uuid, query: &str) -> Result<Page<Issue>> {
+        let mut url = Url::parse(&self.session.connection.origin).map_err(|_| Error::Origin)?;
+        url.query_pairs_mut().append_pair("q", query);
+        let page: Page<Issue> =
+            self.get(&format!("issues/{id}/candidates?{}", url.query().unwrap()))?;
+        if !page.valid_candidates() {
+            return Err(Error::Invalid);
+        }
+        Ok(page)
+    }
     pub fn detail(&self, department: Uuid, id: Uuid) -> Result<Detail> {
         let detail: Detail = self.get(&format!("issues/{id}"))?;
-        if !detail.thread.valid_recipients(self.workspace.actor_id)
+        if !detail.valid_fields()
+            || !detail.thread.valid_recipients(self.workspace.actor_id)
             || detail.issue.id != id
             || detail.issue.department_id != department
         {
@@ -588,7 +642,8 @@ impl Owner {
     }
     pub fn detail_stream(&self, department: Uuid, id: Uuid, stream: Stream) -> Result<Detail> {
         let detail: Detail = self.get(&format!("issues/{id}?stream={}", stream.key()))?;
-        if !detail.thread.valid_recipients(self.workspace.actor_id)
+        if !detail.valid_fields()
+            || !detail.thread.valid_recipients(self.workspace.actor_id)
             || detail.issue.id != id
             || detail.issue.department_id != department
             || !stream.accepts(&detail.thread)
@@ -616,7 +671,8 @@ impl Owner {
             Some(stream) => {
                 let detail: Detail =
                     self.get(&format!("issues/{id}?stream={}&{query}", stream.key()))?;
-                if !detail.thread.valid_recipients(self.workspace.actor_id)
+                if !detail.valid_fields()
+                    || !detail.thread.valid_recipients(self.workspace.actor_id)
                     || detail.issue.id != id
                     || !stream.accepts(&detail.thread)
                 {
@@ -805,6 +861,44 @@ mod tests {
         assert!(
             !receipt.matches_action(&json!({"action":"stop_run","target_run_id":Uuid::new_v4()}))
         );
+    }
+    #[test]
+    fn issue_writes_are_scoped_and_leave_unrelated_fields_alone() {
+        use IssueEdit::*;
+        let id = Uuid::new_v4();
+        let other = Uuid::new_v4();
+        let receipt = Receipt {
+            issue_id: Some(id),
+            department_id: other,
+            run_id: None,
+            message_id: None,
+            delivery: None,
+        };
+        for edit in [
+            Title("제목".repeat(120)),
+            Description(String::new()),
+            Priority("urgent".into()),
+            AddLabel("검".repeat(40)),
+            RemoveLabel("Fix".into()),
+            AddRelation(other),
+            RemoveRelation(other),
+        ] {
+            let action = edit.action(id).unwrap();
+            assert_eq!(action.as_object().unwrap().len(), 3);
+            assert!(receipt.matches_action(&action));
+            assert!(!receipt.matches_action(&edit.action(Uuid::new_v4()).unwrap()));
+        }
+        for edit in [
+            Title("a".repeat(241)),
+            Description("한".repeat(16385)),
+            Priority("hot".into()),
+            AddLabel("a".repeat(41)),
+            AddRelation(id),
+            RemoveRelation(id),
+        ] {
+            assert_eq!(edit.action(id), Err(Error::Status(422)));
+        }
+        assert!(Error::LabelLimit.rejected() && Error::RelationLimit.rejected());
     }
     #[test]
     fn reads_withdrawn_large_and_unknown_events() {

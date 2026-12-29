@@ -1,6 +1,7 @@
 use super::*;
 use crate::product::{icon, selectable};
 use akaito_desktop::tokens::{HEADER, MONO, QUIET, R1, S1, S2, S3, S4, S6, TINY, TITLE};
+use charlotte_gpui::{dialog_picture, dialog_preview};
 use icu_normalizer::ComposingNormalizer;
 use jiff::{Timestamp, Zoned};
 use local::Operation;
@@ -539,37 +540,41 @@ impl Desktop {
         let can_create = ready.is_some();
         let registered = machine.is_some_and(|m| !m.repositories.is_empty());
         let section = |n: i32, label: &'static str, action: Option<AnyElement>| {
-            col()
-                .flex_none()
-                .py(px(S4))
-                .gap(px(S1))
-                .when(n != 1, |d| d.border_t_1().border_color(c.border))
-                .child(
-                    row()
-                        .gap(px(S3))
-                        .child(
-                            row()
-                                .justify_center()
-                                .size(px(28.))
-                                .flex_none()
-                                .rounded_full()
-                                .border(px(1.5))
-                                .border_color(c.border)
-                                .ty(QUIET)
-                                .child(n.to_string()),
-                        )
-                        .child(
-                            div()
-                                .min_w_0()
-                                .flex_1()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(label),
-                        )
-                        .children(action),
-                )
+            dialog_picture(move || {
+                col()
+                    .flex_none()
+                    .py(px(S4))
+                    .gap(px(S1))
+                    .when(n != 1, |d| d.border_t_1().border_color(c.border))
+            })
+            .child(
+                row()
+                    .gap(px(S3))
+                    .child(dialog_picture(move || {
+                        row()
+                            .justify_center()
+                            .size(px(28.))
+                            .flex_none()
+                            .rounded_full()
+                            .border(px(1.5))
+                            .border_color(c.border)
+                            .ty(QUIET)
+                            .child(n.to_string())
+                    }))
+                    .child(dialog_picture(move || {
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(label)
+                    }))
+                    .children(action),
+            )
         };
         let offset = 28. + S3;
-        let note = |text: &'static str| div().ml(px(offset)).text_color(c.sub).child(text);
+        let note = |text: &'static str| {
+            dialog_picture(move || div().ml(px(offset)).text_color(c.sub).child(text))
+        };
         let font_id = cx
             .text_system()
             .resolve_font(&font(akaito_desktop::tokens::SANS));
@@ -580,25 +585,32 @@ impl Desktop {
             .unwrap_or(px(QUIET.0 / 2.));
         let small = w.viewport_size().width <= px(480.);
         let status = |text: String| {
-            div()
-                .ty(QUIET)
-                .max_w(ch * 24.)
-                .text_color(c.sub)
-                .text_right()
-                .child(text)
+            dialog_picture(move || {
+                div()
+                    .ty(QUIET)
+                    .max_w(ch * 24.)
+                    .text_color(c.sub)
+                    .text_right()
+                    .child(text.clone())
+            })
         };
         let command = |id: &'static str, text: String| {
-            div()
-                .ml(px(offset))
-                .mt(px(S2))
-                .px(px(if small && id == "pair-cli" { S2 } else { S3 }))
-                .py(px(S2))
-                .rounded(px(R1))
-                .bg(c.muted)
-                .ty(TINY)
-                .font_family(MONO)
-                .id(id)
-                .child(selectable(text.into()))
+            let box_style = move || {
+                div()
+                    .ml(px(offset))
+                    .mt(px(S2))
+                    .px(px(if small && id == "pair-cli" { S2 } else { S3 }))
+                    .py(px(S2))
+                    .rounded(px(R1))
+                    .bg(c.muted)
+                    .ty(TINY)
+                    .font_family(MONO)
+            };
+            dialog_preview(
+                box_style().child(selectable(text.clone().into())),
+                move || box_style().child(text.clone()),
+            )
+            .id(id)
         };
         let generate = || {
             self.pairing_button(
@@ -628,13 +640,15 @@ impl Desktop {
             let label = format!("{label} · {online}");
             if small {
                 below = Some(
-                    div()
-                        .ml(px(offset))
-                        .ty(QUIET)
-                        .text_color(c.sub)
-                        .id("added-machine")
-                        .role(Role::Status)
-                        .child(label),
+                    dialog_picture(move || {
+                        div()
+                            .ml(px(offset))
+                            .ty(QUIET)
+                            .text_color(c.sub)
+                            .child(label.clone())
+                    })
+                    .id("added-machine")
+                    .role(Role::Status),
                 );
                 None
             } else {
@@ -677,32 +691,34 @@ impl Desktop {
                 "Agents run there, with the logins you already use.",
                 "에이전트는 이 머신에서 기존 로그인 정보를 사용해 실행됩니다.",
             );
-            pair = pair.child(
+            pair = pair.child(dialog_picture(move || {
                 div()
                     .ml(px(offset))
                     .text_color(c.sub)
-                    .child(format!("{agents} {suffix}")),
-            );
+                    .child(format!("{agents} {suffix}"))
+            }));
         }
         if let Some(error) = self.error
             && !welcome
         {
+            let text = self.message(error);
+            let color = self.theme().destructive;
             pair = pair.child(
-                div()
-                    .ml(px(offset))
+                dialog_picture(move || div().ml(px(offset)).text_color(color).child(text))
                     .id("setup-error")
-                    .role(Role::Alert)
-                    .text_color(self.theme().destructive)
-                    .child(self.message(error)),
+                    .role(Role::Alert),
             );
         }
         if flow.expired {
-            pair = pair.child(div().ml(px(offset)).id("expired").role(Role::Status).child(
-                self.tr(
-                    "Code expired. Generate a new code.",
-                    "코드가 만료되었습니다. 새 코드를 생성하세요.",
-                ),
-            ));
+            let text = self.tr(
+                "Code expired. Generate a new code.",
+                "코드가 만료되었습니다. 새 코드를 생성하세요.",
+            );
+            pair = pair.child(
+                dialog_picture(move || div().ml(px(offset)).child(text))
+                    .id("expired")
+                    .role(Role::Status),
+            );
         }
         if let Some(code) = issued
             && let Some(session) = &self.auth.session
@@ -722,6 +738,11 @@ impl Desktop {
             } else {
                 expires.strftime("%-I:%M:%S %p").to_string()
             };
+            let code_label = self.tr("Pairing code", "연결 코드");
+            let expiry = format!(
+                "{}{time}",
+                self.tr("Single use · Expires ", "일회용 · 만료 ")
+            );
             pair = pair
                 .child(command(
                     "pair-cli",
@@ -731,29 +752,31 @@ impl Desktop {
                     row()
                         .ml(px(offset))
                         .mt(px(S2))
-                        .child(self.tr("Pairing code", "연결 코드"))
+                        .child(dialog_picture(move || div().child(code_label)))
                         .child(
-                            div()
-                                .ty(TINY)
-                                .font_family(MONO)
-                                .id("code")
-                                .child(selectable(code.code.clone().into())),
+                            dialog_preview(
+                                div()
+                                    .ty(TINY)
+                                    .font_family(MONO)
+                                    .child(selectable(code.code.clone().into())),
+                                || div().ty(TINY).font_family(MONO).child("••••"),
+                            )
+                            .id("code"),
                         ),
                 )
                 .child(
                     row()
                         .ml(px(offset))
                         .child(
-                            div()
-                                .flex_1()
-                                .ty(QUIET)
-                                .text_color(c.sub)
-                                .id("expiry")
-                                .role(Role::Status)
-                                .child(format!(
-                                    "{}{time}",
-                                    self.tr("Single use · Expires ", "일회용 · 만료 ")
-                                )),
+                            dialog_picture(move || {
+                                div()
+                                    .flex_1()
+                                    .ty(QUIET)
+                                    .text_color(c.sub)
+                                    .child(expiry.clone())
+                            })
+                            .id("expiry")
+                            .role(Role::Status),
                         )
                         .child(
                             self.pairing_button(

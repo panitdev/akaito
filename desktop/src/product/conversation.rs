@@ -6,7 +6,7 @@ use charlotte_gpui::{
 use gpui_component::ElementExt;
 use std::{
     cell::Cell,
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -727,6 +727,7 @@ impl Desktop {
         )
         .scroll_handle(&handle)
         .tail_motion(true)
+        .flight_from_form(c.card.into())
         .style(ChatStyle {
             insets: Some(Edges {
                 top: px(S2),
@@ -812,7 +813,9 @@ impl Desktop {
                 );
             }
         }
+        let sent = self.view.sent.get(&key).map(|s| s.message.id.clone());
         let mut day = None;
+        let mut occurrences = HashMap::<String, usize>::new();
         let mut previous_event = false;
         for item in &pane.items {
             let known = first
@@ -822,6 +825,8 @@ impl Desktop {
             let fresh = after_known && !known;
             after_known |= known;
             let at = match item {
+                // The temporary prompt has no day header until it is saved.
+                TimelineItem::Message(m) if sent.as_ref() == Some(&m.id) => None,
                 TimelineItem::Message(m) => Some(m.at),
                 TimelineItem::Event(e) => Some(e.at),
                 _ => None,
@@ -838,8 +843,12 @@ impl Desktop {
                     let text = StyledText::new(painted);
                     let layout = text.layout().clone();
                     previous_event = false;
+                    // Outstanding turns may return to a previous day. Its
+                    // separators stay distinct even if the first row changes.
+                    let occurrence = occurrences.entry(label.clone()).or_default();
+                    *occurrence += 1;
                     log = log.metadata(
-                        SharedString::from(format!("day-{label}")),
+                        SharedString::from(format!("day-{label}-{occurrence}")),
                         div().child(
                             div()
                                 .ty(QUIET)

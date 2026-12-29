@@ -702,7 +702,11 @@ fn issue_streams_follow_activity_order_count_only_comments_and_keep_results_in_l
         props.room.href,
         format!("#/{}/home/{}", f.workspace, f.ids["backend"])
     );
-    assert!(props.priority.is_none() && props.labels.is_none() && props.related.is_none());
+    // The original server fixture has no optional fields.
+    assert_eq!(props.priority.as_ref().unwrap().value, "none");
+    let labels = props.labels.as_ref().unwrap();
+    assert!(labels.field.value.is_empty() && labels.known.is_empty());
+    assert!(props.related.as_ref().unwrap().items.is_empty());
     assert_eq!(
         props
             .facts
@@ -1294,4 +1298,271 @@ fn room_and_activity_follow_resolved_mentions_except_for_held_notes() {
             .as_deref(),
         Some("Backend, Tansy에게 전달")
     );
+}
+
+#[test]
+fn only_adjacent_title_edits_by_one_actor_fold_even_across_equal_timestamps() {
+    let f = fixture();
+    let mut work = f.details[&f.work].clone();
+    let actor = work.issue.initiated_by.clone();
+    let rows = &mut work.thread.activity.items;
+    for (key, action, title) in [
+        ("earliest", "title_changed", Some("Earliest")),
+        ("first", "title_changed", Some("First")),
+        ("second", "title_changed", Some("Second")),
+        ("third", "title_changed", Some("Third")),
+        ("body", "body_changed", None),
+        ("last", "title_changed", Some("Last")),
+    ] {
+        let mut editor = actor.clone();
+        if key == "third" {
+            editor.id = id("another");
+        }
+        rows.push(model::Activity {
+            id: id(key),
+            action: action.into(),
+            actor: editor,
+            initiated_by: actor.clone(),
+            run_id: None,
+            created_at: if key == "earliest" {
+                f.now - 10_000
+            } else {
+                f.now
+            },
+            before: None,
+            after: title.map(str::to_owned),
+        });
+    }
+    let page = f.adapter().adapt_issue(&work, false).0;
+    let edits: Vec<_> = page
+        .activity
+        .items
+        .iter()
+        .map(event)
+        .filter(|e| e.kind == "edited")
+        .map(|e| e.id.clone())
+        .collect();
+    assert_eq!(
+        edits,
+        ["second", "third", "body", "last"].map(|key| id(key).to_string())
+    );
+    assert_eq!(page.comments, 0);
+}
+
+#[test]
+fn field_changes_only_appear_in_activity_in_the_display_language() {
+    let f = fixture();
+    let mut work = f.details[&f.work].clone();
+    let actor = work.issue.initiated_by.clone();
+    let changes = [
+        (
+            "title_changed",
+            Some("Old"),
+            Some("Reconnect"),
+            "edited",
+            "changed the title to “Reconnect”",
+            "제목을 바꿨어요 · Reconnect",
+        ),
+        (
+            "body_changed",
+            None,
+            None,
+            "edited",
+            "edited the description",
+            "설명을 수정했어요",
+        ),
+        (
+            "priority_changed",
+            Some("none"),
+            Some("high"),
+            "priority",
+            "changed priority to High",
+            "우선순위를 높음으로 바꿨어요",
+        ),
+        (
+            "label_added",
+            None,
+            Some("검토"),
+            "label",
+            "added the “검토” label",
+            "‘검토’ 라벨을 추가했어요",
+        ),
+        (
+            "label_removed",
+            Some("검토"),
+            None,
+            "label",
+            "removed the “검토” label",
+            "‘검토’ 라벨을 뺐어요",
+        ),
+        (
+            "relation_added",
+            None,
+            Some("#14 Return 409"),
+            "relation",
+            "linked #14 Return 409",
+            "관련 이슈를 추가했어요 · #14 Return 409",
+        ),
+        (
+            "relation_removed",
+            Some("#14 Return 409"),
+            None,
+            "relation",
+            "unlinked #14 Return 409",
+            "관련 이슈를 뺐어요 · #14 Return 409",
+        ),
+    ];
+    let original = f.adapter().adapt_issue(&work, false).0;
+    for (action, before, after, ..) in changes {
+        work.thread.activity.items.push(model::Activity {
+            id: id(action),
+            actor: actor.clone(),
+            initiated_by: actor.clone(),
+            run_id: None,
+            created_at: f.now,
+            action: action.into(),
+            before: before.map(str::to_owned),
+            after: after.map(str::to_owned),
+        });
+    }
+    for ko in [false, true] {
+        let page = Adapter { ko, ..f.adapter() }.adapt_issue(&work, false).0;
+        assert_eq!(page.comments, 0);
+        assert_eq!(kinds(&page.log.items), kinds(&original.log.items));
+        let added = &page.activity.items[original.activity.items.len()..];
+        assert_eq!(added.len(), changes.len());
+        for (change, (.., kind, en, kr)) in added.iter().map(event).zip(changes) {
+            assert_eq!(change.kind, kind);
+            assert_eq!(
+                change.text,
+                if ko {
+                    format!("사용자 · Mina님이 {kr}")
+                } else {
+                    format!("human · Mina {en}")
+                }
+            );
+        }
+    }
+}
+
+#[test]
+fn closed_issue_fields_stay_visible_and_only_status_can_change() {
+    let f = fixture();
+    let mut detail = f.details[&f.work].clone();
+    detail.issue.priority = Some("high".into());
+    detail.labels = Some(vec!["Review".into()]);
+    detail.known_labels = Some(vec!["Review".into(), "Backlog".into()]);
+    detail.related = Some(vec![f.details[&f.review].issue.clone()]);
+    for status in ["done", "canceled", "open"] {
+        detail.issue.status = status.into();
+        let (page, _) = f.adapter().issue_panes(&detail, None, false).unwrap();
+        let editable = status == "open";
+        assert_eq!(page.title.on_change, editable);
+        assert_eq!(page.description.on_change, editable);
+        assert!(page.properties.status.on_change);
+        let priority = page.properties.priority.unwrap();
+        assert_eq!(priority.on_change, editable);
+        assert_eq!(priority.value, "high");
+        let labels = page.properties.labels.unwrap();
+        assert_eq!(labels.field.on_change, editable);
+        assert_eq!(labels.known, ["Review", "Backlog"]);
+        assert_eq!(labels.field.value, ["Review"]);
+        let related = page.properties.related.unwrap();
+        assert_eq!(related.on_add, editable);
+        assert_eq!(related.on_remove, editable);
+        assert_eq!(related.items[0].number, 9);
+        assert!(!related.items[0].state.starts_with("Backend · "));
+    }
+}
+
+#[test]
+fn candidates_exclude_existing_links_and_self_before_limiting_and_show_other_rooms() {
+    let f = fixture();
+    let mut detail = f.details[&f.work].clone();
+    detail.related = Some(vec![f.details[&f.review].issue.clone()]);
+    let mut items = f.index.issues.clone();
+    let adapter = f.adapter();
+    let (found, partial) = adapter.issue_candidates(&detail, &items, false);
+    assert!(!partial);
+    assert_eq!(
+        found.iter().map(|i| i.number).collect::<Vec<_>>(),
+        [15, 14, 6, 4, 7]
+    );
+    assert!(found[2].state.starts_with("Web · "));
+    assert!(found[2].href.ends_with(&format!(
+        "/issue/{}/{}",
+        found[2].department_id, found[2].id
+    )));
+    assert!(adapter.issue_candidates(&detail, &items, true).1);
+    for i in 0..46 {
+        items.push(Issue {
+            id: Uuid::from_u128(i),
+            ..detail.issue.clone()
+        });
+    }
+    let (found, partial) = adapter.issue_candidates(&detail, &items, false);
+    assert_eq!(found.len(), 50);
+    assert!(partial);
+    assert!(
+        !adapter
+            .issue_candidates(&detail, &items[..items.len() - 1], false)
+            .1
+    );
+}
+
+#[test]
+fn field_limits_count_unicode_scalars_and_reject_invalid_wire_data() {
+    use model::{valid_issue_body, valid_issue_title, valid_label};
+    assert!(valid_issue_title(&"🧵".repeat(240)));
+    assert!(!valid_issue_title(&"🧵".repeat(241)));
+    assert!(!valid_issue_title("  "));
+    assert!(!valid_issue_title("two\nlines"));
+    assert!(valid_issue_body(""));
+    assert!(valid_issue_body("\t\r\n"));
+    assert!(!valid_issue_body("a\0b"));
+    assert!(valid_issue_body(&"🧵".repeat(16_384)));
+    assert!(!valid_issue_body(&"🧵".repeat(16_385)));
+    assert!(valid_label(&"검".repeat(40)));
+    assert!(!valid_label(&"검".repeat(41)));
+    assert!(!valid_label("a\u{2028}b"));
+    let f = fixture();
+    let mut detail = f.details[&f.work].clone();
+    assert!(detail.valid_fields());
+    detail.issue.priority = Some("bad".into());
+    assert!(!detail.valid_fields());
+    detail.issue.priority = Some("urgent".into());
+    detail.labels = Some((0..16).map(|n| n.to_string()).collect());
+    detail.known_labels = Some((0..256).map(|n| n.to_string()).collect());
+    assert!(detail.valid_fields());
+    detail.labels.as_mut().unwrap().push("17".into());
+    assert!(!detail.valid_fields());
+    detail.labels = Some(vec!["A".into(), "A".into()]);
+    assert!(!detail.valid_fields());
+    detail.labels = None;
+    detail.known_labels.as_mut().unwrap().push("257".into());
+    assert!(!detail.valid_fields());
+    detail.known_labels = None;
+    detail.related = Some(vec![detail.issue.clone()]);
+    assert!(!detail.valid_fields());
+    let mut page = model::Page {
+        items: (0..50)
+            .map(|i| Issue {
+                id: Uuid::from_u128(i),
+                ..detail.issue.clone()
+            })
+            .collect(),
+        next_before: Some(Uuid::from_u128(49)),
+    };
+    assert!(page.valid_candidates());
+    detail.related = Some(page.items.clone());
+    assert!(detail.valid_fields());
+    page.next_before = Some(Uuid::from_u128(48));
+    assert!(!page.valid_candidates());
+    page.next_before = None;
+    page.items.push(f.details[&f.review].issue.clone());
+    assert!(!page.valid_candidates());
+    detail.related = Some(page.items);
+    assert!(!detail.valid_fields());
+    detail.related = Some(vec![f.details[&f.review].issue.clone(); 2]);
+    assert!(!detail.valid_fields());
 }

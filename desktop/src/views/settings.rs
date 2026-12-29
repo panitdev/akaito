@@ -2,7 +2,7 @@
 //! the original settings to compare on save, including on a lost receipt.
 use super::*;
 use akaito_desktop::tokens::{QUIET, STRONG};
-use charlotte_gpui::DialogStyle;
+use charlotte_gpui::{DialogStyle, dialog_picture};
 use std::sync::LazyLock;
 
 #[derive(Default)]
@@ -1022,11 +1022,14 @@ impl Desktop {
     }
 
     fn key_rows(&self, dialog: &KeyDialog, cx: &Cx) -> Div {
-        let mut rows = col()
-            .flex_none()
-            .border_1()
-            .border_color(self.c().border)
-            .rounded(px(16.));
+        let c = self.c();
+        let mut rows = dialog_picture(move || {
+            col()
+                .flex_none()
+                .border_1()
+                .border_color(c.border)
+                .rounded(px(16.))
+        });
         let Some(keys) = &self.view.settings.keys else {
             return rows;
         };
@@ -1059,19 +1062,24 @@ impl Desktop {
                     format!(" · Used by {used}")
                 });
             }
-            let mut section = col()
-                .flex_none()
-                .gap(px(16.))
-                .p(px(12.))
-                .when(p == "anthropic", |d| {
-                    d.border_t_1().border_color(self.c().border)
-                });
-            let mut line = row().child(
+            let mut section = dialog_picture(move || {
+                col()
+                    .flex_none()
+                    .gap(px(16.))
+                    .p(px(12.))
+                    .when(p == "anthropic", |d| d.border_t_1().border_color(c.border))
+            });
+            let mut line = row().child(dialog_picture(move || {
                 col()
                     .flex_1()
                     .child(div().font_weight(FontWeight::MEDIUM).child(label(p)))
-                    .child(self.small(status)),
-            );
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .text_color(c.sub)
+                            .child(status.clone()),
+                    )
+            }));
             if let Some((id, remove, editor)) = dialog.editing.read(cx).clone()
                 && id == p
             {
@@ -1105,14 +1113,20 @@ impl Desktop {
                             format!(" {used} will no longer be able to answer.")
                         });
                     }
-                    section =
-                        section.child(div().id("delete-warning").role(Role::Alert).child(warning));
+                    section = section.child(
+                        dialog_picture(move || div().child(warning.clone()))
+                            .id("delete-warning")
+                            .role(Role::Alert),
+                    );
                 }
                 if remove && (self.view.data.index.partial || self.poll_error.is_some()) {
-                    section = section.child(self.small(self.tr(
+                    let text = self.tr(
                         "Couldn’t check all departments. Reload before deleting.",
                         "모든 부서를 확인할 수 없습니다. 삭제하기 전에 다시 불러오세요.",
-                    )));
+                    );
+                    section = section.child(dialog_picture(move || {
+                        div().text_size(px(13.)).text_color(c.sub).child(text)
+                    }));
                 } else {
                     section =
                         section.child(self.key_editor(p, editor, remove, Some(dialog.clone()), cx));

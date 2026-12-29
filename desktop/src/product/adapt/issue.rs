@@ -63,7 +63,7 @@ fn timeline(detail: &Detail) -> Vec<Row<'_>> {
             .checked_sub(1)
             .and_then(|i| rows.get(i))
             .filter(|p| related(a, p));
-        let next = rows.get(n + 1).filter(|p| related(a, p));
+        let next = rows.get(n + 1);
         let after = parse_id(a.after.as_deref());
         let row = match a.action.as_str() {
             "message_posted" => {
@@ -92,13 +92,24 @@ fn timeline(detail: &Detail) -> Vec<Row<'_>> {
                     continue;
                 }
             }
-            "issue_opened" | "machine_revoked" => Row::Change(a, None, false, false),
-            "worker_assigned" if next.is_none_or(|n| n.action != "run_queued") => Row::Change(
-                a,
-                after.and_then(|id| names.get(&id).copied()),
-                false,
-                false,
-            ),
+            "title_changed"
+                if next.is_some_and(|n| n.action == a.action && n.actor.id == a.actor.id) =>
+            {
+                continue;
+            }
+            "title_changed" | "body_changed" | "priority_changed" | "label_added"
+            | "label_removed" | "relation_added" | "relation_removed" | "issue_opened"
+            | "machine_revoked" => Row::Change(a, None, false, false),
+            "worker_assigned"
+                if next.is_none_or(|n| n.action != "run_queued" || !related(a, n)) =>
+            {
+                Row::Change(
+                    a,
+                    after.and_then(|id| names.get(&id).copied()),
+                    false,
+                    false,
+                )
+            }
             "worker_retired" => Row::Change(
                 a,
                 parse_id(a.before.as_deref()).and_then(|id| names.get(&id).copied()),
@@ -186,7 +197,68 @@ impl Adapter<'_> {
         let who = &actor.name;
         let mut status = None;
         let name = worker.map_or(self.t("a worker", "작업자"), |w| &w.name);
+        let before = a.before.as_deref().unwrap_or_default();
+        let after = a.after.as_deref().unwrap_or_default();
         let (kind, change) = match a.action.as_str() {
+            "title_changed" => (
+                "edited",
+                if ko {
+                    format!("{who}님이 제목을 바꿨어요 · {after}")
+                } else {
+                    format!("{who} changed the title to “{after}”")
+                },
+            ),
+            "body_changed" => (
+                "edited",
+                if ko {
+                    format!("{who}님이 설명을 수정했어요")
+                } else {
+                    format!("{who} edited the description")
+                },
+            ),
+            "priority_changed" => {
+                let priority = priority_label(after, ko);
+                (
+                    "priority",
+                    if ko {
+                        format!("{who}님이 우선순위를 {priority}으로 바꿨어요")
+                    } else {
+                        format!("{who} changed priority to {priority}")
+                    },
+                )
+            }
+            "label_added" => (
+                "label",
+                if ko {
+                    format!("{who}님이 ‘{after}’ 라벨을 추가했어요")
+                } else {
+                    format!("{who} added the “{after}” label")
+                },
+            ),
+            "label_removed" => (
+                "label",
+                if ko {
+                    format!("{who}님이 ‘{before}’ 라벨을 뺐어요")
+                } else {
+                    format!("{who} removed the “{before}” label")
+                },
+            ),
+            "relation_added" => (
+                "relation",
+                if ko {
+                    format!("{who}님이 관련 이슈를 추가했어요 · {after}")
+                } else {
+                    format!("{who} linked {after}")
+                },
+            ),
+            "relation_removed" => (
+                "relation",
+                if ko {
+                    format!("{who}님이 관련 이슈를 뺐어요 · {before}")
+                } else {
+                    format!("{who} unlinked {before}")
+                },
+            ),
             "issue_opened" => (
                 "created",
                 if ko {
@@ -385,6 +457,31 @@ impl Adapter<'_> {
         }
         actions
     }
+    fn related_item(&self, source: &Issue, other: &Issue) -> IssueItem {
+        let mut item = self.item(other, false, None);
+        // Numbers are local to a room. Show which room a cross-room match belongs to.
+        if source.department_id != other.department_id {
+            item.state = format!("{} · {}", item.department_name, item.state);
+        }
+        item
+    }
+    pub fn issue_candidates(
+        &self,
+        detail: &Detail,
+        items: &[Issue],
+        partial: bool,
+    ) -> (Vec<IssueItem>, bool) {
+        let linked = detail.related.as_deref().unwrap_or_default();
+        let mut available = items.iter().filter(|other| {
+            other.id != detail.issue.id && !linked.iter().any(|i| i.id == other.id)
+        });
+        let found = available
+            .by_ref()
+            .take(50)
+            .map(|other| self.related_item(&detail.issue, other))
+            .collect();
+        (found, partial || available.next().is_some())
+    }
     pub fn adapt_issue(&self, detail: &Detail, log: bool) -> (IssuePageProps, QuickIssueProps) {
         self.issue_from(detail, log, None)
     }
@@ -415,6 +512,26 @@ impl Adapter<'_> {
                     value: issue.status.clone(),
                     ..Default::default()
                 },
+                priority: Some(Field {
+                    value: issue.priority.as_deref().unwrap_or("none").into(),
+                    ..Default::default()
+                }),
+                labels: Some(Labels {
+                    field: Field {
+                        value: detail.labels.clone().unwrap_or_default(),
+                        ..Default::default()
+                    },
+                    known: detail.known_labels.clone().unwrap_or_default(),
+                }),
+                related: Some(Related {
+                    items: detail
+                        .related
+                        .iter()
+                        .flatten()
+                        .map(|other| self.related_item(issue, other))
+                        .collect(),
+                    ..Default::default()
+                }),
                 worker: item.worker.clone(),
                 room: RoomLink {
                     name: item.department_name.clone(),
@@ -453,13 +570,14 @@ impl Adapter<'_> {
             match row {
                 Row::Change(a, worker, assigned, queued) => {
                     let change = self.event(a, worker, assigned, queued);
-                    if matches!(
+                    let in_log = matches!(
                         a.action.as_str(),
                         "run_queued" | "run_stopping" | "machine_revoked"
-                    ) {
+                    );
+                    if in_log {
                         page.log.items.push(TimelineItem::Event(change.clone()))
                     }
-                    if assigned || matches!(change.kind.as_str(), "created" | "worker" | "status") {
+                    if assigned || !in_log {
                         page.activity.items.push(TimelineItem::Event(change))
                     }
                 }
@@ -604,6 +722,19 @@ impl Adapter<'_> {
         }
         quick.actions = page.actions.clone();
         page.properties.status.on_change = true;
+        let editable = !matches!(detail.issue.status.as_str(), "done" | "canceled");
+        page.title.on_change = editable;
+        page.description.on_change = editable;
+        if let Some(priority) = &mut page.properties.priority {
+            priority.on_change = editable;
+        }
+        if let Some(labels) = &mut page.properties.labels {
+            labels.field.on_change = editable;
+        }
+        if let Some(related) = &mut page.properties.related {
+            related.on_add = editable;
+            related.on_remove = editable;
+        }
         page.log.on_run_details =
             !thread.attempts.items.is_empty() || detail.issue.latest_run.is_some();
         page.log.composer = self

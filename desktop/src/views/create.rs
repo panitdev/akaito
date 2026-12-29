@@ -1,21 +1,12 @@
 //! New issue fields and validation from product/lists-create.tsx.
 use super::*;
 use akaito_desktop::tokens::STRONG;
+use charlotte_gpui::dialog_picture;
 
 fn invalid_field(title: &str, body: &str) -> Option<&'static str> {
-    let name = title.trim();
-    if name.is_empty()
-        || name.chars().count() > 240
-        || title
-            .chars()
-            .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
-    {
+    if !valid_issue_title(title) {
         Some("title")
-    } else if body.chars().count() > 16_384
-        || body
-            .chars()
-            .any(|c| c.is_control() && !matches!(c, '\t' | '\n' | '\r'))
-    {
+    } else if !valid_issue_body(body) {
         Some("body")
     } else {
         None
@@ -168,9 +159,9 @@ impl Desktop {
             }
         }));
         let problem = |text: &'static str| {
-            row().items_start().id(text).role(Role::Alert).text_color(theme.destructive)
+            dialog_picture(move || row().items_start().text_color(theme.destructive)
             .child(svg().data(br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4m0 4h.01"/></svg>"#.as_slice())
-                .size(px(16.)).flex_none().text_color(theme.destructive)).child(div().min_w_0().child(text))
+                .size(px(16.)).flex_none().text_color(theme.destructive)).child(div().min_w_0().child(text))).id(text).role(Role::Alert)
         };
         let invalid = self.view.issue_invalid;
         let label = self.tr("Department", "부서");
@@ -179,7 +170,7 @@ impl Desktop {
             .id("issue-department-field")
             .role(Role::Group)
             .aria_label(label)
-            .child(div().ty(STRONG).child(label))
+            .child(dialog_picture(move || div().ty(STRONG).child(label)))
             .child(picker)
             .when(!selected, |d| {
                 d.child(problem(self.tr(
