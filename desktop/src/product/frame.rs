@@ -121,7 +121,7 @@ impl Desktop {
                 nav = nav.child(
                     div()
                         .mt_auto()
-                        .child(self.account_trigger(&f.account, cx))
+                        .child(self.account_trigger(&f.account, w, cx))
                         .probe("v-wide"),
                 );
             }
@@ -196,7 +196,7 @@ impl Desktop {
         }
         div().size_full().bg(c.bg).child(root.probe("v-frame"))
     }
-    fn account_trigger(&self, a: &Account, cx: &Cx) -> AnyElement {
+    fn account_trigger(&self, a: &Account, w: &Window, cx: &Cx) -> AnyElement {
         let c = self.palette();
         let me = Person {
             id: "me".into(),
@@ -216,40 +216,19 @@ impl Desktop {
             .theme(theme)
             .aria_label(label)
             .trigger(trigger)
+            .style(charlotte_gpui::MenuStyle {
+                align_end: true,
+                ..dropdown_style(w, c)
+            })
             .group_label(heading.clone());
         let sign_out = self.tr("Sign out", "로그아웃");
         #[cfg(feature = "specimen")]
         {
-            use charlotte_gpui::{BoundsObserver, Part};
             let labels: Vec<_> = std::iter::once(heading)
                 .chain(a.links.iter().map(|l| l.label.clone()))
                 .chain(std::iter::once(sign_out.into()))
                 .collect();
-            menu = menu.observe_bounds(&BoundsObserver::new(move |part, b| {
-                let plain = StyleRefinement::default();
-                let (name, style, text) = match part {
-                    Part::MenuSurface => ("dropdown-menu-content", menu_surface(theme), None),
-                    Part::MenuLabel(i) => (
-                        "dropdown-menu-label",
-                        plain
-                            .text_size(px(12.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme.popover_foreground)
-                            .rounded(px(charlotte_gpui::theme::RADIUS_MD)),
-                        labels.get(i).cloned(),
-                    ),
-                    Part::MenuItem(i) => (
-                        "dropdown-menu-item",
-                        plain
-                            .text_size(px(14.))
-                            .text_color(theme.popover_foreground)
-                            .rounded(px(charlotte_gpui::theme::RADIUS_MD)),
-                        labels.get(i).cloned(),
-                    ),
-                    _ => return,
-                };
-                probe::capture::observed(name, b, style, text);
-            }));
+            menu = menu.observe_bounds(&menu_observer(theme, MenuContent::Commands(labels)));
         }
         for link in &a.links {
             let href = link.href.clone();
@@ -301,7 +280,7 @@ impl Desktop {
         if phone {
             header = header.child(
                 div()
-                    .child(self.account_trigger(&f.account, cx))
+                    .child(self.account_trigger(&f.account, w, cx))
                     .probe("v-phone"),
             );
         }
@@ -370,43 +349,41 @@ impl Desktop {
                 continue;
             }
             found = true;
-            let mut line = row().child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .truncate()
-                    .words("v-name", r.name.clone()),
-            );
+            // Keep the complete link name even when either line is elided.
+            let mut label = r.name.clone();
+            let mut line =
+                row().child(cut("v-name", &r.name, (BODY.0, BODY.1, 600.), c.ink, w).flex_1());
             if let Some(at) = r.at {
+                let timestamp = time_label(self.ko, at, true, s.now);
+                label.push(' ');
+                label.push_str(&timestamp);
                 line = line.child(
                     row()
                         .h(px(20.))
                         .flex_none()
-                        .child(time(self.ko, at, true, s.now, c))
+                        .child(time_text(timestamp, c))
                         .probe("v-quiet"),
                 );
             }
-            let preview = div()
-                .flex_1()
-                .min_w_0()
-                .ty(QUIET)
-                .text_color(c.sub)
-                .truncate();
             let preview = if let Some(p) = &r.preview {
-                preview.words("v-quiet", p.clone())
+                label.push(' ');
+                label.push_str(p);
+                cut("v-quiet", p, QUIET, c.sub, w)
+                    .flex_1()
+                    .into_any_element()
             } else {
-                preview.probe("v-quiet")
+                div().flex_1().min_w_0().probe("v-quiet")
             };
+            let badge = count(r.needs_you, f.needs_you_partial, c);
+            if badge.is_some() {
+                let plus = if f.needs_you_partial { "+" } else { "" };
+                let suffix = self.tr(" need you", "개 확인 필요");
+                label.push_str(&format!(" {}{plus}{suffix}", r.needs_you));
+            }
             let text = col()
                 .flex_1()
                 .child(line.probe("v-line"))
-                .child(
-                    row()
-                        .child(preview)
-                        .children(count(r.needs_you, f.needs_you_partial, c))
-                        .probe("v-line"),
-                )
+                .child(row().child(preview).children(badge).probe("v-line"))
                 .probe("v-two");
             let room = row()
                 .relative()
@@ -420,6 +397,8 @@ impl Desktop {
                 .child(text);
             list = list.child(
                 link(room, &r.href, format!("room-{}", r.id), cx)
+                    .aria_label(label)
+                    .aria_selected(r.current)
                     .hover(move |d| d.bg(c.muted))
                     .probe("v-roomlink"),
             );
@@ -427,28 +406,28 @@ impl Desktop {
                 let mut threads = col().flex_none().ml(px(33.)).pt(px(2.)).pb(px(S2));
                 let height = if phone { 44. } else { 38. };
                 for (index, i) in issues.iter().enumerate() {
-                    let branch = div()
+                    // A 2px stroke with a 10px outer radius. A rounded
+                    // border on a 13px box would clamp that radius to 6.5px.
+                    let bend = height / 2. - 10.;
+                    let path =
+                        format!(r#"<path d="M1 0V{bend}a9 9 0 0 0 9 9h3" stroke-linecap="butt"/>"#);
+                    let color = if i.status == "running" {
+                        c.thread
+                    } else {
+                        c.line
+                    };
+                    let branch = vector(&path, height / 2., 2., height / 2., color)
                         .absolute()
                         .top_0()
-                        .left_0()
-                        .w(px(13.))
-                        .h(px(height / 2.))
-                        .border_l_2()
-                        .border_b_2()
-                        .rounded_bl(px(10.))
-                        .border_color(if i.status == "running" {
-                            c.thread
-                        } else {
-                            c.line
-                        });
+                        .left_0();
+                    let ty = (14., 22., if i.group == "needs_you" { 600. } else { 400. });
                     let anchor = row()
                         .h(px(height))
                         .px(px(S2))
                         .rounded(px(PILL))
-                        .ty((14., 22., if i.group == "needs_you" { 600. } else { 400. }))
                         .when(i.current, |d| d.bg(c.press))
                         .child(status(&i.status, c, false))
-                        .child(div().min_w_0().truncate().words("v-cut", i.title.clone()));
+                        .child(cut("v-cut", &i.title, ty, c.ink, w));
                     threads = threads.child(
                         div()
                             .relative()
@@ -468,6 +447,8 @@ impl Desktop {
                             .child(branch)
                             .child(
                                 link(anchor, &i.href, format!("thread-{}", i.id), cx)
+                                    .aria_label(i.title.clone())
+                                    .aria_selected(i.current)
                                     .hover(move |d| d.bg(c.press))
                                     .probe("a"),
                             ),

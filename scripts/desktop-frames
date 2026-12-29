@@ -81,7 +81,8 @@ def capture(label, action, seconds=0.42, reverse=False):
             sleep(delay)
         elif delay < -1 / 60:
             continue
-        if reverse and monotonic() - start > 0.115:
+        # Until then the closing panel can still cover the button.
+        if reverse and monotonic() - start > 0.15:
             x(*reverse.split())
             reverse = False
         image = grab()
@@ -197,7 +198,9 @@ def test():
     height=series("suffix","agent-chat-turn[1]","h")
     travel("growth",height,18)
     changes_suffix=changes(frames,(x0+145,y0-24,x0+520,y0+46))
-    check("words",changes_suffix,len(set(changes_suffix))>5)
+    # A 260 ms fade has five paints at the slowest rate seen here (48 ms).
+    # Three steps between the start and the end still rule out a jump.
+    check("words",changes_suffix,len(set(changes_suffix))>=5)
     # Juniper also has a pending issue. Track the row count across each
     # action so a pre-existing card cannot satisfy an arrival assertion.
     existing=motion["suffix"][-1]
@@ -254,7 +257,7 @@ def test():
     sleep(0.1)
     x("type","Review the export")
     sleep(0.2)
-    capture("sent","key Return",1.0)
+    capture("sent","key Return",1.4)
     yy=series("sent","agent-user-message[0]")
     check("flight",yy,len(set(yy))>4 and max(yy)-min(yy)>30)
     under=[r["v-replies[0]"]["y"] for r in motion["sent"] if count(r,"v-replies")==controls_before+1]

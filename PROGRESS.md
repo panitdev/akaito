@@ -27,6 +27,28 @@ GPT the containers. A request for the other side's files is one line here.
 - For GPT: a result in an issue's own work log carries no `replies`. The same
   actions are above it. Approvals keep theirs.
 
+## Desktop app follows the web · 2026-12-30
+
+- The owner asked for the desktop app to match the web without its own ideas,
+  and let Codex write it. Codex ported the screens, Claude measured the web,
+  reviewed the code and compared the pictures.
+- `scripts/desktop-reference OUT` compares 200 web scenes (17 screens and
+  states, three widths, both languages and themes) by element and by picture:
+  200 of 200 match. Text drawing differs slightly, and Korean words can break
+  inside a line, which GPUI cannot prevent yet. The owner accepted that.
+- The owner found the animations in conversations dead: the app drew its own
+  static bubbles and gave a reply a new identity when it was saved. Replies,
+  arriving and sent messages, rooms, folds and approvals now move as on the web.
+  `scripts/desktop-frames` checks sampled frames: 45 checks, and 9 at phone
+  width with `AKAITO_NARROW=1`.
+- The window refreshed only while it had focus. It now always refreshes.
+- charlotte-gpui got the missing options and comes from Git at a fixed
+  revision. It is not published.
+- `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` with and
+  without all features and `cargo test --all-features` (60 tests) pass.
+  `scripts/native-flow` passes with a real server and daemon.
+- Not verified: speed on a real monitor, Wayland, a screen reader.
+
 ## Agents reach each other (S1 to S4) · 2026-12-30
 
 - Codex wrote the server steps and their wiring, Claude reviewed and committed

@@ -27,6 +27,23 @@ impl Travel {
         }
     }
     pub(super) fn sample(&mut self, target: f32, now: Instant, reduced: bool) -> f32 {
+        self.sample_with(target, now, reduced, |ms| {
+            if ms >= CURVE.len() - 1 { 1. } else { CURVE[ms] }
+        })
+    }
+    // SelectTrigger uses Tailwind's transition-transform duration-200.
+    pub(super) fn chevron(&mut self, target: f32, now: Instant, reduced: bool) -> f32 {
+        self.sample_with(target, now, reduced, |ms| {
+            charlotte_gpui::motion::cubic_bezier(ms as f32 / 200., [0.4, 0., 0.2, 1.])
+        })
+    }
+    fn sample_with(
+        &mut self,
+        target: f32,
+        now: Instant,
+        reduced: bool,
+        curve: impl FnOnce(usize) -> f32,
+    ) -> f32 {
         if reduced {
             *self = Self::new(target, now);
         }
@@ -36,10 +53,11 @@ impl Travel {
             self.target = target;
         }
         let ms = now.saturating_duration_since(self.start).as_millis() as usize;
-        self.shown = if ms >= CURVE.len() - 1 || self.from == target {
+        let progress = if self.from == target { 1. } else { curve(ms) };
+        self.shown = if progress == 1. {
             target
         } else {
-            self.from + (target - self.from) * CURVE[ms]
+            self.from + (target - self.from) * progress
         };
         self.shown
     }
@@ -78,6 +96,20 @@ fn web_spring_intermediate_frames_and_interruption() {
     assert!((track.sample(0., at(153), false) - shown * (1. - CURVE[32])).abs() < 1e-6);
     assert_eq!(track.sample(0., at(401), false), 0.);
     assert_eq!(track.sample(1., at(402), true), 1.);
+}
+
+#[cfg(test)]
+#[core::prelude::v1::test]
+fn choice_arrow_turns_in_two_hundred_ms_and_reverses() {
+    let start = Instant::now();
+    let at = |t| start + std::time::Duration::from_millis(t);
+    let mut track = Travel::new(0., start);
+    assert_eq!(track.chevron(1., start, false), 0.);
+    let half = track.chevron(1., at(100), false);
+    assert!((half - 0.77556).abs() < 0.001);
+    assert_eq!(track.chevron(0., at(100), false), half);
+    assert_eq!(track.chevron(0., at(300), false), 0.);
+    assert_eq!(track.chevron(1., at(300), true), 1.);
 }
 
 pub(super) fn selection(

@@ -172,9 +172,13 @@ pub mod capture {
                 let pad = s
                     .padding
                     .to_pixels(size(b.size.width.into(), b.size.height.into()), rem);
-                let lines = ((b.size.height - pad.top - pad.bottom)
-                    / text.line_height.to_pixels(text.font_size, rem))
-                .round() as usize;
+                let lines = if text.white_space == WhiteSpace::Nowrap {
+                    1
+                } else {
+                    ((b.size.height - pad.top - pad.bottom)
+                        / text.line_height.to_pixels(text.font_size, rem))
+                    .round() as usize
+                };
                 node["lines"] = json!(lines.max(1));
                 node["text"] = json!(value.split_whitespace().collect::<Vec<_>>().join(" "));
             }

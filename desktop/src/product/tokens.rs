@@ -24,12 +24,16 @@ pub const BODY: Type = (15., 22., 400.);
 pub const QUIET: Type = (13., 20., 400.);
 pub const TINY: Type = (12., 16., 500.);
 pub const HEADING: Type = (17., 28., 600.);
-pub fn install_fonts(cx: &App) {
+pub fn install_fonts(cx: &mut App) {
+    // Match the antialiased text on the web, including on RGB subpixel displays.
+    cx.set_text_rendering_mode(TextRenderingMode::Grayscale);
     let fonts: &[&'static [u8]] = &[
         include_bytes!("../../assets/Pretendard-Regular.ttf"),
         include_bytes!("../../assets/Pretendard-Medium.ttf"),
         include_bytes!("../../assets/Pretendard-SemiBold.ttf"),
         include_bytes!("../../assets/Pretendard-Bold.ttf"),
+        // Static wght=500 instance of Geist Mono. The Linux renderer
+        // selects faces by weight but loads variable outlines at Regular.
         include_bytes!("../../assets/GeistMono.ttf"),
     ];
     cx.text_system()

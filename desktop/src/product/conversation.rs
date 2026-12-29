@@ -118,12 +118,13 @@ impl Desktop {
         }
         if let Some(l) = &m.link {
             items.push(
-                link(
-                    div().underline().when(issue::phone(w), |d| {
+                text_link(
+                    div().when(issue::phone(w), |d| {
                         d.min_w(px(44.)).min_h(px(44.)).flex().items_center()
                     }),
                     &l.href,
                     format!("link-{}", m.id),
+                    c,
                     cx,
                 )
                 .words("v-link", l.label.clone()),
@@ -190,12 +191,13 @@ impl Desktop {
             };
             title.push_str(&format!(" {label}"));
             by = by.child(
-                link(
-                    row().h(px(15.)).underline().when(issue::phone(w), |d| {
+                text_link(
+                    row().h(px(15.)).when(issue::phone(w), |d| {
                         d.h(px(44.)).min_w(px(44.)).my(px(-12.))
                     }),
                     &i.href,
                     format!("source-{}", m.id),
+                    c,
                     cx,
                 )
                 .words("a", label),
@@ -394,7 +396,7 @@ impl Desktop {
                 reading.update(cx, |active, _| *active = opening);
                 if opening {
                     exchanges.insert(id.clone());
-                    bookmark.update(cx, |pos, _| *pos = scroll.position());
+                    bookmark.update(cx, |pos, _| *pos = scroll.position_with_gap());
                 }
                 cx.notify();
             }))
@@ -429,12 +431,13 @@ impl Desktop {
                     )
                     .child(format!("→ {}", line.to.name))
                     .child(
-                        link(
-                            row().h(px(15.)).underline().when(issue::phone(w), |d| {
+                        text_link(
+                            row().h(px(15.)).when(issue::phone(w), |d| {
                                 d.h(px(44.)).min_w(px(44.)).my(px(-12.))
                             }),
                             &line.issue.href,
                             format!("exchange-{}", line.id),
+                            c,
                             cx,
                         )
                         .words("a", number),
@@ -499,12 +502,13 @@ impl Desktop {
                 );
             if let Some(l) = &n.link {
                 d = d.child(
-                    link(
-                        row().p(px(S2)).underline().when(issue::phone(w), |d| {
+                    text_link(
+                        row().p(px(S2)).when(issue::phone(w), |d| {
                             d.min_w(px(44.)).min_h(px(44.)).justify_center()
                         }),
                         &l.href,
                         format!("notice-link-{}", n.id),
+                        c,
                         cx,
                     )
                     .words("v-link", l.label.clone()),
@@ -687,7 +691,7 @@ impl Desktop {
             .clone();
         if !pane.items.is_empty() {
             w.use_keyed_state(SharedString::from(format!("restore-{key}")), cx, |_, _| {
-                if let Some(pos) = handle.position() {
+                if let Some(pos) = handle.position_with_gap() {
                     handle.restore(pos);
                 }
             });
@@ -755,8 +759,10 @@ impl Desktop {
         let note_bounds = Rc::new(Cell::new(Bounds::default()));
         let origin = Rc::new(Cell::new(Point::default()));
         let recipient = self.recipient(&pane.composer, w, cx);
-        let form_style = composer::style(c, w, recipient.is_some(), false);
-        log = log.composer_style(form_style);
+        let form_style = composer::style(c, w, false);
+        log = log
+            .composer_style(form_style)
+            .composer_appearance(self.composer_appearance(&editor_key));
         #[cfg(feature = "specimen")]
         {
             let observer = self.editor_observer(
@@ -821,12 +827,16 @@ impl Desktop {
                 _ => None,
             };
             if let Some(at) = at {
-                let mut label = day_label(self.ko, at, now);
-                if let Some(initial) = label.get_mut(..1) {
-                    initial.make_ascii_uppercase();
-                }
+                let label = day_label(self.ko, at, now);
                 if day.as_ref() != Some(&label) {
                     day = Some(label.clone());
+                    // The web applies text-transform to ::first-letter only.
+                    let mut painted = label.clone();
+                    if let Some(initial) = painted.get_mut(..1) {
+                        initial.make_ascii_uppercase();
+                    }
+                    let text = StyledText::new(painted);
+                    let layout = text.layout().clone();
                     previous_event = false;
                     log = log.metadata(
                         SharedString::from(format!("day-{label}")),
@@ -835,7 +845,8 @@ impl Desktop {
                                 .ty(QUIET)
                                 .text_color(c.sub)
                                 .text_center()
-                                .words("v-day", label),
+                                .child(text)
+                                .measure("v-day", Some(label.into()), Some(layout)),
                         ),
                     );
                 }
@@ -851,7 +862,7 @@ impl Desktop {
             match item {
                 TimelineItem::Message(m) if m.from.kind == "human" => {
                     let agents: Vec<_> = m.to.iter().filter(|p| p.kind != "human").collect();
-                    if agents.iter().any(|p| p.kind == "worker") {
+                    let recipient = agents.iter().any(|p| p.kind == "worker").then(|| {
                         let names = agents
                             .iter()
                             .map(|p| p.name.as_str())
@@ -862,20 +873,13 @@ impl Desktop {
                         } else {
                             format!("To {names}")
                         };
-                        log = log.metadata(
-                            SharedString::from(format!("to-{}", m.id)),
-                            div()
-                                .text_right()
-                                .ty(QUIET)
-                                .text_color(c.sub)
-                                .words("v-quiet", to),
-                        );
-                    }
-                    log = log.user(
-                        SharedString::from(m.id.clone()),
-                        body_text(&m.body),
-                        m.delivery.is_some(),
-                    );
+                        div()
+                            .flex()
+                            .justify_end()
+                            .pb(px(6.))
+                            .child(div().ty(QUIET).text_color(c.sub).words("v-quiet", to))
+                            .into_any_element()
+                    });
                     let details = self.details(m, w, cx);
                     // Keep a slot under the sent prompt. On receipt, its
                     // details unfold without re-mounting the flying message.
@@ -906,9 +910,8 @@ impl Desktop {
                     if shown < 1. {
                         w.request_animation_frame();
                     }
-                    if !details.is_empty() {
-                        let under = col()
-                            .mt(px(-18.))
+                    let under = (!details.is_empty()).then(|| {
+                        col()
                             .when(shown < 1., |d| {
                                 d.h(height.get() * shown).opacity(shown).overflow_hidden()
                             })
@@ -924,9 +927,16 @@ impl Desktop {
                                     .gap(px(6.))
                                     .items_end()
                                     .children(details),
-                            );
-                        log = log.metadata(SharedString::from(format!("details-{}", m.id)), under);
-                    }
+                            )
+                            .into_any_element()
+                    });
+                    log = log.user_group(
+                        SharedString::from(m.id.clone()),
+                        body_text(&m.body),
+                        m.delivery.is_some(),
+                        recipient,
+                        under,
+                    );
                 }
                 TimelineItem::Message(m) => {
                     log = log.turn(
@@ -1042,6 +1052,7 @@ impl Desktop {
         use probe::capture::observed;
         let c = self.palette();
         let (hint, field) = &self.view.product.chat.drafts[key];
+        let corners = self.composer_appearance(key).form_corners;
         let value = field.read(cx).value(cx);
         let disabled = props.state != "ready" || value.trim().is_empty();
         let label = if value.is_empty() {
@@ -1052,6 +1063,7 @@ impl Desktop {
         charlotte_gpui::BoundsObserver::new(move |part, b| {
             let base = StyleRefinement::default();
             match part {
+                Part::PromptGroup(_) => observed("v-mine", b, base, None),
                 Part::Prompt(id) => observed(
                     "agent-user-message",
                     b,
@@ -1079,7 +1091,19 @@ impl Desktop {
                         None,
                     );
                 }
-                Part::Editor => observed(
+                Part::ComposerForm => observed(
+                    "agent-chat-composer",
+                    b,
+                    base.rounded(corners.top_left),
+                    None,
+                ),
+                Part::SendIcon => observed(
+                    "icon",
+                    b,
+                    base.text_color(if disabled { c.sub } else { c.bg }),
+                    None,
+                ),
+                Part::EditorContent => observed(
                     "textarea",
                     b,
                     base.ty((style.text_size.into(), style.line_height.into(), 400.))
@@ -1114,7 +1138,7 @@ impl Desktop {
             a.send_message("comments", text.clone(), draft.clone(), w, cx);
             cx.notify();
         });
-        let style = composer::style(self.palette(), w, false, true);
+        let style = composer::style(self.palette(), w, true);
         let composer = ChatComposer::new(
             SharedString::from(key.clone()),
             &field,
@@ -1122,6 +1146,7 @@ impl Desktop {
         )
         .theme(self.chat_theme(&pane.composer, &field, cx))
         .style(style)
+        .appearance(self.composer_appearance(&key))
         .sending(pane.composer.state != "ready");
         #[cfg(feature = "specimen")]
         let composer =

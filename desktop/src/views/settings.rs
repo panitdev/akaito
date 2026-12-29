@@ -2,7 +2,7 @@
 //! the original settings to compare on save, including on a lost receipt.
 use super::*;
 use akaito_desktop::tokens::{QUIET, STRONG};
-use charlotte_gpui::{Dialog, DialogStyle};
+use charlotte_gpui::DialogStyle;
 use std::sync::LazyLock;
 
 #[derive(Default)]
@@ -992,7 +992,7 @@ impl Desktop {
         let footer = dialog.clone();
         let theme = self.theme();
         let close = self.tr("Close", "닫기");
-        Dialog::new(self.tr("API keys","API 키"))
+        crate::product::dialog(self.tr("API keys","API 키"))
             .theme(theme)
             .controlled(&dialog.handle)
             .style(DialogStyle {

@@ -1,7 +1,6 @@
 use super::*;
 use crate::product::{icon, selectable};
 use akaito_desktop::tokens::{HEADER, MONO, QUIET, R1, S1, S2, S3, S4, S6, TINY, TITLE};
-use charlotte_gpui::Dialog;
 use icu_normalizer::ComposingNormalizer;
 use jiff::{Timestamp, Zoned};
 use local::Operation;
@@ -268,7 +267,7 @@ impl Desktop {
                             a.track_dialog(&action, w, cx);
                         }
                     });
-                    Dialog::new(title.clone())
+                    crate::product::dialog(title.clone())
                         .controlled(&handle)
                         .theme(a.theme())
                         .show_close_button(false)
@@ -336,7 +335,7 @@ impl Desktop {
                         .collect(),
                     ..Default::default()
                 };
-                Dialog::new(pair)
+                crate::product::dialog(pair)
                     .controlled(&dialog)
                     .initial_focus(&a.view.pairing_flow.focus["generate"])
                     .theme(a.theme())
@@ -410,6 +409,7 @@ impl Desktop {
         };
         let mut code = style.to_run(command.len());
         code.font = font(MONO);
+        code.font.weight = FontWeight::MEDIUM;
         let text = StyledText::new(format!("{before}{command}{after}")).with_runs(vec![
             style.to_run(before.len()),
             code,

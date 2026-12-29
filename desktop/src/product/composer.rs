@@ -1,7 +1,7 @@
 use super::*;
 use charlotte_gpui::{
     ButtonStyle, DropdownMenu, MenuRow, TextareaState,
-    labs::{AgentChat, ComposerStyle},
+    labs::{AgentChat, ComposerAppearance, ComposerStyle},
 };
 use icu_normalizer::ComposingNormalizer;
 use regex::Regex;
@@ -100,7 +100,7 @@ fn insert(
     cx.notify();
 }
 
-pub(super) fn style(c: Palette, w: &Window, recipient: bool, standalone: bool) -> ComposerStyle {
+pub(super) fn style(c: Palette, w: &Window, standalone: bool) -> ComposerStyle {
     let phone = issue::phone(w);
     let size = if phone { 44. } else { 36. };
     let gutter = if standalone {
@@ -118,10 +118,7 @@ pub(super) fn style(c: Palette, w: &Window, recipient: bool, standalone: bool) -
             ..Default::default()
         },
         max_width: px(760.),
-        insets: Edges {
-            left: px(if recipient { pad } else { pad + S2 }),
-            ..px(pad).into()
-        },
+        insets: px(pad).into(),
         gap: px(S2),
         corners: px(26.).into(),
         text_size: px(if phone { INPUT_SIZE } else { BODY.0 }),
@@ -156,6 +153,22 @@ impl Desktop {
             .unwrap_or_default()
     }
 
+    pub(super) fn composer_appearance(&self, key: &str) -> ComposerAppearance {
+        let hint = self.view.product.chat.drafts[key].0.clone();
+        ComposerAppearance {
+            leading_gap: Some(px(S1)),
+            form_padding: Edges {
+                left: px(S2),
+                ..Default::default()
+            },
+            form_corners: px(R3).into(),
+            focus_offset: px(-1.),
+            // Tailwind Preflight mixes currentColor with 50% transparent.
+            placeholder: Some((hint.into(), Hsla::from(self.palette().ink).opacity(0.5))),
+            send_shadows: Some(button_shadows(ButtonVariant::Default)),
+        }
+    }
+
     pub(super) fn chat_field(
         &mut self,
         key: &str,
@@ -170,20 +183,15 @@ impl Desktop {
             None => self.tr("Write a comment", "댓글 쓰기").to_owned(),
         };
         let drafts = &mut self.view.product.chat.drafts;
-        let mut value = props.draft.clone();
-        if let Some((old, field)) = drafts.get(key) {
-            let state = field.read(cx);
-            if *old == hint || state.is_composing(cx) || state.focus_handle(cx).is_focused(w) {
-                return field.clone();
-            }
-            value = state.value(cx).to_string();
+        if let Some((old, field)) = drafts.get_mut(key) {
+            *old = hint;
+            return field.clone();
         }
         let input = cx.new(|cx| {
             TextareaState::builder()
-                .placeholder(hint.clone())
                 .submit_on_enter(true)
                 .max_rows(10)
-                .default_value(value)
+                .default_value(props.draft.clone())
                 .build(w, cx)
         });
         cx.observe(&input, |_, _, cx| cx.notify()).detach();
@@ -299,26 +307,16 @@ impl Desktop {
         let mut menu = DropdownMenu::new("recipient", self.stack.clone())
             .theme(self.theme())
             .aria_label(label)
+            .style(charlotte_gpui::MenuStyle {
+                indicator_size: Some(px(8.)),
+                ..dropdown_style(w, c)
+            })
             .trigger(trigger);
         #[cfg(feature = "specimen")]
         {
-            let theme = self.theme();
-            menu = menu.observe_bounds(&charlotte_gpui::BoundsObserver::new(move |part, b| {
-                use charlotte_gpui::Part;
-                use probe::capture::observed;
-                match part {
-                    Part::MenuSurface => {
-                        observed("dropdown-menu-content", b, menu_surface(theme), None)
-                    }
-                    Part::MenuItem(_) => observed(
-                        "dropdown-menu-radio-item",
-                        b,
-                        StyleRefinement::default().rounded(px(charlotte_gpui::theme::RADIUS_MD)),
-                        None,
-                    ),
-                    _ => {}
-                }
-            }));
+            let roles = props.recipients.iter().map(|p| role(self.ko, p)).collect();
+            menu =
+                menu.observe_bounds(&menu_observer(self.theme(), MenuContent::Recipients(roles)));
         }
         for person in &props.recipients {
             let id = person.id.clone();
@@ -335,7 +333,7 @@ impl Desktop {
                 move |w, cx| select(&(), w, cx),
             );
         }
-        Some(div().flex_none().mr(px(S1)).child(menu).into_any_element())
+        Some(div().flex_none().child(menu).into_any_element())
     }
 
     pub(super) fn note(&self, props: &ComposerProps) -> AnyElement {

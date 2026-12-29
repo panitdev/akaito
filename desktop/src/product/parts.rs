@@ -32,12 +32,17 @@ pub fn clock(ko: bool, at: i64) -> String {
         t.strftime("%-I:%M %p").to_string()
     }
 }
-pub fn time(ko: bool, at: i64, short: bool, now: i64, c: Palette) -> AnyElement {
-    let label = if short && local(at).date() != local(now).date() {
+pub(super) fn time_label(ko: bool, at: i64, short: bool, now: i64) -> String {
+    if short && local(at).date() != local(now).date() {
         day_label(ko, at, now)
     } else {
         clock(ko, at)
-    };
+    }
+}
+pub fn time(ko: bool, at: i64, short: bool, now: i64, c: Palette) -> AnyElement {
+    time_text(time_label(ko, at, short, now), c)
+}
+pub(super) fn time_text(label: String, c: Palette) -> AnyElement {
     div()
         .ty(QUIET)
         .flex_none()
@@ -73,14 +78,11 @@ pub fn avatar(p: &Person, size: f32, c: Palette) -> AnyElement {
         .bg(bg)
         .text_color(fg)
         .when(p.kind == "worker", |d| {
-            d.child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .border(px(1.5))
-                    .border_color(ink)
-                    .rounded_full(),
-            )
+            // The web uses a 1.5px inset ring. Native borders snap to whole
+            // pixels, so stroke the circle at the middle of that ring.
+            let r = size / 2.;
+            let path = format!(r#"<circle cx="{r}" cy="{r}" r="{}"/>"#, r - 0.75);
+            d.child(vector(&path, size, 1.5, size, ink).absolute().inset_0())
         })
         .ty((font_size, font_size, 600.))
         .words(
@@ -214,6 +216,10 @@ pub fn link(mut d: Div, href: &str, id: impl Into<SharedString>, cx: &Cx) -> Sta
         }))
 }
 
+pub(super) fn text_link(d: Div, href: &str, id: String, c: Palette, cx: &Cx) -> Stateful<Div> {
+    link(d.underline().text_decoration_color(c.line), href, id, cx).hover(|s| s.underline())
+}
+
 pub fn role(ko: bool, p: &Person) -> &'static str {
     let (en, kr) = match p.kind.as_str() {
         "human" => ("person", "사용자"),
@@ -319,20 +325,77 @@ pub fn says(parts: &[TextPart], c: Palette) -> AnyElement {
 }
 // Inline fragments share one line in the browser. Keep their fractional
 // advances through flex layout instead of rounding every fragment up.
-pub(super) fn inline_width(text: &str, ty: Type, w: &Window) -> Pixels {
+fn inline_line(text: &str, ty: Type, w: &Window) -> ShapedLine {
     let style = TextStyle {
         font_family: SANS.into(),
         font_weight: FontWeight(ty.2),
         ..Default::default()
     };
-    w.text_system()
-        .shape_line(
-            text.to_owned().into(),
-            px(ty.0),
-            &[style.to_run(text.len())],
-            None,
-        )
-        .width
+    w.text_system().shape_line(
+        text.to_owned().into(),
+        px(ty.0),
+        &[style.to_run(text.len())],
+        None,
+    )
+}
+pub(super) fn inline_width(text: &str, ty: Type, w: &Window) -> Pixels {
+    inline_line(text, ty, w).width
+}
+
+// CSS text-overflow fits the shaped prefix, including kerning and trailing
+// spaces. GPUI's truncate() adds isolated advances and trims punctuation.
+pub(super) fn cut(
+    key: &'static str,
+    source: &str,
+    ty: Type,
+    color: Rgba,
+    w: &Window,
+) -> impl IntoElement + Styled + use<> {
+    let source = source
+        .split_ascii_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let line = inline_line(&source, ty, w);
+    let width = line.width.ceil();
+    canvas(
+        move |bounds, w, cx| {
+            let available = bounds.size.width;
+            let display = if line.width > available {
+                let limit = available - inline_width("…", ty, w);
+                let end = line.index_for_x(limit).unwrap_or(line.len());
+                let cut = line
+                    .text
+                    .grapheme_indices(true)
+                    .rev()
+                    .find(|(i, _)| *i <= end)
+                    .map_or(0, |(i, _)| i);
+                format!("{}…", &line.text[..cut]).into()
+            } else {
+                line.text.clone()
+            };
+            let label = StyledText::new(display);
+            let layout = label.layout().clone();
+            let mut child = div()
+                .w(available)
+                .ty(ty)
+                .text_color(color)
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .child(label)
+                .measure(key, Some(line.text), Some(layout));
+            child.prepaint_as_root(
+                bounds.origin,
+                bounds.size.map(AvailableSpace::Definite),
+                w,
+                cx,
+            );
+            child
+        },
+        |_, mut label, w, cx| label.paint(w, cx),
+    )
+    .min_w_0()
+    .w(width)
+    .h(px(ty.1))
 }
 pub fn event_text(e: &akaito_desktop::types::Event, c: Palette, cx: &Cx) -> AnyElement {
     let Some(issue) = &e.issue else {
@@ -367,15 +430,11 @@ pub fn event_text(e: &akaito_desktop::types::Event, c: Palette, cx: &Cx) -> AnyE
         .text_color(c.sub)
         .child(fragment(before))
         .child(
-            link(
-                div()
-                    .underline()
-                    .text_decoration_color(c.line)
-                    .h(px(15.))
-                    .flex()
-                    .items_center(),
+            text_link(
+                div().h(px(15.)).flex().items_center(),
                 &issue.href,
                 format!("event-{}", e.id),
+                c,
                 cx,
             )
             .words("a", label),
@@ -548,7 +607,7 @@ impl Desktop {
                     let title = confirm.title.clone();
                     let description = confirm.body.clone();
                     let close = handle.clone();
-                    let dialog = Dialog::new(title.clone())
+                    let dialog = dialog(title.clone())
                         .show_close_button(false)
                         .theme(theme)
                         .controlled(&handle)
@@ -618,7 +677,7 @@ impl Desktop {
                         move |part, bounds| {
                             if part == charlotte_gpui::Part::DialogSurface {
                                 let surface = StyleRefinement::default()
-                                    .rounded(px(24.))
+                                    .rounded(px(36.))
                                     .bg(theme.background)
                                     .border_1()
                                     .border_color(theme.border);
@@ -660,6 +719,27 @@ pub fn control(
     styled_button(button, theme, variant, name, 16., false)
 }
 
+pub(super) fn button_shadows(variant: ButtonVariant) -> Vec<BoxShadow> {
+    // CSS blur radius 2px corresponds to a Gaussian sigma of 1px.
+    let shadow =
+        |opacity| BoxShadow::new(px(0.), px(1.), black().opacity(opacity)).blur_radius(px(1.));
+    match variant {
+        ButtonVariant::Default | ButtonVariant::Destructive => {
+            let opacity = if variant == ButtonVariant::Default {
+                0.15
+            } else {
+                0.12
+            };
+            vec![
+                shadow(0.1),
+                BoxShadow::new(px(0.), px(1.), white().opacity(opacity)).inset(),
+            ]
+        }
+        ButtonVariant::Outline => vec![shadow(0.04)],
+        _ => Vec::new(),
+    }
+}
+
 fn styled_button(
     button: Button,
     theme: charlotte_gpui::Theme,
@@ -671,6 +751,7 @@ fn styled_button(
     let child = button
         .theme(theme)
         .variant(variant)
+        .shadows(button_shadows(variant))
         .style(ButtonStyle {
             borderless: true,
             padding: Some(Edges {
@@ -709,11 +790,134 @@ fn styled_button(
     }
 }
 
+// Tailwind shadow-lg. GPUI takes the Gaussian sigma in logical pixels.
+pub(super) fn overlay_shadows() -> Vec<BoxShadow> {
+    [(10., 7.5, -3.), (4., 3., -4.)]
+        .map(|(y, blur, spread)| {
+            BoxShadow::new(px(0.), px(y), black().opacity(0.1))
+                .blur_radius(px(blur))
+                .spread_radius(px(spread))
+        })
+        .into()
+}
+
+pub(crate) fn dialog(title: impl Into<SharedString>) -> Dialog {
+    Dialog::new(title)
+        .corner_radius(px(36.))
+        .squircle(true)
+        .shadows(overlay_shadows())
+}
+
+pub(super) fn dropdown_style(w: &Window, c: Palette) -> charlotte_gpui::MenuStyle {
+    charlotte_gpui::MenuStyle {
+        min_width: Some(px(192.)),
+        max_width: Some(w.viewport_size().width - px(S5)),
+        edge_margin: Some(px(0.)),
+        overlay_border: true,
+        shadows: Some(overlay_shadows()),
+        defer_pointer_highlight: true,
+        row_height: issue::phone(w).then_some(px(44.)),
+        font_family: Some(SANS.into()),
+        line_height: Some(px(20.)),
+        text_weight: Some(FontWeight::NORMAL),
+        secondary_size: Some(px(QUIET.0)),
+        heading_color: Some(Hsla::from(c.ink).opacity(0.8)),
+        heading_line_height: Some(px(TINY.1)),
+        indicator_color: Some(c.sub.into()),
+        indicator_size: Some(px(16.)),
+        ..Default::default()
+    }
+}
+
 #[cfg(feature = "specimen")]
-pub(super) fn menu_surface(theme: charlotte_gpui::Theme) -> StyleRefinement {
-    StyleRefinement::default()
-        .rounded(px(charlotte_gpui::theme::RADIUS_LG))
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.popover)
+pub(super) enum MenuContent {
+    Commands(Vec<String>),
+    Recipients(Vec<&'static str>),
+    Choices(Vec<&'static str>),
+}
+
+#[cfg(feature = "specimen")]
+pub(super) fn menu_observer(
+    theme: charlotte_gpui::Theme,
+    content: MenuContent,
+) -> charlotte_gpui::BoundsObserver {
+    use MenuContent::*;
+    use charlotte_gpui::Part;
+    let active = std::cell::Cell::new(None);
+    charlotte_gpui::BoundsObserver::new(move |part, b| {
+        let plain = StyleRefinement::default();
+        let radius = px(charlotte_gpui::theme::RADIUS_LG);
+        let highlighted = |i| active.get() == Some(i);
+        let ink = |i| {
+            if highlighted(i) {
+                theme.accent_foreground
+            } else {
+                theme.popover_foreground
+            }
+        };
+        let item = |i| {
+            let row = StyleRefinement::default().rounded(px(charlotte_gpui::theme::RADIUS_MD));
+            if highlighted(i) {
+                row.bg(theme.accent)
+            } else {
+                row
+            }
+        };
+        let (name, style, text) = match (&content, part) {
+            (_, Part::MenuSurface) => {
+                active.set(None);
+                ("dropdown-menu-content", plain.rounded(radius), None)
+            }
+            (_, Part::MenuSkin) => ("dropdown-menu-surface", plain, None),
+            (_, Part::MenuPanel) => ("dropdown-menu-panel", plain, None),
+            (_, Part::MenuRadioGroup) => ("dropdown-menu-radio-group", plain, None),
+            (_, Part::MenuHighlight(i)) => {
+                active.set(Some(i));
+                return;
+            }
+            (_, Part::MenuIndicator(_)) => ("icon", plain.text_color(theme.muted_foreground), None),
+            (Recipients(_), Part::MenuItem(i)) => ("dropdown-menu-radio-item", item(i), None),
+            (Recipients(roles), Part::MenuSecondary(i)) => (
+                "v-quiet",
+                plain.ty(QUIET).text_color(theme.muted_foreground),
+                Some(roles[i].into()),
+            ),
+            (Commands(labels), Part::MenuLabel(i)) => (
+                "dropdown-menu-label",
+                plain
+                    .ty(TINY)
+                    .whitespace_nowrap()
+                    .text_color(theme.foreground.opacity(0.8)),
+                Some(labels[i].clone()),
+            ),
+            (Commands(labels), Part::MenuItem(i)) => (
+                "dropdown-menu-item",
+                item(i)
+                    .ty((14., 20., 400.))
+                    .whitespace_nowrap()
+                    .text_color(ink(i)),
+                Some(labels[i].clone()),
+            ),
+            (Choices(_), Part::SelectSurface) => {
+                active.set(None);
+                (
+                    "v-choices",
+                    plain
+                        .rounded(radius)
+                        .border_1()
+                        .border_color(theme.border)
+                        .bg(theme.popover),
+                    None,
+                )
+            }
+            (Choices(_), Part::SelectItem(i)) => ("select-item", item(i), None),
+            (Choices(labels), Part::MenuValue(i)) => (
+                "v-value",
+                plain.ty((14., 20., 500.)).text_color(ink(i)),
+                Some(labels[i].into()),
+            ),
+            _ => return,
+        };
+        probe::capture::observed(name, b, style, text);
+    })
 }

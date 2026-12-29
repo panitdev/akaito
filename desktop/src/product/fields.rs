@@ -74,6 +74,31 @@ fn prop(label: &str, content: AnyElement, c: Palette, narrow: bool) -> AnyElemen
         .child(col().flex_1().child(content).probe("dd"))
         .probe("v-prop")
 }
+#[derive(IntoElement)]
+struct ChoiceArrow {
+    open: bool,
+    color: Rgba,
+}
+
+impl RenderOnce for ChoiceArrow {
+    fn render(self, w: &mut Window, cx: &mut App) -> impl IntoElement {
+        let target = f32::from(self.open);
+        let now = std::time::Instant::now();
+        let state = w.use_keyed_state("choice-arrow", cx, |_, _| motion::Travel::new(target, now));
+        let angle = state.update(cx, |track, cx| {
+            track.chevron(target, now, cx.reduce_motion())
+        });
+        if angle != target {
+            w.request_animation_frame();
+        }
+        vector(icons::CHEVRON_DOWN, 24., 2., 16., self.color)
+            .with_transformation(Transformation::rotate(radians(
+                angle * std::f32::consts::PI,
+            )))
+            .probe("icon")
+    }
+}
+
 fn value() -> Div {
     row().px(px(S3)).ty((14., 20., 500.))
 }
@@ -318,21 +343,23 @@ impl Desktop {
                 d.child(status(&field.value, Palette { ink: c.sub, ..c }, false))
             })
             .words("v-value", display(&field.value));
-        let arrow = div()
-            .flex_none()
-            .opacity(0.6)
-            .child(icon(icons::CHEVRON_DOWN, 16., c.sub));
-        let trigger = row()
-            .w_full()
-            .min_h(px(if narrow { 44. } else { 36. }))
-            .border_1()
-            .border_color(transparent_black())
-            .pr(px(S2))
-            .rounded_full()
-            .hover(move |d| d.bg(c.muted))
-            .child(row().flex_1().child(chosen).probe("select-value"))
-            .child(arrow)
-            .probe("v-choice");
+        let trigger = move |open| {
+            let arrow = div()
+                .flex_none()
+                .opacity(0.6)
+                .child(ChoiceArrow { open, color: c.sub });
+            row()
+                .w_full()
+                .min_h(px(if narrow { 44. } else { 36. }))
+                .border_1()
+                .border_color(transparent_black())
+                .pr(px(S2))
+                .rounded_full()
+                .hover(move |d| d.bg(c.muted))
+                .child(row().flex_1().child(chosen).probe("select-value"))
+                .child(arrow)
+                .probe("v-choice")
+        };
         let theme = self.theme();
         let mut select = Select::new(key, self.stack.clone())
             .aria_label(if state {
@@ -340,7 +367,18 @@ impl Desktop {
             } else {
                 self.tr("Priority", "우선순위")
             })
-            .trigger(trigger)
+            .trigger_with(trigger)
+            .style(charlotte_gpui::MenuStyle {
+                min_width: Some(px(128.)),
+                shadows: Some(overlay_shadows()),
+                row_height: Some(px(if narrow { 44. } else { 32. })),
+                font_family: Some(SANS.into()),
+                text_weight: Some(FontWeight::MEDIUM),
+                line_height: Some(px(20.)),
+                indicator_size: Some(px(16.)),
+                indicator_color: Some(c.sub.into()),
+                ..Default::default()
+            })
             .theme(theme)
             .disabled(self.busy)
             .value(field.value.clone())
@@ -355,18 +393,10 @@ impl Desktop {
             select = select.option_row(option, row);
         }
         #[cfg(feature = "specimen")]
-        let select = select.observe_bounds(&charlotte_gpui::BoundsObserver::new(move |part, b| {
-            use charlotte_gpui::Part;
-            let (name, style) = match part {
-                Part::SelectSurface => ("v-choices", menu_surface(theme)),
-                Part::SelectItem(_) => (
-                    "select-item",
-                    StyleRefinement::default().rounded(px(charlotte_gpui::theme::RADIUS_MD)),
-                ),
-                _ => return,
-            };
-            probe::capture::observed(name, b, style, None);
-        }));
+        let select = select.observe_bounds(&menu_observer(
+            theme,
+            MenuContent::Choices(options.into_iter().map(display).collect()),
+        ));
         col()
             .child(select)
             .when_some(field.problem.as_ref(), |d, problem| {
@@ -403,6 +433,7 @@ impl Desktop {
                 .child(icon(icons::PLUS, 16., c.sub))
                 .probe("dropdown-menu-trigger");
             let mut menu = DropdownMenu::new("change-labels", self.stack.clone())
+                .style(dropdown_style(w, c))
                 .aria_label(self.tr("Change labels", "라벨 바꾸기"))
                 .theme(self.theme())
                 .disabled(self.busy)

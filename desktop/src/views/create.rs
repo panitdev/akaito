@@ -1,7 +1,6 @@
 //! New issue fields and validation from product/lists-create.tsx.
 use super::*;
 use akaito_desktop::tokens::STRONG;
-use charlotte_gpui::Dialog;
 
 fn invalid_field(title: &str, body: &str) -> Option<&'static str> {
     let name = title.trim();
@@ -115,7 +114,7 @@ impl Desktop {
         let footer = view.clone();
         let action = handle.clone();
         let body = handle.clone();
-        Dialog::new(self.tr("New issue", "새 이슈"))
+        crate::product::dialog(self.tr("New issue", "새 이슈"))
             .theme(self.theme())
             .controlled(&handle)
             .show_close_button(false)

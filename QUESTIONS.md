@@ -175,74 +175,58 @@ dependencies offline. Match them to the license and notice files of the
 versions shipped, then decide where to include those files and how to
 check them in packaging tests. The inventory is still open.
 
-## Desktop · web port · 2026-12-30 (open)
+## Desktop · web port · 2026-12-30 (Korean wrapping open)
 
-The second pass uses charlotte-gpui 2973ff77. The unmodified comparison
-matches 40 of 200 scenes. Both languages and both themes are affected
-at all captured widths unless specified. These are the remaining decisions.
+The owner approved opt-in Charlotte controls. The sole library default
+change in this round is the DropdownMenu width fix. It now lays out the
+whole row, including the leading element, indicator and secondary text.
+The original window regression measured 180 px for 284 px of content.
 
-1. **Conversation controls and measurement.** The following 148 scenes
-   have an editor. They all fail at least the composer measurements.
+- Recipient and account menus now use the web alignment, width constraints,
+  row metrics, indicators and separate border layer. Pointer opening leaves
+  the highlight unset until navigation. Keyboard opening still highlights.
+- The issue select uses the web option heights, selected text and check.
+  Its arrow reads the expanded state and turns over 200 ms. Dialogs use
+  36 px fourth-power superellipse corners, including the closing surface.
+- The message form, text area, send arrow and prompt group are real
+  observed elements. The delivery line belongs to the prompt group.
+  The day heading paints the capitalized form of the measured source.
+  Restoring an exchange or remounting a chat retains the initial gap.
+- The desktop uses grayscale text, the Medium instance of the bundled
+  Geist Mono font, shaped truncation in room links, inset avatar outlines,
+  thread curves, subtle link underlines and the web button shadows.
 
-   - `room`, `room-first`, `room-offline`, `room+fold`, `room+mention`,
-     `room+to`, `quick`, and `room+panel-closed` at 1000 and 1440.
-   - `issue`, `issue+confirm`, `issue+status`, `issue-log`, and
-     `issue+properties` at 700 and 1000.
+The app uses charlotte-gpui af9dd6f0. The reference scenes and limits are
+unchanged.
+The full run of `scripts/desktop-reference desktop/target/polish`
+matched 200 of 200 scenes (23,452 elements).
+See `desktop/target/polish/compare.log` and the pairs in `diff/`.
+An independent review of all 200 pairs and 12 enlarged details confirmed
+the recipient labels fit and the account menu opens without a pointer
+highlight. The measurements do not require pixel identity. Text weight,
+baselines (about 1 px), shadow edges and avatar antialiasing still differ
+slightly between renderers.
 
-   Charlotte's `labs/composer.rs` has a single form. Its measured surface
-   corresponds to the web box. There is no separate inner form to observe.
-   The native textarea bounds extend about 8 px on either side of the text
-   because GPUI includes padding. The observer exposes the send button but
-   not its arrow canvas. This leaves one missing icon per composer and
-   shifts the ordinals of icons after it, including their colors and radii.
-   Native placeholder contrast, focus ring inset, and button shadow also
-   differ. In rooms, and in the room beside quick at 1000 and 1440,
-   `Part::Prompt` exposes the real user bubble but no surrounding
-   `v-mine` group. The English day heading paints “Today” on both sides.
-   The web records “today” before CSS capitalizes its first letter. GPUI
-   records the string it paints. Should Charlotte expose the inner form,
-   group, text area and arrow separately and support the web focus inset?
-   Otherwise these measurements remain open.
+**Still open by owner decision.** GPUI does not support Korean
+`word-break: keep-all`. In both themes of `quick-1000-ko` and
+`quick-1440-ko`, the visible breaks include 주|세요., 방|식과 and
+주실|래요?. The second approval at `issues-700-ko` and
+`issues+by-room-700-ko` breaks at 주실래|요?. A break can move a word
+without changing the measured line count. Keep native wrapping until
+upstream support is available. No break characters were inserted.
 
-2. **Folds.** After deliberately opening an exchange in `room+fold` the
-   desktop starts the first visible day 5 px higher in English and 8 px
-   higher in Korean at 1000 and 1440. At 700 only Korean differs, by 4 px.
-   All following rows inherit this offset. Charlotte restores a turn and
-   a fraction hidden above the viewport. The fraction is clamped at zero,
-   so the bookmark cannot retain free space above that turn. Can Charlotte
-   preserve that space in its bookmark? The jump button now stays hidden
-   on expansion until a scroll or a new tail.
-
-3. **Overlays.** In `rooms+account` and `room+to` the native popup is
-   180 px wide. The account popup starts with the first action highlighted.
-   Its anchor, typography, row heights and padding differ. Recipient names
-   and roles can truncate. The native menu has one surface carrying its
-   border and fill. Separate panel, skin, radio group, check glyph and
-   secondary-label bounds are unavailable. In `issue+status` the native
-   option height is 36 px, versus 44 px on the narrow web and 32 px on the
-   wide web. The selected fill, check, menu extent and fields it covers
-   differ. The custom trigger cannot observe open state for the up chevron,
-   or the internal option value for measurement. In `issue+confirm` the
-   fixed corner radius is 24 px versus 36 px. Should Charlotte add these
-   sizing, open-state and observer options, or keep the native appearance?
-
-4. **Text and pixel comparison.** The owner left GPUI Korean keep-all open.
-   In both themes of `quick-1000-ko` and `quick-1440-ko` the breaks are
-   주|세요., 방|식과 and 주실|래요?. In `issues-700-ko` and
-   `issues+by-room-700-ko` the second approval breaks at 주실래|요?.
-   The issue lists pass the numeric comparison despite this visible error.
-   No breaks were inserted. In 65 captures the image difference also exceeds
-   the fixed 3% threshold. It includes accumulated glyph rasterization and
-   baseline differences, the focus outline and the offsets above. The
-   per-scene comparison and picture pairs are in
-   `desktop/target/desktop2-verified`. No threshold or reference changed.
-
-The reviewer also saw clipping during pane travel. The port keeps the
-web's `useSide` behavior. The column takes its final width once, the header
-stays outside the shift, and the conversation translates by half the
-pane's remaining travel inside the clipped room. A late first panel
-settles immediately. A change to this behavior needs a web decision.
-Release performance on the owner's monitor was not measured.
+**Outside the static comparison.** In the Xvfb motion captures, Escape
+restores focus but Charlotte applies its focus shadow to a rectangular
+custom-trigger wrapper. This leaves a gray rectangle behind the account
+circle and status pill. An opt-in outline following the trigger shape
+would match the web. Closing previews deliberately release application
+elements, so option icons and the custom dialog body disappear before
+the surface finishes fading. Preserving those would require a separate
+non-interactive preview. During the send flight the bubble can briefly
+cross earlier text. The side pane retains the web's clipped half-width
+shift during travel. Text baselines, glyph edges and vector antialiasing
+can still differ. Release performance on the owner's monitor remains
+unmeasured.
 
 ## Conversation UI · web wiring · 2026-12-30 (closed)
 
