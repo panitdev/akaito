@@ -355,6 +355,7 @@ impl Adapter<'_> {
                 }
             }
         }
+        let end_of_history = items.len();
         for run in attempts {
             if !replies.contains_key(&run.id) && (run.active() || run.status == "unknown") {
                 turn(&mut items, run.id, Some(run), None, cards.remove(&run.id));
@@ -362,6 +363,11 @@ impl Adapter<'_> {
         }
         updates.sort_by_key(|u| u.at);
         items.extend(updates.into_iter().map(message));
+        for entry in &mut items[end_of_history..] {
+            if let TimelineItem::Message(output) = entry {
+                output.after_history = true;
+            }
+        }
         let mut live = self.live_text(active).or_else(|| {
             issues
                 .iter()

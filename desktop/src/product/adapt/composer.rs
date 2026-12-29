@@ -15,7 +15,7 @@ fn key(value: &str) -> String {
 
 // The same token boundaries as issue-composer.ts. Rust regex has no lookahead,
 // so leave trailing separators outside the match and test the suffix separately.
-fn mentions_worker(text: &str, worker: &str) -> bool {
+fn mentioned(text: &str) -> HashSet<String> {
     static EMAIL: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#""(?:[^"\\\r\n]|\\.)*"@"#).unwrap());
     static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
@@ -25,19 +25,34 @@ fn mentions_worker(text: &str, worker: &str) -> bool {
         Regex::new(r#"^(?:["'>…\p{Terminal_Punctuation}\p{Pe}\p{Pf}]*(?:\s|$)|[,;，、；،؛]@)"#)
             .unwrap()
     });
-    let name = key(worker);
     let prose = EMAIL.replace_all(text, "_@");
-    TOKEN.captures_iter(&prose).any(|m| {
-        if !END.is_match(&prose[m.get(0).unwrap().end()..]) {
-            return false;
-        }
-        let candidate = if let Some(bare) = m.get(2) {
-            bare.as_str().to_owned()
-        } else {
-            m[1].replace("\\\"", "\"").replace("\\\\", "\\")
-        };
-        key(&candidate) == name
-    })
+    TOKEN
+        .captures_iter(&prose)
+        .filter_map(|m| {
+            if !END.is_match(&prose[m.get(0).unwrap().end()..]) {
+                return None;
+            }
+            let candidate = if let Some(bare) = m.get(2) {
+                bare.as_str().to_owned()
+            } else {
+                m[1].replace("\\\"", "\"").replace("\\\\", "\\")
+            };
+            Some(key(&candidate))
+        })
+        .collect()
+}
+
+fn recipients<'a>(
+    names: &HashSet<String>,
+    coordinator: &'a str,
+    department: &str,
+    workers: impl Iterator<Item = &'a str>,
+) -> String {
+    let mut to: Vec<_> = workers.filter(|name| names.contains(&key(name))).collect();
+    if to.is_empty() || names.contains(&key(coordinator)) || names.contains(&key(department)) {
+        to.insert(0, coordinator);
+    }
+    to.join(", ")
 }
 fn length_problem(draft: &str, ko: bool) -> Option<String> {
     (draft.chars().count() > 16384).then(|| {
@@ -143,15 +158,11 @@ impl Adapter<'_> {
         let log = stream == Stream::Log;
         let retry_note = problem.is_none() && retry == Some("thread_comment");
         let retry_work = problem.is_none() && retry == Some("comment");
-        let note = retry_note
-            || !retry_work
-                && (held
-                    || hold
-                    || (!log && !worker.is_some_and(|w| mentions_worker(draft, &w.name))));
+        let note = retry_note || !retry_work && (held || hold);
+        let department = self.department(issue.department_id);
         let blocked = problem.is_some() || hold && retry_work;
         let mut mentions = vec![];
         if !hold {
-            let department = self.department(issue.department_id);
             if let Some(d) = department {
                 mentions.push(person(&d.coordinator))
             }
@@ -167,21 +178,35 @@ impl Adapter<'_> {
             }
         }
         let hint = if hold || held || retry_note {
-            self.t("This comment won’t start work or be delivered now. Later runs may see it in the history.","이 댓글은 작업을 시작하거나 바로 전달되지 않습니다. 이후 실행에서 기록을 볼 수 있습니다.").into()
-        } else if note {
-            if let Some(worker) = worker {
-                let name = &worker.name;
-                if self.ko {
-                    format!("@{name}님을 멘션하면 전달됩니다. 그 외에는 알림 없이 저장됩니다.")
-                } else {
-                    format!("Mention @{name} to notify the worker. Otherwise nobody is notified.")
-                }
-            } else {
-                self.t("Saved without notifying anyone.", "알림 없이 저장됩니다.")
-                    .into()
-            }
+            Some(self.t("This comment won’t start work or be delivered now. Later runs may see it in the history.","이 댓글은 작업을 시작하거나 바로 전달되지 않습니다. 이후 실행에서 기록을 볼 수 있습니다.").into())
+        } else if log {
+            Some(self.hint(issue))
         } else {
-            self.hint(issue)
+            department.map(|d| {
+                let names = mentioned(draft);
+                let to = recipients(
+                    &names,
+                    &d.coordinator.name,
+                    &issue.department_name,
+                    worker.into_iter().map(|w| w.name.as_str()),
+                );
+                let mut hint = if self.ko {
+                    format!("{to}에게 전달됩니다.")
+                } else {
+                    format!("To {to}.")
+                };
+                if let Some(w) = worker
+                    && !names.contains(&key(&w.name))
+                {
+                    let name = &w.name;
+                    if self.ko {
+                        hint.push_str(&format!(" 작업자에게 보내려면 @{name}님을 멘션하세요."));
+                    } else {
+                        hint.push_str(&format!(" Mention @{name} to reach the worker."));
+                    }
+                }
+                hint
+            })
         };
         let props = ComposerProps {
             draft: draft.into(),
@@ -189,7 +214,7 @@ impl Adapter<'_> {
             mentions,
             state: if blocked { "blocked" } else { "ready" }.into(),
             problem,
-            note: Some(hint),
+            note: hint,
             ..Default::default()
         };
         (
@@ -210,25 +235,7 @@ impl Adapter<'_> {
             || (self.machine(d.repository.daemon_id) == Some("revoked")
                 && d.coordinator_config.is_none()
                 && active.is_none());
-        let to = person(&d.coordinator);
-        let name = &to.name;
-        let note = if self.ko {
-            format!("{name} · 코디네이터에게 전달")
-        } else {
-            format!("To {name} · coordinator")
-        };
-        let mut recipients = vec![to.clone()];
-        recipients.extend(
-            self.index
-                .issues
-                .iter()
-                .filter(|i| i.department_id == d.id)
-                .filter_map(|i| i.worker.as_ref().map(person)),
-        );
         let props = ComposerProps {
-            draft: draft.into(),
-            to: Some(to),
-            recipients,
             on_stop: active.is_some() && !blocked,
             state: if blocked || problem.is_some() {
                 "blocked"
@@ -237,13 +244,45 @@ impl Adapter<'_> {
             }
             .into(),
             problem,
-            note: Some(note),
-            ..Default::default()
+            ..self.room_recipients(d, draft)
         };
         (
             props,
             json!({"action":"chat","department_id":d.id,"body":draft}),
         )
+    }
+
+    pub fn room_recipients(&self, d: &Department, draft: &str) -> ComposerProps {
+        let to = person(&d.coordinator);
+        let mut members = vec![to.clone()];
+        members.extend(
+            self.index
+                .issues
+                .iter()
+                .filter(|i| i.department_id == d.id)
+                .filter_map(|i| i.worker.as_ref().map(person)),
+        );
+        let names = recipients(
+            &mentioned(draft),
+            &to.name,
+            &d.name,
+            members.iter().skip(1).map(|p| p.name.as_str()),
+        );
+        let note = match (self.ko, names == to.name) {
+            (true, true) => format!("{names} · 코디네이터에게 전달"),
+            (true, false) => format!("{names}에게 전달"),
+            (false, true) => format!("To {names} · coordinator"),
+            (false, false) => format!("To {names}"),
+        };
+        ComposerProps {
+            draft: draft.into(),
+            to: Some(to),
+            mentions: members.clone(),
+            recipients: members,
+            note: Some(note),
+            state: "blocked".into(),
+            ..Default::default()
+        }
     }
 }
 
@@ -256,7 +295,7 @@ fn worker_tokens_require_exact_boundaries() {
         "‘@Tansy’",
         "@\"Tansy\"",
     ] {
-        assert!(mentions_worker(text, "Tansy"), "{text}")
+        assert!(mentioned(text).contains(&key("Tansy")), "{text}")
     }
     for text in [
         "@Tansy.else",
@@ -264,7 +303,7 @@ fn worker_tokens_require_exact_boundaries() {
         "me@Tansy",
         "\"@Tansy\"@test.invalid",
     ] {
-        assert!(!mentions_worker(text, "Tansy"), "{text}")
+        assert!(!mentioned(text).contains(&key("Tansy")), "{text}")
     }
-    assert!(mentions_worker("@\"김 작업자\"。", "김 작업자"));
+    assert!(mentioned("@\"김 작업자\"。").contains(&key("김 작업자")));
 }

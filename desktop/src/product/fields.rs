@@ -1,5 +1,5 @@
 use super::*;
-use charlotte_gpui::{ControlSize, DropdownMenu, Select};
+use charlotte_gpui::{DropdownMenu, MenuRow, Select};
 use gpui_component::{
     Sizable, Size,
     input::{Input, InputEvent, InputState, Textarea, TextareaState},
@@ -313,33 +313,62 @@ impl Desktop {
                 a.change_field(key, json!(next.as_ref()), cx)
             }
         });
-        let mut select = Select::new(key, self.stack.clone())
-            .size(if narrow {
-                ControlSize::Default
-            } else {
-                ControlSize::Sm
+        let chosen = value()
+            .when(state, |d| {
+                d.child(status(&field.value, Palette { ink: c.sub, ..c }, false))
             })
-            .theme(self.theme())
-            .disabled(self.busy)
-            .value(field.value.clone())
-            .on_change(move |v, w, cx| handle(&v, w, cx));
-        for option in options {
-            select = select.option(option, display(option));
-        }
-        let control = div()
+            .words("v-value", display(&field.value));
+        let arrow = div()
+            .flex_none()
+            .opacity(0.6)
+            .child(icon(icons::CHEVRON_DOWN, 16., c.sub));
+        let trigger = row()
             .w_full()
+            .min_h(px(if narrow { 44. } else { 36. }))
+            .border_1()
+            .border_color(transparent_black())
+            .pr(px(S2))
             .rounded_full()
-            .id(SharedString::from(format!("property-{key}")))
-            .role(Role::Group)
+            .hover(move |d| d.bg(c.muted))
+            .child(row().flex_1().child(chosen).probe("select-value"))
+            .child(arrow)
+            .probe("v-choice");
+        let theme = self.theme();
+        let mut select = Select::new(key, self.stack.clone())
             .aria_label(if state {
                 self.tr("Status", "상태")
             } else {
                 self.tr("Priority", "우선순위")
             })
-            .child(select)
-            .probe("v-choice");
+            .trigger(trigger)
+            .theme(theme)
+            .disabled(self.busy)
+            .value(field.value.clone())
+            .on_change(move |v, w, cx| handle(&v, w, cx));
+        for option in options {
+            let row = MenuRow::new(display(option));
+            let row = if state {
+                row.leading(move || status(option, Palette { ink: c.sub, ..c }, false))
+            } else {
+                row
+            };
+            select = select.option_row(option, row);
+        }
+        #[cfg(feature = "specimen")]
+        let select = select.observe_bounds(&charlotte_gpui::BoundsObserver::new(move |part, b| {
+            use charlotte_gpui::Part;
+            let (name, style) = match part {
+                Part::SelectSurface => ("v-choices", menu_surface(theme)),
+                Part::SelectItem(_) => (
+                    "select-item",
+                    StyleRefinement::default().rounded(px(charlotte_gpui::theme::RADIUS_MD)),
+                ),
+                _ => return,
+            };
+            probe::capture::observed(name, b, style, None);
+        }));
         col()
-            .child(control)
+            .child(select)
             .when_some(field.problem.as_ref(), |d, problem| {
                 d.child(self.issue_problem(key, problem))
             })
@@ -366,12 +395,18 @@ impl Desktop {
         }
         let label = self.tr("New label", "새 라벨");
         if field.on_change && self.view.product.issue.edits.label.is_none() {
+            let trigger = row()
+                .justify_center()
+                .size(px(if phone(w) { 44. } else { 36. }))
+                .rounded_full()
+                .hover(move |d| d.bg(c.muted))
+                .child(icon(icons::PLUS, 16., c.sub))
+                .probe("dropdown-menu-trigger");
             let mut menu = DropdownMenu::new("change-labels", self.stack.clone())
-                .variant(ButtonVariant::Ghost)
-                .size(icon_size(w))
+                .aria_label(self.tr("Change labels", "라벨 바꾸기"))
                 .theme(self.theme())
                 .disabled(self.busy)
-                .label("+");
+                .trigger(trigger);
             let mut all = std::collections::HashSet::new();
             for name in l.known.iter().chain(&field.value) {
                 if !all.insert(name) {
@@ -384,12 +419,9 @@ impl Desktop {
                 } else {
                     next.push(name.clone());
                 }
-                menu = menu.item(
-                    if selected {
-                        format!("✓ {name}")
-                    } else {
-                        name.clone()
-                    },
+                menu = menu.checkbox_item(
+                    MenuRow::new(name.clone()),
+                    selected,
                     Self::action(cx, move |a, _, cx| {
                         a.change_field("labels", json!(next), cx)
                     }),
@@ -403,16 +435,7 @@ impl Desktop {
                     a.view.product.issue.edits.label = Some(input);
                 }),
             );
-            tags = tags.child(
-                div()
-                    .flex_none()
-                    .rounded_full()
-                    .id("labels-menu")
-                    .role(Role::Group)
-                    .aria_label(self.tr("Change labels", "라벨 바꾸기"))
-                    .child(menu)
-                    .probe("dropdown-menu-trigger"),
-            );
+            tags = tags.child(menu);
         }
         let mut out = col().child(tags.probe("v-tags"));
         if let Some(input) = self.view.product.issue.edits.label.clone() {
@@ -471,7 +494,12 @@ impl Desktop {
                     Some(if text.is_empty() { label.into() } else { text }),
                     None,
                 )))
-                .child(control(add, self.theme(), ButtonVariant::Outline, "button"))
+                .child(control(
+                    add,
+                    self.theme().customize(|t| t.card = t.muted),
+                    ButtonVariant::Outline,
+                    "button",
+                ))
                 .probe("v-new-label");
             out = out.child(form);
         }

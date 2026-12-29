@@ -2,15 +2,41 @@ use super::*;
 use issue::{icon_size, issue_scroll, phone, small_size};
 
 impl Desktop {
-    fn issue_row(&self, i: &IssueItem, room: bool, narrow: bool, cx: &Cx) -> AnyElement {
+    fn issue_row(
+        &self,
+        i: &IssueItem,
+        room: bool,
+        narrow: bool,
+        w: &mut Window,
+        cx: &mut Cx,
+    ) -> AnyElement {
         let c = self.palette();
         let quiet = || div().ty(QUIET).text_color(c.sub).min_w_0().truncate();
         let name = div().min_w_0().font_weight(FontWeight::SEMIBOLD).truncate();
+        let hover = w.use_keyed_state(SharedString::from(format!("hover-{}", i.id)), cx, |_, _| {
+            (false, 0f32, 0f32, std::time::Instant::now())
+        });
+        let tint = hover.update(cx, |(over, from, shown, start), cx| {
+            let target = f32::from(*over || i.current);
+            let t = if cx.reduce_motion() {
+                1.
+            } else {
+                charlotte_gpui::motion::cubic_bezier(
+                    start.elapsed().as_secs_f32() / 0.09,
+                    [0.25, 0.1, 0.25, 1.],
+                )
+            };
+            *shown = *from + (target - *from) * t;
+            if t < 1. && *from != target {
+                w.request_animation_frame();
+            }
+            *shown
+        });
         let mut d = row()
             .gap(px(S3))
             .px(px(S3))
             .rounded(px(R2))
-            .when(i.current, |d| d.bg(c.muted))
+            .when(tint > 0., |d| d.bg(c.muted.opacity(tint)))
             .child(status(&i.status, c, false));
         if narrow {
             // [aria-hidden]:last-child wins over .v-avatar, keeping the worker
@@ -52,11 +78,23 @@ impl Desktop {
                 .flex_none()
                 .into_any_element()
         };
-        link(d.child(worker), &i.href, format!("all-issue-{}", i.id), cx)
+        let child = link(d.child(worker), &i.href, format!("all-issue-{}", i.id), cx)
             .aria_selected(i.current)
             .aria_label(format!("#{} {} {}", i.number, i.title, i.state))
-            .hover(move |s| s.bg(c.muted))
-            .probe("v-row")
+            .on_hover(move |on, _, cx| {
+                hover.update(cx, |(over, from, shown, start), cx| {
+                    *over = *on;
+                    *from = *shown;
+                    *start = std::time::Instant::now();
+                    cx.notify();
+                });
+            })
+            .probe("v-row");
+        motion::Position {
+            key: format!("row-{}", i.id).into(),
+            child,
+        }
+        .into_any_element()
     }
 
     fn ask(&self, item: &Waiting, now: i64, w: &mut Window, cx: &mut Cx) -> AnyElement {
@@ -79,8 +117,10 @@ impl Desktop {
             Some(i) => format!("#{} {}", i.number, i.title),
             None => self.tr("Open the conversation", "대화 열기").into(),
         };
+        let target = quiet().when(phone(w), |d| d.min_w(px(44.)).py(px(S3)).my(px(-S3)));
         let line = col()
             .flex_1()
+            .h(px(2. * QUIET.1))
             .child(
                 sender
                     .h(px(20.))
@@ -88,7 +128,7 @@ impl Desktop {
                     .probe("v-quiet"),
             )
             .child(
-                link(quiet(), &item.href, format!("ask-{}", item.id), cx).words("v-quiet", title),
+                link(target, &item.href, format!("ask-{}", item.id), cx).words("v-quiet", title),
             );
         let mut card = col()
             .items_start()
@@ -123,11 +163,10 @@ impl Desktop {
                 .bg(c.bg)
                 .ty(TINY)
                 .font_family(MONO)
-                .whitespace_nowrap()
+                .whitespace_normal()
                 .id("code")
                 .focusable()
                 .tab_stop(true)
-                .overflow_x_scroll()
                 .child(conversation::selectable(code.clone().into()))
                 .probe("v-code");
             card = card.child(pre);
@@ -139,26 +178,28 @@ impl Desktop {
             let id = item.id.clone();
             let retry = Button::new("retry")
                 .size(small_size(w))
-                .label(self.tr("Retry", "다시 시도"))
+                .aria_label(self.tr("Retry", "다시 시도"))
+                .child(
+                    div()
+                        .ty((13., 20., 500.))
+                        .child(self.tr("Retry", "다시 시도")),
+                )
                 .on_click(cx.listener(move |a, _, _, cx| a.reply(&id, "retry", cx)));
             card = card.child(control(
                 retry,
-                self.theme(),
+                self.theme().customize(|t| t.card = t.background),
                 ButtonVariant::Outline,
                 "button",
             ));
         }
-        if !item.replies.is_empty() {
-            card = card.child(self.waiting_replies(&item.id, &item.replies, w, cx));
-        }
-        if let Some(feedback) = &item.feedback {
-            card = card.child(
-                div()
-                    .ty(QUIET)
-                    .text_color(c.sub)
-                    .words("v-quiet", feedback.clone()),
-            );
-        }
+        card = card.children(self.answer(
+            &item.id,
+            &item.replies,
+            item.feedback.as_deref(),
+            true,
+            w,
+            cx,
+        ));
         card.probe("v-ask")
     }
 
@@ -306,6 +347,7 @@ impl Desktop {
                 .child(self.segments(None, group_by_room, w, cx))
                 .probe("v-line");
             let mut all = col().child(head);
+            let mut groups = col();
             for (i, g) in p.groups.iter().filter(|g| !g.items.is_empty()).enumerate() {
                 let header = div()
                     .ty(TINY)
@@ -313,16 +355,20 @@ impl Desktop {
                     .px(px(S3))
                     .pb(px(S1))
                     .words("h3", format!("{} {}", g.label, g.items.len()));
-                let group = col()
-                    .when(i > 0, |d| d.mt(px(S4)))
-                    .child(header)
+                groups = groups
+                    .when(i > 0, |d| d.child(div().flex_none().h(px(S4))))
+                    .child(motion::Position {
+                        key: format!("group-{}", g.id).into(),
+                        child: header,
+                    })
                     .children(
                         g.items
                             .iter()
-                            .map(|issue| self.issue_row(issue, !group_by_room, narrow, cx)),
-                    )
-                    .probe("v-group");
-                all = all.child(group);
+                            .map(|issue| self.issue_row(issue, !group_by_room, narrow, w, cx)),
+                    );
+            }
+            if has_groups {
+                all = all.child(groups.probe("v-groups"));
             }
             if !has_groups {
                 all = all.child(quiet(self.tr("No issues yet.", "아직 이슈가 없습니다.")));

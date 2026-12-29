@@ -26,7 +26,9 @@ pub fn install(mut app: Desktop, window: &mut Window, cx: &mut Cx) -> Desktop {
         return app;
     }
     timing(window, cx);
-    cx.set_reduce_motion(false);
+    if env::var_os("AKAITO_XVFB_FRAMES").is_some() {
+        product::start_frames();
+    }
     let view = &mut app.view;
     view.ready = true;
     view.route.department = Some(DEPT);
@@ -134,16 +136,65 @@ pub fn install(mut app: Desktop, window: &mut Window, cx: &mut Cx) -> Desktop {
             last_wakeup: None,
         },
     );
+    // A second department and issue exercise the real route transitions.
+    let mut second = view.data.homes[&DEPT].clone();
+    let department = &mut second.department;
+    department.id = Uuid::from_u128(8);
+    department.name = "Documentation".into();
+    department.coordinator.id = Uuid::from_u128(9);
+    department.coordinator.department_id = Some(department.id);
+    department.coordinator.name.clone_from(&department.name);
+    department.active_runs = 0;
+    second.thread.attempts.items.clear();
+    let message = &mut second.thread.messages.items[0];
+    message.id = Uuid::new_v4();
+    message.actor = department.coordinator.clone();
+    message.body = "The release notes are ready.".into();
+    view.data.index.departments.push(department.clone());
+    view.data.homes.insert(department.id, second);
+    for (id, dept) in [(10, DEPT), (11, Uuid::from_u128(8))] {
+        let mut issue = view.data.index.issues[0].clone();
+        issue.department_id = dept;
+        issue
+            .department_name
+            .clone_from(&view.data.homes[&dept].department.name);
+        issue.id = Uuid::from_u128(id);
+        issue.number = if dept == DEPT { 2 } else { 3 };
+        issue.title = "Update release notes".into();
+        if dept == DEPT {
+            issue.worker = Some(Actor {
+                id: Uuid::from_u128(15),
+                name: "Juniper".into(),
+                kind: "worker".into(),
+                department_id: Some(dept),
+            });
+        }
+        issue.status = "in_review".into();
+        view.data.index.issues.push(issue);
+    }
     app
 }
 
 pub fn detail(app: &mut Desktop) {
-    if app.view.route.issue == Some(ISSUE) && !app.view.data.details.contains_key(&ISSUE) {
+    if let Some(id) = app.view.route.issue
+        && !app.view.data.details.contains_key(&id)
+    {
+        let Some(issue) = app
+            .view
+            .data
+            .index
+            .issues
+            .iter()
+            .find(|i| i.id == id)
+            .cloned()
+        else {
+            return;
+        };
         let data = &mut app.view.data;
         data.details.insert(
-            ISSUE,
+            id,
             Detail {
-                issue: data.index.issues[0].clone(),
+                issue,
                 body: "Check the columns and header.".into(),
                 repository: data.index.departments[0].repository.clone(),
                 branch: None,
@@ -153,21 +204,17 @@ pub fn detail(app: &mut Desktop) {
     }
 }
 
-pub fn send(app: &mut Desktop, issue: bool, text: &str) {
+pub fn send(app: &mut Desktop, issue: bool, text: &str, cx: &mut Cx) -> Uuid {
     if env::var_os("AKAITO_XVFB_FRAMES").is_some() {
         println!("sent {}", json!(text));
     }
-    let view = &mut app.view;
-    let thread = if issue {
-        &mut view.data.details.get_mut(&ISSUE).unwrap().thread
-    } else {
-        &mut view.data.homes.get_mut(&DEPT).unwrap().thread
-    };
-    thread.messages.items.push(Message {
-        id: Uuid::new_v4(),
+    let route = app.view.route;
+    let id = Uuid::new_v4();
+    let message = Message {
+        id,
         actor: human(),
         body: text.into(),
-        created_at: 102,
+        created_at: now(),
         delivery: "none".into(),
         mentions: vec![],
         addressed_to: vec![],
@@ -180,11 +227,56 @@ pub fn send(app: &mut Desktop, issue: bool, text: &str) {
         delivery_run_id: None,
         kind: "comment".into(),
         stream: None,
-    });
+    };
+    // The POST receipt precedes the snapshot containing the saved prompt.
+    cx.spawn(async move |this, cx| {
+        cx.background_executor()
+            .timer(Duration::from_millis(480))
+            .await;
+        let _ = this.update(cx, |app, cx| {
+            let data = &mut app.view.data;
+            let thread = if issue {
+                &mut data.details.get_mut(&route.issue.unwrap()).unwrap().thread
+            } else {
+                &mut data
+                    .homes
+                    .get_mut(&route.department.unwrap())
+                    .unwrap()
+                    .thread
+            };
+            thread.messages.items.push(message);
+            cx.notify();
+        });
+    })
+    .detach();
+    id
 }
 
 pub fn key(app: &mut Desktop, key: &str, _w: &mut Window, cx: &mut Cx) -> bool {
+    if key == "f4" {
+        app.navigate(Route {
+            department: Some(DEPT),
+            ..Default::default()
+        });
+    }
     let view = &mut app.view;
+    if key == "f4" {
+        let Some(home) = view.data.homes.remove(&DEPT) else {
+            return false;
+        };
+        view.data.progress.get_mut(&RUN).unwrap().events.clear();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(360))
+                .await;
+            let _ = this.update(cx, |app, cx| {
+                app.view.data.homes.insert(DEPT, home);
+                cx.notify();
+            });
+        })
+        .detach();
+        return true;
+    }
     let Some(home) = view.data.homes.get_mut(&DEPT) else {
         return false;
     };
@@ -199,19 +291,38 @@ pub fn key(app: &mut Desktop, key: &str, _w: &mut Window, cx: &mut Cx) -> bool {
                 view.expanded.insert(RUN);
             }
         }
+        "f12" => {
+            progress.events.push(Event {seq:progress.events.len() as u64+1,event:Step::TextDelta{text:"The first words".into()}});
+            // Rebuild the complete data snapshot through thinking, typing and
+            // the last streamed prefix. The renderer uses live_screen as usual.
+            cx.spawn(async move |this,cx| {
+                for _ in 0..24 {
+                    cx.background_executor().timer(Duration::from_millis(150)).await;
+                    if this.update(cx,|app,cx|{
+                        let mut snapshot=app.view.data.clone();
+                        snapshot.index.issues[0].updated_at+=1;
+                        app.view.data=snapshot;
+                        cx.notify();
+                    }).is_err() {break}
+                }
+            }).detach();
+        }
         "f3" => progress.events.push(Event {
             seq: progress.events.len() as u64 + 1,
             event: Step::TextDelta {
-                text: "Write the updated schema and copy the export. ".into(),
+                text: " and the updated schema for the export. Check all the headings and copy the new export into the report. ".into(),
             },
         }),
         "f5" => {
-            let progress = view.data.progress.get_mut(&RUN).unwrap();
-            let run = &mut home.thread.attempts.items[0];
-            run.status = "waiting_approval".into();
+            let mut run=home.thread.attempts.items[0].clone();
+            run.id=Uuid::from_u128(16);
+            run.status="waiting_approval".into();
+            run.created_at=now();
+            home.thread.attempts.items.push(run.clone());
+            let progress=view.data.progress.entry(run.id).or_default();
             progress.approvals.push(Approval {
                 id: Uuid::new_v4(),
-                run_id: RUN,
+                run_id: run.id,
                 actor_id: run.actor.id,
                 department_id: DEPT,
                 issue_id: None,
@@ -227,38 +338,75 @@ pub fn key(app: &mut Desktop, key: &str, _w: &mut Window, cx: &mut Cx) -> bool {
             });
         }
         "f6" => {
-            if let Some(request) = progress.approvals.first_mut() {
+            let run=home.thread.attempts.items.last_mut().unwrap();
+            if let Some(request) = view.data.progress.entry(run.id).or_default().approvals.first_mut() {
                 request.decision = Some("deny".into());
                 request.decided_by = Some(human().id);
                 request.allowed = Some(false);
             }
-            home.thread.attempts.items[0].status = "running".into();
+            run.status = "running".into();
         }
         "f7" => {
             let value = !cx.reduce_motion();
             cx.set_reduce_motion(value)
         }
         "f8" => {
+            let issue=&view.data.index.issues[0];
+            let lead=&home.department.coordinator;
+            view.calls=Some(CallHistory{ items:(1..=3).rev().map(|i|AgentCall{
+                id:i.to_string(), message_id:Uuid::new_v4(), exchange_id:RUN,
+                sender:CallActor{id:Uuid::from_u128(15),name:"Juniper".into(),kind:"worker".into()},
+                target:Some(CallActor{id:lead.id,name:lead.name.clone(),kind:lead.kind.clone()}),
+                issue:CallIssue{id:ISSUE, number:issue.number as i64, title:issue.title.clone()},
+                body:format!("Checked export section {i}."), mentions:vec![],
+                state:CallState::Delivered,created_at:110+i,
+            }).collect(), ..Default::default()});
+        }
+        "insert" => {
             let mut notice = home.thread.messages.items[0].clone();
             notice.id = Uuid::new_v4();
             notice.actor.kind = "system".into();
             notice.actor.name = "Akaito".into();
+            notice.kind = "notice".into();
             notice.body.clear();
             notice.linked_issue_id = Some(ISSUE);
             notice.created_at = 103;
             home.thread.messages.items.push(notice);
         }
         "f9" | "f10" => {
-            let range = if key == "f9" { 1..30 } else { 104..105 };
+            let range = if key == "f9" {
+                1..30
+            } else if home.thread.messages.items.last().is_some_and(|m|m.actor.kind=="human") {
+                let now = now();
+                now..now+1
+            } else {
+                104..105
+            };
+            let mut messages=Vec::new();
             for created_at in range {
                 let mut message = home.thread.messages.items[0].clone();
                 message.id = Uuid::new_v4();
-                message.body = format!("Result for part {created_at}");
+                message.body = if created_at>104 {"Review complete.".into()} else {format!("Result for part {created_at}")};
                 message.created_at = created_at;
-                home.thread.messages.items.push(message);
+                messages.push(message);
+            }
+            if key=="f9" {
+                home.thread.messages.items.splice(0..0,messages);
+            } else {
+                home.thread.messages.items.extend(messages);
             }
         }
         "f11" => {
+            let mut saved = home.thread.messages.items[0].clone();
+            saved.id = Uuid::new_v4();
+            saved.kind = "result".into();
+            saved.run_id = Some(RUN);
+            saved.body = progress.events.iter().filter_map(|e| match &e.event {
+                Step::TextDelta{text}=>Some(text.as_str()), _=>None
+            }).collect();
+            saved.body.push_str("Saved.");
+            saved.created_at=120;
+            home.thread.messages.items.push(saved);
             home.thread.attempts.items[0].status = "succeeded".into();
             home.department.active_runs = 0;
             view.data.index.departments[0].active_runs = 0;

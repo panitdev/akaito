@@ -46,6 +46,7 @@ impl<T: Styled + IntoElement> Probe for T {}
 // Inline mentions are painted as runs in a single selectable paragraph.
 // Observe the same shaped runs, without adding a child to the layout.
 pub(super) fn inline_mentions(
+    name: &'static str,
     text: StyledText,
     value: &SharedString,
     highlights: Vec<(std::ops::Range<usize>, HighlightStyle)>,
@@ -59,10 +60,14 @@ pub(super) fn inline_mentions(
                 continue;
             };
             let mut resolved = Style::default();
-            resolved.refine(&StyleRefinement::default().font_weight(weight));
+            let mut run = StyleRefinement::default().font_weight(weight);
+            if let Some(color) = style.color {
+                run = run.text_color(color);
+            }
+            resolved.refine(&run);
             child = capture::Measured {
                 child,
-                name: "v-mention",
+                name,
                 style: Box::new(resolved),
                 value: Some(SharedString::from(value[range.clone()].to_owned())),
                 layout: Some(layout.clone()),
@@ -74,7 +79,7 @@ pub(super) fn inline_mentions(
     }
     #[cfg(not(feature = "specimen"))]
     {
-        let _ = (value, highlights);
+        let _ = (name, value, highlights);
         text.into_any_element()
     }
 }
@@ -86,15 +91,35 @@ pub mod capture {
     use std::{cell::RefCell, collections::HashMap};
     #[derive(Default)]
     struct Frame {
-        seen: HashMap<&'static str, usize>,
-        nodes: Vec<Value>,
+        nodes: Vec<(&'static str, Value)>,
     }
     thread_local! {static FRAME:RefCell<Option<Frame>>=const{RefCell::new(None)};}
+    thread_local! {static RECORDING:RefCell<Option<std::fs::File>>=const{RefCell::new(None)};}
+    pub(crate) fn start_frames() {
+        let out = std::path::PathBuf::from(std::env::var_os("AKAITO_XVFB_FRAMES").unwrap());
+        let file = std::fs::File::create(out.join("frames.jsonl")).unwrap();
+        RECORDING.set(Some(file));
+        start();
+    }
     pub fn start() {
         FRAME.set(Some(Frame::default()))
     }
     pub fn snapshot() -> Vec<Value> {
-        FRAME.with_borrow(|f| f.as_ref().unwrap().nodes.clone())
+        FRAME.with_borrow(|f| {
+            let mut seen = HashMap::<_, usize>::new();
+            f.as_ref()
+                .unwrap()
+                .nodes
+                .iter()
+                .map(|(name, node)| {
+                    let index = seen.entry(name).or_default();
+                    let mut node = node.clone();
+                    node["key"] = json!(format!("{name}[{index}]"));
+                    *index += 1;
+                    node
+                })
+                .collect()
+        })
     }
 
     pub struct Measured {
@@ -108,6 +133,79 @@ pub mod capture {
     fn channels(color: Hsla) -> [u8; 4] {
         let c = color.to_rgb();
         [c.r, c.g, c.b, c.a].map(|x| (255. * x).round() as u8)
+    }
+    // BoundsObserver callbacks run during the actual paint of Charlotte
+    // parts which have no public child slot. The caller supplies only the
+    // presentation it passed to Charlotte and the observed window bounds.
+    pub(crate) fn observed(
+        name: &'static str,
+        b: Bounds<Pixels>,
+        style: StyleRefinement,
+        value: Option<String>,
+    ) {
+        FRAME.with_borrow_mut(|frame| {
+            let Some(f) = frame else {
+                return;
+            };
+            if b.size.width <= px(1.) || b.size.height <= px(1.) {
+                return;
+            }
+            let mut node = json!({
+                "x": f32::from(b.left()), "y": f32::from(b.top()),
+                "w": f32::from(b.size.width), "h": f32::from(b.size.height)
+            });
+            let mut s = Style::default();
+            s.refine(&style);
+            let rem = px(16.);
+            let mut text = TextStyle::default();
+            text.refine(&s.text);
+            presentation(&mut node, &s, b, rem);
+            if name == "icon" || value.is_some() {
+                node["color"] = json!(channels(text.color));
+            }
+            if let Some(value) = value {
+                let decimal = |x: f32| Value::Number(x.to_string().parse().unwrap());
+                node["size"] = decimal(text.font_size.to_pixels(rem).into());
+                node["weight"] = json!(text.font_weight.0);
+                node["line"] = decimal(text.line_height.to_pixels(text.font_size, rem).into());
+                node["mono"] = json!(text.font_family.contains("Mono"));
+                let pad = s
+                    .padding
+                    .to_pixels(size(b.size.width.into(), b.size.height.into()), rem);
+                let lines = ((b.size.height - pad.top - pad.bottom)
+                    / text.line_height.to_pixels(text.font_size, rem))
+                .round() as usize;
+                node["lines"] = json!(lines.max(1));
+                node["text"] = json!(value.split_whitespace().collect::<Vec<_>>().join(" "));
+            }
+            f.nodes.push((name, node));
+        });
+    }
+    fn presentation(node: &mut Value, s: &Style, b: Bounds<Pixels>, rem: Pixels) {
+        if let Some(bg) = s
+            .background
+            .as_ref()
+            .and_then(Fill::color)
+            .and_then(|bg| bg.as_solid())
+            .filter(|bg| bg.a > 0.)
+        {
+            node["background"] = json!(channels(bg));
+        }
+        let border = f32::from(s.border_widths.top.to_pixels(rem));
+        if border > 0.
+            && let Some(color) = s.border_color
+        {
+            let [r, g, b, a] = channels(color);
+            node["border"] = json!([border, r, g, b, a]);
+        }
+        let r = s.corner_radii.to_pixels(rem);
+        if r.top_left > px(0.) {
+            let cap = b.size.width.min(b.size.height) / 2.;
+            node["radius"] = json!(
+                [r.top_left, r.top_right, r.bottom_right, r.bottom_left]
+                    .map(|x| f32::from(x.min(cap)))
+            );
+        }
     }
     impl Measured {
         fn record(&self, b: Bounds<Pixels>, w: &Window, f: &mut Frame) {
@@ -132,9 +230,18 @@ pub mod capture {
                         bottom = bottom.max(p.y);
                     }
                 }
+                // An inline span occupies the font's ascent and descent
+                // inside its line box, including on wrapped lines.
+                let mut style = w.text_style();
+                style.refine(&self.style.text);
+                let font = w.text_system().resolve_font(&style.font());
+                let size = style.font_size.to_pixels(w.rem_size());
+                let height = w.text_system().ascent(font, size).round()
+                    + w.text_system().descent(font, size).abs().round();
+                let leading = (layout.line_height() - height) / 2.;
                 Bounds::from_corners(
-                    point(left, top),
-                    point(right, bottom + layout.line_height()),
+                    point(left, top + leading),
+                    point(right, bottom + leading + height),
                 )
             } else {
                 b
@@ -143,36 +250,10 @@ pub mod capture {
             if shown.size.width <= px(1.) || shown.size.height <= px(1.) {
                 return;
             }
-            let n = f.seen.entry(self.name).or_default();
-            let key = format!("{}[{}]", self.name, n);
-            *n += 1;
             let rem = w.rem_size();
             let s = &self.style;
-            let mut node = json!({"key":key,"x":f32::from(b.origin.x),"y":f32::from(b.origin.y),"w":f32::from(b.size.width),"h":f32::from(b.size.height)});
-            if let Some(bg) = s
-                .background
-                .as_ref()
-                .and_then(Fill::color)
-                .and_then(|bg| bg.as_solid())
-                .filter(|bg| bg.a > 0.)
-            {
-                node["background"] = json!(channels(bg));
-            }
-            let border = f32::from(s.border_widths.top.to_pixels(rem));
-            if border > 0.
-                && let Some(color) = s.border_color
-            {
-                let [r, g, b, a] = channels(color);
-                node["border"] = json!([border, r, g, b, a]);
-            }
-            let r = s.corner_radii.to_pixels(rem);
-            if r.top_left > px(0.) {
-                let cap = b.size.width.min(b.size.height) / 2.;
-                node["radius"] = json!(
-                    [r.top_left, r.top_right, r.bottom_right, r.bottom_left]
-                        .map(|x| f32::from(x.min(cap)))
-                );
-            }
+            let mut node = json!({"x":f32::from(b.origin.x),"y":f32::from(b.origin.y),"w":f32::from(b.size.width),"h":f32::from(b.size.height)});
+            presentation(&mut node, s, b, rem);
             let mut text = w.text_style();
             text.refine(&s.text);
             if self.name == "icon" || self.value.is_some() {
@@ -201,7 +282,7 @@ pub mod capture {
                 node["line"] = decimal(line);
                 node["mono"] = json!(text.font_family.contains("Mono"));
             }
-            f.nodes.push(node);
+            f.nodes.push((self.name, node));
         }
     }
     impl Element for Measured {
@@ -251,7 +332,34 @@ pub mod capture {
                     self.record(b, w, f)
                 }
             });
-            self.child.paint(w, cx)
+            self.child.paint(w, cx);
+            // The popup paints over the log last. In reading order its
+            // options precede the recipient and the text they complete.
+            if self.name == "v-mentions" {
+                FRAME.with_borrow_mut(|frame| {
+                    let Some(frame) = frame else { return };
+                    let nodes = &mut frame.nodes;
+                    if let Some(start) = nodes.iter().rposition(|(name, _)| *name == "v-mentions")
+                        && let Some(form) = nodes[..start]
+                            .iter()
+                            .rposition(|(name, _)| *name == "v-box")
+                    {
+                        nodes[form..].rotate_left(start - form);
+                    }
+                });
+            }
+            if self.name == "v-frame" {
+                RECORDING.with_borrow_mut(|file| {
+                    use std::io::Write;
+                    if let Some(file) = file {
+                        let now = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .unwrap()
+                            .as_millis();
+                        writeln!(file, "{}", json!([now, snapshot()])).unwrap();
+                    }
+                });
+            }
         }
     }
 }

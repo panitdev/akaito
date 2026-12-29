@@ -158,26 +158,12 @@ pub fn run(cx: &mut App) -> bool {
                             "rooms+account" => Some("v-account"),
                             "room+to" => Some("v-to"),
                             "issue+status" => Some("v-choice"),
-                            "issue+confirm" => Some("v-replies"),
+                            "issue+confirm" => Some("dialog-trigger"),
                             _ => None,
                         };
                         if let Some(target) = control {
                             let nodes = capture::snapshot();
-                            let mut selected = nodes
-                                .iter()
-                                .skip_while(|e| e["key"] != format!("{target}[0]"));
-                            let mut center = selected.next();
-                            if target == "v-replies"
-                                && let Some(p) = handle.get().unwrap().read_with(cx, |a, _| {
-                                    a.view.product.screen.as_ref().unwrap().page.clone()
-                                })
-                            {
-                                let confirm =
-                                    p.actions.iter().position(|r| r.confirm.is_some()).unwrap();
-                                center = selected
-                                    .filter(|e| e["key"].as_str().unwrap().starts_with("button["))
-                                    .nth(confirm);
-                            }
+                            let center = nodes.iter().find(|e| e["key"] == format!("{target}[0]"));
                             if let Some(node) = center {
                                 let n = |key: &str| px(node[key].as_f64().unwrap() as f32);
                                 let position = point(n("x") + n("w") / 2., n("y") + n("h") / 2.);

@@ -1,9 +1,15 @@
 use super::*;
 use charlotte_gpui::{
     TextareaState, Theme,
-    labs::{AgentChat, ChatScrollHandle, StreamText},
+    labs::{AgentChat, AgentReply, BubbleStyle, ChatComposer, ChatStyle},
 };
-use std::{cell::Cell, rc::Rc, time::Duration};
+use gpui_component::ElementExt;
+use std::{
+    cell::Cell,
+    collections::HashSet,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 fn body_text(parts: &[TextPart]) -> String {
     parts
@@ -17,28 +23,54 @@ fn body_text(parts: &[TextPart]) -> String {
 
 // AgentChat takes a bounded pixel height. Give the native control the full
 // flex slot during prepaint, even on the first frame of a pane transition.
-fn fit_log(log: AgentChat, width: Entity<Cell<f32>>) -> AnyElement {
+fn fit_log(log: AgentChat, before: Rc<Cell<Bounds<Pixels>>>) -> AnyElement {
+    // AgentChat sizes the user label at .875rem. Scope that scale to
+    // its tree, and keep the web's pixel insets and line boxes.
+    let rem = Some(px(BODY.0 / 0.875));
     canvas(
         move |bounds, w, cx| {
-            let available = f32::from(bounds.size.width);
-            if width.read(cx).replace(available) != available {
-                w.request_animation_frame();
-            }
             let mut panel = log.height(bounds.size.height.into()).into_any_element();
-            panel.prepaint_as_root(
-                bounds.origin,
-                bounds.size.map(AvailableSpace::Definite),
-                w,
-                cx,
-            );
+            w.with_rem_size(rem, |w| {
+                panel.prepaint_as_root(
+                    bounds.origin,
+                    bounds.size.map(AvailableSpace::Definite),
+                    w,
+                    cx,
+                )
+            });
             panel
         },
-        |_, mut panel, w, cx| panel.paint(w, cx),
+        move |bounds, mut panel, w, cx| {
+            let _ = (bounds, &before);
+            #[cfg(feature = "specimen")]
+            {
+                let mut log = bounds;
+                log.size.height = before.get().top() - bounds.top();
+                probe::capture::observed("v-log", log, StyleRefinement::default(), None);
+            }
+            w.with_rem_size(rem, |w| panel.paint(w, cx));
+        },
     )
     .flex_1()
     .min_h_0()
     .w_full()
-    .probe("v-log")
+    .into_any_element()
+}
+
+fn bubble_padding() -> Edges<Pixels> {
+    Edges {
+        left: px(S4),
+        right: px(S4),
+        ..px(S3).into()
+    }
+}
+
+#[cfg(feature = "specimen")]
+struct ChatBounds {
+    before: Rc<Cell<Bounds<Pixels>>>,
+    after: Rc<Cell<Bounds<Pixels>>>,
+    note: Rc<Cell<Bounds<Pixels>>>,
+    prompts: std::collections::HashMap<ElementId, String>,
 }
 
 fn foot(phone: bool) -> Div {
@@ -110,17 +142,7 @@ impl Desktop {
                     .probe("v-card"),
             );
         }
-        if !m.replies.is_empty() {
-            items.push(self.replies(&m.id, &m.replies, w, cx));
-        }
-        if let Some(text) = &m.feedback {
-            items.push(
-                div()
-                    .ty(QUIET)
-                    .text_color(c.sub)
-                    .words("v-quiet", text.clone()),
-            );
-        }
+        items.extend(self.answer(&m.id, &m.replies, m.feedback.as_deref(), false, w, cx));
         if let Some(text) = &m.problem {
             items.push(self.issue_problem("message", text));
         }
@@ -135,7 +157,7 @@ impl Desktop {
         items
     }
 
-    fn agent_message(&self, m: &Message, w: &mut Window, cx: &mut Cx) -> AnyElement {
+    fn agent_message(&self, m: &Message, fresh: bool, w: &mut Window, cx: &mut Cx) -> AnyElement {
         let c = self.palette();
         let agents =
             m.to.iter()
@@ -169,7 +191,9 @@ impl Desktop {
             title.push_str(&format!(" {label}"));
             by = by.child(
                 link(
-                    row().h(px(15.)).underline(),
+                    row().h(px(15.)).underline().when(issue::phone(w), |d| {
+                        d.h(px(44.)).min_w(px(44.)).my(px(-12.))
+                    }),
                     &i.href,
                     format!("source-{}", m.id),
                     cx,
@@ -187,40 +211,109 @@ impl Desktop {
                 None,
             )
         };
+        // Charlotte invokes the renderer when the first paced prefix is
+        // actually shown. Cards follow that instant, even across a save.
+        let (animated, answered) = w
+            .use_keyed_state(
+                SharedString::from(format!("answered-{}", m.display_id())),
+                cx,
+                |_, cx| {
+                    (
+                        ((fresh && m.replies.is_empty()) || m.streaming) && !cx.reduce_motion(),
+                        Rc::new(Cell::new(None::<Instant>)),
+                    )
+                },
+            )
+            .read(cx)
+            .clone();
         let mut said = col().flex_1().items_start().gap(px(6.)).child(by);
         if !m.body.is_empty() || m.streaming {
-            let bubble = div()
-                .ty(BODY)
-                .min_w_0()
-                .max_w_full()
-                .px(px(S4))
-                .py(px(10.))
-                .rounded(px(R3))
-                .rounded_tl(px(6.))
-                .bg(c.muted);
-            let bubble = if m.streaming || m.body.iter().all(|p| matches!(p, TextPart::Text(_))) {
-                let text = body_text(&m.body);
-                let hint = self.tr("Thinking", "생각 중");
-                bubble.child(
-                    StreamText::new("reply", text)
-                        .streaming(m.streaming)
-                        .render_with_fades(move |value, highlights| Selectable {
-                            text: if value.is_empty() { hint.into() } else { value },
-                            highlights,
-                        }),
-                )
-            } else {
-                bubble.child(says(&m.body, c))
+            let text = rich_text(&m.body);
+
+            let corners = Corners {
+                top_left: px(6.),
+                ..px(R3).into()
             };
-            said = said.child(
-                div()
-                    .w_full()
-                    .max_w(px(560.))
-                    .flex()
-                    .child(bubble.probe("v-bubble")),
-            );
+            let started = answered.clone();
+            let reply = AgentReply::new("reply", (!text.text.is_empty()).then_some(text.text))
+                .theme(self.theme())
+                .fresh(animated)
+                .streaming(m.streaming)
+                .style(BubbleStyle {
+                    thinking: Some(c.sub.into()),
+                    background: Some(c.muted.into()),
+                    foreground: Some(c.ink.into()),
+                    padding: Some(bubble_padding()),
+                    width_fraction: 1.,
+                    max_width: Some(px(560.)),
+                    line_height: Some(px(21.)),
+                    corners,
+                })
+                .render_with_fades(move |value, fades| {
+                    if started.get().is_none() && !value.is_empty() {
+                        started.set(Some(Instant::now()));
+                    }
+                    let mentions = text
+                        .highlights
+                        .into_iter()
+                        .filter(|(r, _)| r.end <= value.len());
+                    Selectable {
+                        text: value.clone(),
+                        highlights: combine_highlights(mentions, fades).collect(),
+                    }
+                });
+            // The animated shell measures against its entire available
+            // line. Intrinsic sizing would lock it to the initial dots.
+            said = if animated {
+                said.child(div().w_full().child(reply))
+            } else {
+                said.child(
+                    div()
+                        .min_w_0()
+                        .max_w_full()
+                        .rounded(px(R3))
+                        .rounded_tl(px(6.))
+                        .child(reply)
+                        .probe("v-bubble"),
+                )
+            };
         }
-        let said = said.children(self.details(m, w, cx)).probe("v-said");
+        let mut details = self.details(m, w, cx);
+        if !cx.reduce_motion()
+            && animated
+            && m.replies.is_empty()
+            && !m.body.is_empty()
+            && (!m.issues.is_empty() || m.feedback.is_some())
+        {
+            let index = usize::from(m.code.is_some()) + usize::from(m.link.is_some());
+            let elapsed = answered
+                .get()
+                .map_or(0., |t| t.elapsed().as_secs_f32() * 1000. - 120.);
+            if elapsed < 260. {
+                w.request_animation_frame();
+                let opacity = charlotte_gpui::motion::cubic_bezier(
+                    (elapsed / 200.).clamp(0., 1.),
+                    [0.25, 0.1, 0.25, 1.],
+                );
+                let rise = 1.
+                    - charlotte_gpui::motion::cubic_bezier(
+                        (elapsed / 260.).clamp(0., 1.),
+                        [0.2, 0.78, 0.24, 1.],
+                    );
+                let count = usize::from(!m.issues.is_empty()) + usize::from(m.feedback.is_some());
+                for (offset, detail) in details.iter_mut().skip(index).take(count).enumerate() {
+                    let item = std::mem::replace(detail, div().into_any_element());
+                    *detail = div()
+                        .when(offset == 0 && !m.issues.is_empty(), |d| d.w_full())
+                        .relative()
+                        .top(px(6. * rise))
+                        .opacity(opacity)
+                        .child(item)
+                        .into_any_element();
+                }
+            }
+        }
+        let said = said.children(details).probe("v-said");
         let theirs = div()
             .flex()
             .min_w_0()
@@ -240,7 +333,8 @@ impl Desktop {
     fn exchange(
         &mut self,
         e: &Exchange,
-        scroll: &ChatScrollHandle,
+        handle: &charlotte_gpui::labs::ChatScrollHandle,
+        reading: Entity<bool>,
         w: &mut Window,
         cx: &mut Cx,
     ) -> AnyElement {
@@ -249,16 +343,18 @@ impl Desktop {
         let phone = issue::phone(w);
         let open = self.view.product.chat.exchanges.contains(&id);
         let t = self.travel(&format!("exchange-{id}"), f32::from(open), w, cx);
-        // Expanding an exchange is a reading action. Preserve the visible
-        // turn while its height changes instead of following the log's tail.
-        let last = w.use_keyed_state(SharedString::from(format!("fold-{id}")), cx, |_, _| {
-            Cell::new(t)
+        // Opening a transcript is a request to read it in place. Pin
+        // the reader for this expansion only, never for new replies.
+        let bookmark = w.use_keyed_state(SharedString::from(format!("read-{id}")), cx, |_, _| {
+            None::<charlotte_gpui::labs::ChatPosition>
         });
-        if last.read(cx).replace(t) != t
-            && let Some(position) = scroll.position()
-        {
-            scroll.restore(position);
+        if open && let Some(pos) = bookmark.read(cx).clone() {
+            handle.restore(pos);
+            if t >= 1. {
+                bookmark.update(cx, |pos, _| *pos = None);
+            }
         }
+        let scroll = handle.clone();
         let n = e.lines.len();
         let caption = if self.ko {
             format!("이야기 {n}개")
@@ -294,8 +390,11 @@ impl Desktop {
             .hover(move |s| s.bg(c.muted))
             .on_click(cx.listener(move |app, _, _, cx| {
                 let exchanges = &mut app.view.product.chat.exchanges;
-                if !exchanges.remove(&id) {
+                let opening = !exchanges.remove(&id);
+                reading.update(cx, |active, _| *active = opening);
+                if opening {
                     exchanges.insert(id.clone());
+                    bookmark.update(cx, |pos, _| *pos = scroll.position());
                 }
                 cx.notify();
             }))
@@ -331,7 +430,9 @@ impl Desktop {
                     .child(format!("→ {}", line.to.name))
                     .child(
                         link(
-                            row().h(px(15.)).underline(),
+                            row().h(px(15.)).underline().when(issue::phone(w), |d| {
+                                d.h(px(44.)).min_w(px(44.)).my(px(-12.))
+                            }),
                             &line.issue.href,
                             format!("exchange-{}", line.id),
                             cx,
@@ -399,10 +500,9 @@ impl Desktop {
             if let Some(l) = &n.link {
                 d = d.child(
                     link(
-                        row()
-                            .p(px(S2))
-                            .underline()
-                            .when(issue::phone(w), |d| d.min_h(px(44.))),
+                        row().p(px(S2)).underline().when(issue::phone(w), |d| {
+                            d.min_w(px(44.)).min_h(px(44.)).justify_center()
+                        }),
                         &l.href,
                         format!("notice-link-{}", n.id),
                         cx,
@@ -508,7 +608,16 @@ impl Desktop {
                     Animation::new(Duration::from_millis(1400)).repeat(),
                     move |d, t| {
                         let t = (t - i as f32 / 7.).rem_euclid(1.);
-                        d.opacity(0.35 + 0.65 * (1. - (t - 0.3).abs() / 0.3).max(0.))
+                        let ease =
+                            |v| charlotte_gpui::motion::cubic_bezier(v, [0.25, 0.1, 0.25, 1.]);
+                        let light = if t < 0.3 {
+                            ease(t / 0.3)
+                        } else if t < 0.6 {
+                            1. - ease((t - 0.3) / 0.3)
+                        } else {
+                            0.
+                        };
+                        d.opacity(0.35 + 0.65 * light)
                     },
                 ))
             };
@@ -527,7 +636,7 @@ impl Desktop {
         self.theme().customize(|t| {
             t.primary = if disabled { c.muted } else { c.ink }.into();
             t.primary_foreground = if disabled { c.sub } else { c.bg }.into();
-            t.card = c.bg.into();
+            t.card = gpui::transparent_black();
             t.border = c.line.into();
             t.ring = c.ink.into();
         })
@@ -556,7 +665,15 @@ impl Desktop {
         let c = self.palette();
         let phone = issue::phone(w);
         let key = format!("{stream}:{id}");
-        let field = self.chat_field(&key, &pane.composer, w, cx);
+        let editor_key = self
+            .view
+            .product
+            .chat
+            .editor_key
+            .as_deref()
+            .unwrap_or(&key)
+            .to_owned();
+        let field = self.chat_field(&editor_key, &pane.composer, w, cx);
         if stream == "room" {
             self.view.product.chat.room_draft = Some(field.clone());
         }
@@ -568,21 +685,107 @@ impl Desktop {
             .entry(key.clone())
             .or_default()
             .clone();
-        w.use_keyed_state(SharedString::from(format!("restore-{key}")), cx, |_, _| {
-            if !pane.items.is_empty()
-                && let Some(pos) = handle.position()
-            {
-                handle.restore(pos);
-            }
-        });
+        if !pane.items.is_empty() {
+            w.use_keyed_state(SharedString::from(format!("restore-{key}")), cx, |_, _| {
+                if let Some(pos) = handle.position() {
+                    handle.restore(pos);
+                }
+            });
+        }
         let first = w.use_keyed_state(SharedString::from(format!("first-{key}")), cx, |_, _| {
-            Cell::new(false)
+            None::<HashSet<String>>
         });
+        // A page can arrive after one or more empty polls. Remember the first
+        // actual timeline, not the day labels, loading state or older pages.
+        let initial = !pane.items.is_empty() && first.read(cx).is_none();
+        if initial {
+            first.update(cx, |known, _| {
+                *known = Some(
+                    pane.items
+                        .iter()
+                        .map(|i| i.display_id().to_owned())
+                        .collect(),
+                )
+            });
+        }
+        // An expansion alone is not a scroll away from the tail. As on
+        // the web, offer the jump again on a scroll or a new last item.
+        let tail = pane.items.last().map_or("", TimelineItem::display_id);
+        let reading = w.use_keyed_state(
+            SharedString::from(format!("reading-{key}-{tail}")),
+            cx,
+            |_, _| false,
+        );
+        let mut after_known = false;
         let mut log = AgentChat::new(
             SharedString::from(key.clone()),
             self.chat_theme(&pane.composer, &field, cx),
         )
-        .scroll_handle(&handle);
+        .scroll_handle(&handle)
+        .tail_motion(true)
+        .style(ChatStyle {
+            insets: Some(Edges {
+                top: px(S2),
+                bottom: px(S3),
+                left: px(if phone { S4 } else { S5 }),
+                right: px(if phone { S4 } else { S5 }),
+            }),
+            max_width: px(760.),
+            row_gap: Some(px(18.)),
+            top_fade: false,
+            jump: (!*reading.read(cx)).then_some(point(px(0.).into(), px(S3).into())),
+            selectable: true,
+            user: BubbleStyle {
+                background: Some(c.you.into()),
+                corners: Corners {
+                    bottom_right: px(6.),
+                    ..px(R3).into()
+                },
+                padding: Some(bubble_padding()),
+                foreground: Some(c.ink.into()),
+                width_fraction: 0.82,
+                max_width: Some(px(560.)),
+                line_height: Some(px(21.)),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        let before = Rc::new(Cell::new(Bounds::default()));
+        let after = Rc::new(Cell::new(Bounds::default()));
+        let note_bounds = Rc::new(Cell::new(Bounds::default()));
+        let origin = Rc::new(Cell::new(Point::default()));
+        let recipient = self.recipient(&pane.composer, w, cx);
+        let form_style = composer::style(c, w, recipient.is_some(), false);
+        log = log.composer_style(form_style);
+        #[cfg(feature = "specimen")]
+        {
+            let observer = self.editor_observer(
+                &editor_key,
+                &pane.composer,
+                form_style,
+                Some(ChatBounds {
+                    before: before.clone(),
+                    after: after.clone(),
+                    note: note_bounds.clone(),
+                    prompts: pane
+                        .items
+                        .iter()
+                        .filter_map(|item| match item {
+                            TimelineItem::Message(m) if m.from.kind == "human" => Some((
+                                ElementId::from(SharedString::from(m.id.clone())),
+                                body_text(&m.body),
+                            )),
+                            _ => None,
+                        })
+                        .collect(),
+                }),
+                cx,
+            );
+            log = log.observe_bounds(&observer);
+        }
+        if let Some(to) = recipient {
+            log = log.leading(to);
+        }
         if pane.items.is_empty() && pane.load.problem.is_none() {
             if pane.load.loading {
                 if let Some(loading) = self.load_indicator(
@@ -603,18 +806,15 @@ impl Desktop {
                 );
             }
         }
-        // AgentChat centers its rows at max-width 736px with 14px gutters.
-        // Only add the remainder of v-log's inset to Akaito-owned children.
-        let width = w.use_keyed_state(SharedString::from(format!("width-{key}")), cx, |_, _| {
-            Cell::new(0f32)
-        });
-        let native_gutter = ((width.read(cx).get() - 736.) / 2.).max(14.);
-        let desired_gutter = if phone { S4 } else { S5 };
-        let inset = (desired_gutter - native_gutter).max(0.);
         let mut day = None;
-        let mut previous = None;
         let mut previous_event = false;
         for item in &pane.items {
+            let known = first
+                .read(cx)
+                .as_ref()
+                .is_some_and(|set| set.contains(item.display_id()));
+            let fresh = after_known && !known;
+            after_known |= known;
             let at = match item {
                 TimelineItem::Message(m) => Some(m.at),
                 TimelineItem::Event(e) => Some(e.at),
@@ -629,8 +829,8 @@ impl Desktop {
                     day = Some(label.clone());
                     previous_event = false;
                     log = log.metadata(
-                        SharedString::from(format!("day-{at}")),
-                        div().px(px(inset)).child(
+                        SharedString::from(format!("day-{label}")),
+                        div().child(
                             div()
                                 .ty(QUIET)
                                 .text_color(c.sub)
@@ -638,21 +838,16 @@ impl Desktop {
                                 .words("v-day", label),
                         ),
                     );
-                    previous = Some(false);
                 }
             }
-            // Charlotte supplies 6px between custom turns and 16px after prompts.
-            // The v-log spacing includes those in the web's 18px separation.
             let event = matches!(item, TimelineItem::Event(_));
-            let gap = match previous {
-                Some(false) if event && previous_event => 0.,
-                Some(true) => 2.,
-                Some(false) => 12.,
-                None => 0.,
+            let gap = if event && previous_event {
+                S1 - 18.
+            } else {
+                0.
             };
             previous_event = event;
-            let custom = |content| div().ty(BODY).pt(px(gap)).px(px(inset)).child(content);
-            previous = Some(false);
+            let custom = |content| div().ty(BODY).mt(px(gap)).child(content);
             match item {
                 TimelineItem::Message(m) if m.from.kind == "human" => {
                     let agents: Vec<_> = m.to.iter().filter(|p| p.kind != "human").collect();
@@ -682,28 +877,67 @@ impl Desktop {
                         m.delivery.is_some(),
                     );
                     let details = self.details(m, w, cx);
-                    previous = Some(details.is_empty());
+                    // Keep a slot under the sent prompt. On receipt, its
+                    // details unfold without re-mounting the flying message.
+                    let slot = w.use_keyed_state(
+                        SharedString::from(format!("under-{}", m.id)),
+                        cx,
+                        |_, _| {
+                            (
+                                details.is_empty(),
+                                None::<Instant>,
+                                Rc::new(Cell::new(px(0.))),
+                            )
+                        },
+                    );
+                    let (shown, height) = slot.update(cx, |(empty, start, height), cx| {
+                        if *empty && !details.is_empty() {
+                            *start = Some(Instant::now());
+                        }
+                        *empty = details.is_empty();
+                        let shown = if cx.reduce_motion() {
+                            *start = None;
+                            1.
+                        } else {
+                            start.map_or(1., |t| motion::spring(t.elapsed()))
+                        };
+                        (shown, height.clone())
+                    });
+                    if shown < 1. {
+                        w.request_animation_frame();
+                    }
                     if !details.is_empty() {
-                        log = log.metadata(
-                            SharedString::from(format!("details-{}", m.id)),
-                            col()
-                                .gap(px(6.))
-                                .items_end()
-                                .children(details)
-                                .probe("v-mine"),
-                        );
+                        let under = col()
+                            .mt(px(-18.))
+                            .when(shown < 1., |d| {
+                                d.h(height.get() * shown).opacity(shown).overflow_hidden()
+                            })
+                            .on_children_prepainted(move |b, _, _| {
+                                if let Some(b) = b.first() {
+                                    height.set(b.size.height)
+                                }
+                            })
+                            .child(
+                                col()
+                                    .flex_none()
+                                    .pt(px(6.))
+                                    .gap(px(6.))
+                                    .items_end()
+                                    .children(details),
+                            );
+                        log = log.metadata(SharedString::from(format!("details-{}", m.id)), under);
                     }
                 }
                 TimelineItem::Message(m) => {
                     log = log.turn(
-                        SharedString::from(m.id.clone()),
-                        custom(self.agent_message(m, w, cx)),
+                        SharedString::from(m.display_id().to_owned()),
+                        custom(self.agent_message(m, fresh, w, cx)),
                     )
                 }
                 TimelineItem::Exchange(e) => {
                     log = log.metadata(
                         SharedString::from(e.id.clone()),
-                        custom(self.exchange(e, &handle, w, cx)),
+                        custom(self.exchange(e, &handle, reading.clone(), w, cx)),
                     )
                 }
                 TimelineItem::Event(e) => {
@@ -726,25 +960,49 @@ impl Desktop {
                 }
             }
         }
-        if !pane.items.is_empty() && !first.read(cx).replace(true) {
+        if initial {
             log = log.history_len(usize::MAX);
         }
-        let log = self.attach_composer(log, &field, &pane.composer, stream, cx);
-        // Charlotte owns the log and editor as a unit. Never put persistent
-        // controls into its history: they would become the scroll and send anchor.
-        let mut bottom = foot(phone)
+        if let Some(target) = self.view.flight_targets.remove(&key) {
+            log = log.flight_target(target);
+        }
+        if stream == "log" {
+            let edge = self.view.product.chat.footer.clone();
+            log = log.before_composer(
+                canvas(move |b, _, _| edge.set(b.top()), |_, _, _, _| {})
+                    .h(px(0.))
+                    .mt(px(-self.view.product.chat.rise))
+                    .flex_none(),
+            );
+        }
+        let measure = before.clone();
+        let mut top = foot(phone)
+            .pb(px(S2))
+            .ty(BODY)
             .child(self.live_line(&pane.live, cx))
             .children(self.conditions(&pane.load, w, cx));
         if let Some(problem) = &pane.composer.problem {
-            bottom = bottom.child(self.issue_problem("composer", problem));
+            top = top.child(self.issue_problem("composer", problem));
         }
-        let mut composer = col().flex_none();
-        if let Some(to) = self.recipient(&pane.composer, w, cx) {
-            composer = composer.child(row().child(to));
-        }
-        composer = composer.child(self.note(&pane.composer));
+        let anchor = origin.clone();
+        log = log.before_composer(top.on_prepaint(move |b, _, _| {
+            anchor.set(point(
+                b.left() + px(if phone { S3 } else { S5 }),
+                b.bottom(),
+            ));
+            measure.set(b);
+        }));
+        let log = self.attach_composer(log, &field, &pane.composer, stream, cx);
+        let note = foot(phone)
+            .child(
+                div()
+                    .on_prepaint(move |b, _, _| note_bounds.set(b))
+                    .child(self.note(&pane.composer)),
+            )
+            .on_prepaint(move |b, _, _| after.set(b));
         let editor = self.with_mentions(
-            grow().relative().child(fit_log(log, width)),
+            grow().relative().child(fit_log(log, before)),
+            origin,
             &field,
             &pane.composer,
             w,
@@ -753,6 +1011,12 @@ impl Desktop {
         grow()
             .relative()
             .id(SharedString::from(format!("chat-{key}")))
+            .on_scroll(cx.listener(move |_, _, _, cx| {
+                if *reading.read(cx) {
+                    reading.update(cx, |active, _| *active = false);
+                    cx.notify();
+                }
+            }))
             .role(Role::Region)
             .aria_label(if stream == "room" {
                 self.tr("Messages", "메시지")
@@ -761,8 +1025,78 @@ impl Desktop {
             })
             .children(self.earlier_for(&pane.load, stream, w, cx))
             .child(editor)
-            .child(bottom.child(composer).probe("v-foot"))
+            .child(note)
             .into_any_element()
+    }
+
+    #[cfg(feature = "specimen")]
+    fn editor_observer(
+        &self,
+        key: &str,
+        props: &ComposerProps,
+        style: charlotte_gpui::labs::ComposerStyle,
+        edges: Option<ChatBounds>,
+        cx: &Cx,
+    ) -> charlotte_gpui::BoundsObserver {
+        use charlotte_gpui::Part;
+        use probe::capture::observed;
+        let c = self.palette();
+        let (hint, field) = &self.view.product.chat.drafts[key];
+        let value = field.read(cx).value(cx);
+        let disabled = props.state != "ready" || value.trim().is_empty();
+        let label = if value.is_empty() {
+            hint.clone()
+        } else {
+            value.to_string()
+        };
+        charlotte_gpui::BoundsObserver::new(move |part, b| {
+            let base = StyleRefinement::default();
+            match part {
+                Part::Prompt(id) => observed(
+                    "agent-user-message",
+                    b,
+                    base.bg(c.you)
+                        .rounded(px(R3))
+                        .rounded_br(px(6.))
+                        .ty((BODY.0, 21., 400.))
+                        .text_color(c.ink)
+                        .py(bubble_padding().top)
+                        .px(bubble_padding().left),
+                    edges.as_ref().and_then(|e| e.prompts.get(&id)).cloned(),
+                ),
+                Part::Composer => {
+                    if let Some(edges) = &edges {
+                        let foot = edges.before.get().union(&edges.after.get());
+                        observed("v-compose", b.union(&edges.note.get()), base.clone(), None);
+                        observed("v-foot", foot, base.clone(), None);
+                    }
+                    observed(
+                        "v-box",
+                        b,
+                        base.rounded(style.corners.top_left)
+                            .border_1()
+                            .border_color(c.line),
+                        None,
+                    );
+                }
+                Part::Editor => observed(
+                    "textarea",
+                    b,
+                    base.ty((style.text_size.into(), style.line_height.into(), 400.))
+                        .text_color(c.ink)
+                        .py(style.editor_padding.unwrap_or_default().top),
+                    Some(label.clone()),
+                ),
+                Part::Send => observed(
+                    "button",
+                    b,
+                    base.bg(if disabled { c.muted } else { c.ink })
+                        .rounded_full(),
+                    None,
+                ),
+                _ => {}
+            }
+        })
     }
 
     pub(super) fn comment_foot(
@@ -774,21 +1108,37 @@ impl Desktop {
     ) -> AnyElement {
         let key = format!("comments:{id}");
         let field = self.chat_field(&key, &pane.composer, w, cx);
-        let draft = field.read(cx).value(cx);
-        let editor_height = composer::editor_height(&draft);
-        let chat = AgentChat::new(
-            SharedString::from(key),
-            self.chat_theme(&pane.composer, &field, cx),
+        let draft = field.clone();
+        let send = cx.listener(move |a, text: &SharedString, w, cx| {
+            draft.update(cx, |input, cx| input.set_value(text.clone(), w, cx));
+            a.send_message("comments", text.clone(), draft.clone(), w, cx);
+            cx.notify();
+        });
+        let style = composer::style(self.palette(), w, false, true);
+        let composer = ChatComposer::new(
+            SharedString::from(key.clone()),
+            &field,
+            move |text, w, cx| send(&text, w, cx),
         )
-        .height(editor_height);
-        let composer = self.attach_composer(chat, &field, &pane.composer, "comments", cx);
+        .theme(self.chat_theme(&pane.composer, &field, cx))
+        .style(style)
+        .sending(pane.composer.state != "ready");
+        #[cfg(feature = "specimen")]
+        let composer =
+            composer.observe_bounds(&self.editor_observer(&key, &pane.composer, style, None, cx));
         let mut body = col().relative().flex_none();
         if let Some(problem) = &pane.composer.problem {
             body = body.child(self.issue_problem("composer", problem));
         }
-        body = body.child(composer);
+        let origin = Rc::new(Cell::new(Point::default()));
+        let anchor = origin.clone();
+        body = body.child(
+            div()
+                .on_prepaint(move |b, _, _| anchor.set(b.origin))
+                .child(composer),
+        );
         let body = self
-            .with_mentions(body, &field, &pane.composer, w, cx)
+            .with_mentions(body, origin, &field, &pane.composer, w, cx)
             .child(self.note(&pane.composer))
             .probe("v-compose");
         foot(issue::phone(w))
@@ -807,7 +1157,7 @@ struct Selection {
 }
 
 #[derive(IntoElement)]
-struct Selectable {
+pub(super) struct Selectable {
     text: SharedString,
     highlights: Vec<(std::ops::Range<usize>, HighlightStyle)>,
 }
@@ -819,7 +1169,7 @@ pub(crate) fn selectable(text: SharedString) -> impl IntoElement {
     }
 }
 
-pub(super) fn rich_text(parts: &[TextPart]) -> impl IntoElement {
+pub(super) fn rich_text(parts: &[TextPart]) -> Selectable {
     let mut text = String::new();
     let mut highlights = Vec::new();
     for part in parts {
@@ -873,7 +1223,7 @@ impl RenderOnce for Selectable {
         let down = state.clone();
         let drag = state.clone();
         let layout = text.layout().clone();
-        let text = probe::inline_mentions(text, &self.text, self.highlights);
+        let text = probe::inline_mentions("v-mention", text, &self.text, self.highlights);
         let locate = move |p| layout.index_for_position(p).unwrap_or_else(|index| index);
         let start = locate.clone();
         let value = self.text.clone();

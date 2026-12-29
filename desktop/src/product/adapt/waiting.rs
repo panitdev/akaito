@@ -439,6 +439,7 @@ impl Adapter<'_> {
                 },
                 ..Default::default()
             });
+            item.key = Some(run.id.to_string());
             item.streaming = streaming;
             if problem {
                 item.feedback = Some(self.state_text(status, Some(&item.from)));

@@ -16,6 +16,15 @@ pub enum TimelineItem {
     Exchange(Exchange),
     Event(Event),
 }
+impl TimelineItem {
+    pub fn display_id(&self) -> &str {
+        match self {
+            Self::Message(m) => m.display_id(),
+            Self::Exchange(e) => &e.id,
+            Self::Event(e) => &e.id,
+        }
+    }
+}
 
 pub type MentionTarget = Person;
 pub type Status = String;
@@ -92,6 +101,9 @@ pub struct Confirm {
 #[serde(rename_all = "camelCase")]
 pub struct Message {
     pub id: String,
+    /// The primary answer retains the run's key when its message is saved.
+    /// Actions still address the server's message ID.
+    pub key: Option<String>,
     pub from: Person,
     #[serde(default)]
     pub to: Vec<Person>,
@@ -111,6 +123,14 @@ pub struct Message {
     pub delivery: Option<String>,
     #[serde(default)]
     pub streaming: bool,
+    /// The room adapter places pending run output after the message page.
+    #[serde(skip)]
+    pub after_history: bool,
+}
+impl Message {
+    pub fn display_id(&self) -> &str {
+        self.key.as_deref().unwrap_or(&self.id)
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

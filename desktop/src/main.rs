@@ -11,7 +11,9 @@ mod specimen;
 mod views;
 
 use akaito_desktop::{Error, Index, Owner, Progress, Result, Session, model::*};
-use charlotte_gpui::{InputState, OverlayHost, OverlayStack, Root, TextareaState, Theme};
+use charlotte_gpui::{
+    DialogHandle, InputState, OverlayHost, OverlayStack, Root, TextareaState, Theme,
+};
 use gpui::{prelude::*, *};
 use gpui_component::ThemeMode;
 use serde_json::{Value, json};
@@ -33,7 +35,6 @@ enum Page {
     Welcome,
     Log,
     All,
-    NewIssue,
     Department,
     Edit,
 }
@@ -47,6 +48,7 @@ struct Route {
 
 type Depth = HashMap<(Uuid, Option<Stream>, String), u8>;
 #[derive(Default, PartialEq)]
+#[cfg_attr(feature = "specimen", derive(Clone))]
 struct Data {
     index: Index,
     homes: HashMap<Uuid, Home>,
@@ -169,6 +171,8 @@ struct WorkspaceView {
     depth: Depth,
     expanded: HashSet<Uuid>,
     sending: Option<(Uuid, String, Entity<TextareaState>, SharedString)>,
+    flight_targets: HashMap<String, SharedString>,
+    sent: HashMap<String, akaito_desktop::types::Message>,
     held: HashSet<(Uuid, Stream)>,
     receipts: HashMap<Uuid, Approval>,
     pending: HashMap<String, Uuid>,
@@ -176,6 +180,9 @@ struct WorkspaceView {
     decisions: HashMap<Uuid, bool>,
     pairing: Option<Pairing>,
     pairing_flow: views::machines::PairingFlow,
+    pending_dialog: Option<DialogHandle>,
+    show_new_issue: bool,
+    issue_department: Option<Uuid>,
     issue_invalid: Option<&'static str>,
     settings: views::settings::Settings,
     repository: Option<Uuid>,
@@ -375,6 +382,20 @@ impl Desktop {
         }
         self.error = Some(error);
     }
+    pub(crate) fn track_dialog(&mut self, handle: &DialogHandle, w: &mut Window, cx: &mut Cx) {
+        if self.busy {
+            handle.set_error(None, w);
+            handle.set_busy(true, w);
+            self.view.pending_dialog = Some(handle.clone());
+        } else if self.view.client.is_some()
+            && let Some(error) = self.error.take()
+        {
+            handle.set_busy(false, w);
+            handle.set_error(Some(self.message(error).into()), w);
+        } else {
+            handle.close(w, cx);
+        }
+    }
     fn task<T: Send + 'static>(
         &mut self,
         cx: &mut Cx,
@@ -398,12 +419,16 @@ impl Desktop {
                 };
                 app.busy = false;
                 app.working = None;
+                let dialog = app.view.pending_dialog.take();
                 match result {
                     Ok(value) => apply(app, value, w, cx),
                     Err(error) => {
                         app.view.sending = None;
                         app.failure(error)
                     }
+                }
+                if let Some(handle) = dialog {
+                    app.track_dialog(&handle, w, cx);
                 }
                 app.refresh_at = Instant::now();
                 cx.notify();
@@ -567,6 +592,7 @@ impl Desktop {
         self.show(route);
     }
     fn show(&mut self, route: Route) {
+        self.view.leave_chats(route);
         if self.view.route.page != route.page {
             self.view.product.waiting_page = 1;
             self.view.product.by_room = None;
@@ -604,9 +630,6 @@ impl Desktop {
         self.refresh_at = Instant::now();
     }
     fn back(&mut self) {
-        if self.view.route.page == Page::NewIssue && self.busy {
-            return;
-        }
         if self.view.product.details {
             self.view.product.details = false;
             return;
@@ -742,12 +765,13 @@ impl Desktop {
                         return;
                     }
                 };
-                if let Some((_, _, field, text)) = app.view.sending.take()
-                    && receipt.message_id.is_some()
-                    && field.read(cx).value(cx) == text
-                    && !field.read(cx).is_composing(cx)
+                if let Some((id, stream, field, text)) = app.view.sending.take()
+                    && let Some(message) = receipt.message_id
                 {
-                    field.update(cx, |f, cx| f.set_value("", w, cx));
+                    if field.read(cx).value(cx) == text && !field.read(cx).is_composing(cx) {
+                        field.update(cx, |f, cx| f.set_value("", w, cx));
+                    }
+                    app.view.sent_message(id, &stream, message, &text);
                 }
                 app.view.pending.remove(&payload);
                 if body.get("origin_message_id").is_some() {
@@ -777,18 +801,24 @@ impl Desktop {
                 {
                     app.fields.clear();
                     app.description = None;
-                    app.show(Route {
+                    let created = body["action"] == "create_issue";
+                    let destination = Route {
                         department: Some(receipt.department_id),
                         issue: receipt.issue_id,
-                        page: if route.page == Page::NewIssue
-                            && !app.view.history.last().is_some_and(|r| {
-                                r.page == Page::Home && r.department == Some(receipt.department_id)
-                            }) {
+                        page: if created
+                            && (route.page != Page::Home
+                                || route.department != Some(receipt.department_id))
+                        {
                             Page::Activity
                         } else {
                             Page::Home
                         },
-                    });
+                    };
+                    if created {
+                        app.navigate(destination);
+                    } else {
+                        app.show(destination);
+                    }
                 }
             },
         );
@@ -875,6 +905,19 @@ impl Desktop {
     }
 }
 
+// A missing GNOME schema, command or preference is not a request to reduce motion.
+fn reduced_motion(enable_animations: Option<&[u8]>) -> bool {
+    enable_animations.is_some_and(|value| value.trim_ascii() == b"false")
+}
+
+#[core::prelude::v1::test]
+fn animation_default_needs_no_gnome_setting() {
+    assert!(!reduced_motion(None));
+    assert!(!reduced_motion(Some(b"")));
+    assert!(!reduced_motion(Some(b"true\n")));
+    assert!(reduced_motion(Some(b"false\n")));
+}
+
 fn main() {
     let worker = (!cfg!(any(test, feature = "specimen"))).then(storage::start);
     let shutdown = worker.as_ref().map(|(tx, _, _)| tx.clone());
@@ -887,11 +930,14 @@ fn main() {
         if product::reference::run(cx) {
             return;
         }
-        let reduced = std::process::Command::new("gsettings")
+        let setting = std::process::Command::new("gsettings")
             .args(["get", "org.gnome.desktop.interface", "enable-animations"])
             .output()
-            .is_ok_and(|out| out.stdout.starts_with(b"false"));
-        cx.set_reduce_motion(reduced);
+            .ok()
+            .filter(|out| out.status.success());
+        cx.set_reduce_motion(reduced_motion(
+            setting.as_ref().map(|out| out.stdout.as_slice()),
+        ));
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit()

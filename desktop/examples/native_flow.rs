@@ -110,6 +110,10 @@ fn main() {
     assert_eq!(auth.server(), var("URL"));
     let client = auth.open(workspace).unwrap();
     let dep = client.index().unwrap().departments.remove(0);
+    let calls = client
+        .calls(dep.id, None, false)
+        .unwrap()
+        .expect("department calls route");
     let msg = client
         .action(
             Uuid::new_v4(),
@@ -117,6 +121,10 @@ fn main() {
         )
         .unwrap();
     let home = client.home(dep.id).unwrap();
+    client
+        .calls(dep.id, Some(&calls), false)
+        .unwrap()
+        .expect("calls refresh");
     assert!(
         home.thread
             .messages
@@ -164,6 +172,33 @@ fn main() {
                 .any(|e| matches!(&e.event,Step::TextDelta{text} if text.contains("Waiting"))))
         .then_some(())
     });
+    // Read the saved comment by receipt, including the independent routing
+    // decisions made by the server. This workspace only runs the fake agent.
+    let comment = |body: &str| {
+        let response = client
+            .action(
+                Uuid::new_v4(),
+                &json!({"action":"comment","issue_id":issue.id,"stream":"comments","body":body}),
+            )
+            .unwrap();
+        let message = response.message_id.expect("saved comment");
+        let timeline = client
+            .detail_stream(dep.id, issue.id, akaito_desktop::model::Stream::Comments)
+            .unwrap();
+        timeline
+            .thread
+            .messages
+            .items
+            .into_iter()
+            .find(|m| m.id == message)
+            .expect("posted comment")
+    };
+    let named = comment(&format!("@\"{}\" 확인해 주세요.", first.actor.name));
+    assert_eq!(named.addressed_to.len(), 1);
+    assert_eq!(
+        named.addressed_to[0].actor.as_ref().unwrap().id,
+        first.actor.id
+    );
     client
         .action(
             Uuid::new_v4(),
@@ -190,6 +225,12 @@ fn main() {
             .items
             .iter()
             .any(|m| m.actor.id == run.actor.id)
+    );
+    let plain = comment("Please check the result.");
+    assert_eq!(plain.addressed_to.len(), 1);
+    assert_eq!(
+        plain.addressed_to[0].actor.as_ref().unwrap().id,
+        dep.coordinator.id
     );
     pair_local(&client, auth.server());
     auth.logout().unwrap();

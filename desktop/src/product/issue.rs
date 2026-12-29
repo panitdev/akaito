@@ -72,93 +72,169 @@ impl Desktop {
 
     pub(super) fn quick_view(
         &mut self,
-        p: &QuickIssueProps,
+        loaded: Option<&QuickIssueProps>,
+        close_href: &str,
+        load: &Load,
         now: i64,
         w: &mut Window,
         cx: &mut Cx,
     ) -> Div {
         let c = self.palette();
-        let i = &p.issue;
-        let focus = w.use_keyed_state(
-            SharedString::from(format!("quick-title-{}", i.id)),
+        let id = loaded.map_or("loading", |p| p.issue.id.as_str());
+        let title = loaded.map_or_else(|| self.tr("Issue", "이슈"), |p| p.issue.title.as_str());
+        let heading = w.use_keyed_state(
+            SharedString::from(format!("quick-title-{id}")),
             cx,
             |w, cx| {
                 let focus = cx.focus_handle();
-                focus.focus(w, cx);
-                focus
+                if loaded.is_some() {
+                    focus.focus(w, cx);
+                }
+                (focus, (!cx.reduce_motion()).then(std::time::Instant::now))
             },
         );
-        let heading = div()
+        let (focus, alpha) = heading.update(cx, |(focus, started), cx| {
+            let alpha = if cx.reduce_motion() {
+                1.
+            } else {
+                started.map_or(1., |start| {
+                    motion::ease_out(start.elapsed().as_secs_f32() / 0.2)
+                })
+            };
+            if alpha < 1. {
+                w.request_animation_frame();
+            } else {
+                *started = None;
+            }
+            (focus.clone(), alpha)
+        });
+        let arrive = |d: Div| d.relative().top(px(6. * (1. - alpha))).opacity(alpha);
+        let head = arrive(div())
             .id("quick-title")
             .role(Role::Heading)
-            .aria_label(i.title.clone())
-            .track_focus(focus.read(cx))
+            .aria_label(title.to_owned())
+            .track_focus(&focus)
             .tab_stop(false)
             .ty(HEADING)
             .pr(px(S3))
-            .child(i.title.clone())
+            .child(title.to_owned())
             .probe("h2");
-        let panel = col()
+        let context = div().flex_1().ty(QUIET).text_color(c.sub);
+        let mut line = row().child(if let Some(p) = loaded {
+            context.words(
+                "v-quiet",
+                format!("#{} · {}", p.issue.number, p.issue.department_name),
+            )
+        } else {
+            context.probe("v-quiet")
+        });
+        if let Some(p) = loaded {
+            line = line.child(self.issue_button_link(
+                "issue-full",
+                self.tr("Open the full issue", "이슈 전체 보기"),
+                icons::MAXIMIZE_2,
+                &p.detail_href,
+                w,
+                cx,
+            ));
+        }
+        line = line.child(self.issue_button_link(
+            "issue-close",
+            self.tr("Close issue", "이슈 닫기"),
+            icons::X,
+            close_href,
+            w,
+            cx,
+        ));
+        let mut panel = col()
             .flex_none()
             .gap(px(S2))
             .p(px(S3))
             .pl(px(S5))
             .border_b_1()
             .border_color(c.border)
-            .child(
-                row()
-                    .child(
-                        div()
-                            .flex_1()
-                            .ty(QUIET)
-                            .text_color(c.sub)
-                            .words("v-quiet", format!("#{} · {}", i.number, i.department_name)),
-                    )
-                    .child(self.issue_button_link(
-                        "issue-full",
-                        self.tr("Open the full issue", "이슈 전체 보기"),
-                        icons::MAXIMIZE_2,
-                        &p.detail_href,
-                        w,
-                        cx,
-                    ))
-                    .child(self.issue_button_link(
-                        "issue-close",
-                        self.tr("Close issue", "이슈 닫기"),
-                        icons::X,
-                        &p.close_href,
-                        w,
-                        cx,
-                    ))
-                    .probe("v-line"),
+            .child(line.probe("v-line"))
+            .child(head);
+        if let Some(p) = loaded {
+            panel = panel
+                .child(
+                    arrive(row())
+                        .child(faces(&p.people, 26., c))
+                        .child(status(&p.issue.status, c, false))
+                        .child(
+                            div()
+                                .ty(QUIET)
+                                .text_color(c.sub)
+                                .words("v-quiet", p.issue.state.clone()),
+                        )
+                        .probe("v-state"),
+                )
+                .when(!p.actions.is_empty(), |d| {
+                    d.child(self.replies(id, &p.actions, w, cx))
+                });
+        }
+        // Swap only the log. Notices and the active editor always belong
+        // to the incoming issue, including its blocked loading state.
+        let state = w.use_keyed_state("log-swap", cx, |_, _| {
+            (
+                String::new(),
+                motion::Swap::<(String, Vec<TimelineItem>)>::default(),
             )
-            .child(heading)
-            .child(
-                row()
-                    .child(faces(&p.people, 26., c))
-                    .child(status(&i.status, c, false))
-                    .child(
-                        div()
-                            .ty(QUIET)
-                            .text_color(c.sub)
-                            .words("v-quiet", i.state.clone()),
-                    )
-                    .probe("v-state"),
-            )
-            .when(!p.actions.is_empty(), |d| {
-                d.child(self.replies(&i.id, &p.actions, w, cx))
-            })
-            .probe("v-quick-head");
+        });
+        let (mut last, mut swap) = state.update(cx, |s, _| std::mem::take(s));
+        let changed = last != id;
+        last.clear();
+        last.push_str(id);
+        let ((scope, items), phase) = swap.present(
+            (
+                id.to_owned(),
+                loaded.map(|p| p.items.clone()).unwrap_or_default(),
+            ),
+            changed,
+            w,
+            cx,
+        );
         let pane = Pane {
-            load: p.load.clone(),
-            items: p.items.clone(),
-            live: p.live.clone(),
-            composer: p.composer.clone(),
+            load: load.clone(),
+            items: items.clone(),
+            live: loaded.and_then(|p| p.live.clone()),
+            composer: loaded.map_or_else(
+                || ComposerProps {
+                    state: "blocked".into(),
+                    ..Default::default()
+                },
+                |p| p.composer.clone(),
+            ),
             on_run_details: false,
         };
-        grow()
-            .child(panel)
-            .child(self.conversation(&i.id, &pane, now, w, cx))
+        let chat = &mut self.view.product.chat;
+        let edge = chat.footer.clone();
+        chat.rise = phase.rise;
+        chat.editor_key = Some(format!("log:{id}"));
+        let log = self.conversation(scope, &pane, now, w, cx);
+        state.update(cx, |s, _| *s = (last, swap));
+        let chat = &mut self.view.product.chat;
+        chat.editor_key = None;
+        chat.rise = 0.;
+        let body = grow()
+            .relative()
+            .overflow_hidden()
+            .pt(px(phase.rise))
+            .child(log)
+            .when(phase.opacity < 1., |d| {
+                d.child(
+                    canvas(
+                        |_, _, _| {},
+                        move |mut b, _, w, _| {
+                            b.size.height = (edge.get() - b.top()).clamp(px(0.), b.size.height);
+                            w.paint_quad(fill(b, c.bg.opacity(1. - phase.opacity)));
+                        },
+                    )
+                    .absolute()
+                    .inset_0(),
+                )
+            });
+        grow().child(panel.probe("v-quick-head")).child(body)
     }
 
     pub(super) fn segments(
@@ -183,7 +259,20 @@ impl Desktop {
         } else {
             [self.tr("State", "상태"), self.tr("Room", "대화방")]
         };
+        let (background, mut marker) = selection(
+            if page.is_some() {
+                "issue-tabs"
+            } else {
+                "issue-group"
+            },
+            PILL,
+            c.bg,
+            w,
+            cx,
+        );
         let mut group = row()
+            .relative()
+            .child(background)
             .flex_none()
             .gap(px(2.))
             .p(px(3.))
@@ -206,22 +295,15 @@ impl Desktop {
                 .ty((13., 20., 500.))
                 .text_color(if on { c.ink } else { c.sub })
                 .when(stretch, |d| d.flex_1())
-                .when(on, |d| {
-                    d.child(selection(
-                        if page.is_some() {
-                            "issue-tabs"
-                        } else {
-                            "issue-group"
-                        },
-                        PILL,
-                        c.bg,
-                        w,
-                        cx,
-                    ))
-                });
+                .when(on, |d| d.children(marker.take()));
             let text = StyledText::new(name);
             let layout = text.layout().clone();
-            d = d.child(text);
+            d = d.child(
+                div()
+                    .whitespace_nowrap()
+                    .w(inline_width(name, (13., 20., 500.), w))
+                    .child(text),
+            );
             let id = if right {
                 "segment-second"
             } else {
@@ -234,6 +316,7 @@ impl Desktop {
                     d = d.child(
                         div()
                             .ty(QUIET)
+                            .w(inline_width(&p.comments.to_string(), QUIET, w))
                             .text_color(c.sub)
                             .words("v-quiet", p.comments.to_string()),
                     );
@@ -333,7 +416,7 @@ impl Desktop {
                         .child(self.tr("Run details", "실행 정보")),
                 )
                 .on_click(cx.listener(move |a, _, _, cx| a.reply(&id, "run_details", cx)));
-            top = top.child(div().flex_none().rounded_full().child(btn).probe("button"));
+            top = top.child(control(btn, self.theme(), ButtonVariant::Ghost, "button"));
         }
         let segments = self.segments(Some(p), log, w, cx);
         if narrow {
@@ -523,38 +606,24 @@ impl Desktop {
     pub(super) fn unloaded_view(
         &mut self,
         p: &UnloadedIssueProps,
-        quick: bool,
         w: &mut Window,
         cx: &mut Cx,
     ) -> Div {
         let title = self.tr("Issue", "이슈");
-        let mut header = row().flex_none().h(px(64.)).px(px(S3));
-        if quick {
-            header = header
-                .pl(px(S5))
-                .when(phone(w), |d| d.pr(px(S2)))
-                .child(div().flex_1().ty(HEADING).words("h2", title))
-                .child(self.issue_button_link(
-                    "issue-close",
-                    self.tr("Close issue", "이슈 닫기"),
-                    icons::X,
-                    &p.close_href,
-                    w,
-                    cx,
-                ));
-        } else {
-            header = header
-                .when(phone(w), |d| d.pl(px(S4 - S3)).pr(px(S4)))
-                .child(self.issue_button_link(
-                    "issue-back",
-                    self.tr("Back", "뒤로"),
-                    icons::CHEVRON_LEFT,
-                    &p.close_href,
-                    w,
-                    cx,
-                ))
-                .child(div().flex_1().ty(HEADING).words("h1", title));
-        }
+        let header = row()
+            .flex_none()
+            .h(px(64.))
+            .px(px(S3))
+            .when(phone(w), |d| d.pl(px(S4 - S3)).pr(px(S4)))
+            .child(self.issue_button_link(
+                "issue-back",
+                self.tr("Back", "뒤로"),
+                icons::CHEVRON_LEFT,
+                &p.close_href,
+                w,
+                cx,
+            ))
+            .child(div().flex_1().ty(HEADING).words("h1", title));
         let content = col()
             .gap(px(S3))
             .py(px(S4))
@@ -570,11 +639,7 @@ impl Desktop {
             .children(self.conditions(&p.load, w, cx))
             .probe("v-unloaded");
         let main = grow().child(header.probe("v-bar")).child(content);
-        if quick {
-            main
-        } else {
-            grow().child(grow().child(main.probe("v-main")).probe("v-page"))
-        }
+        grow().child(grow().child(main.probe("v-main")).probe("v-page"))
     }
 }
 

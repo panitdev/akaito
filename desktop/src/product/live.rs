@@ -9,6 +9,62 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 impl WorkspaceView {
+    pub(crate) fn leave_chats(&mut self, next: Route) {
+        for (stream, id) in [("room", self.route.department), ("log", self.route.issue)] {
+            if let Some(id) = id
+                && (self.route.page != next.page || !next.shows_chat(id, stream))
+            {
+                let key = format!("{stream}:{id}");
+                self.flight_targets.remove(&key);
+                self.sent.remove(&key);
+            }
+        }
+    }
+
+    pub(crate) fn sent_message(&mut self, id: Uuid, stream: &str, message: Uuid, text: &str) {
+        if !self.route.shows_chat(id, stream) {
+            return;
+        }
+        let key = format!("{stream}:{id}");
+        self.flight_targets
+            .insert(key.clone(), message.to_string().into());
+        self.sent.insert(
+            key,
+            Message {
+                id: message.to_string(),
+                from: Person {
+                    kind: "human".into(),
+                    ..Default::default()
+                },
+                body: vec![TextPart::Text(text.into())],
+                at: now(),
+                ..Default::default()
+            },
+        );
+    }
+
+    // The action can finish a poll before the conversation catches up.
+    // Keep the same prompt ID on both sides of that poll.
+    fn show_sent(&mut self, key: String, items: &mut Vec<TimelineItem>) {
+        if let Some(sent) = self.sent.get(&key) {
+            if items.iter().any(|row| row.display_id() == sent.id) {
+                self.sent.remove(&key);
+            } else {
+                // A live turn is emitted after the server's message page.
+                // Land on the same side of it as the next page will.
+                let before = items
+                    .iter()
+                    .position(|row| {
+                        matches!(row,
+                            TimelineItem::Message(m) if m.after_history
+                        )
+                    })
+                    .unwrap_or(items.len());
+                items.insert(before, TimelineItem::Message(Box::new(sent.clone())));
+            }
+        }
+    }
+
     fn adapter(&self, ko: bool, stale: bool) -> Adapter<'_> {
         Adapter {
             workspace: self
@@ -45,6 +101,16 @@ impl WorkspaceView {
             self.held.contains(&(issue.id, stream)),
             retry,
         )
+    }
+}
+
+impl Route {
+    fn shows_chat(self, id: Uuid, stream: &str) -> bool {
+        match stream {
+            "room" => self.page == Page::Home && self.department == Some(id),
+            "log" => matches!(self.page, Page::Home | Page::Log) && self.issue == Some(id),
+            _ => false,
+        }
     }
 }
 
@@ -184,15 +250,9 @@ impl Desktop {
                 }
                 room
             } else {
+                let department = v.data.index.departments.iter().find(|d| d.id == id);
                 RoomProps {
-                    name: v
-                        .data
-                        .index
-                        .departments
-                        .iter()
-                        .find(|d| d.id == id)
-                        .map(|d| d.name.clone())
-                        .unwrap_or_default(),
+                    name: department.map(|d| d.name.clone()).unwrap_or_default(),
                     back_href: s.frame.rooms_href.clone(),
                     settings_href: format!("#/{ws}/settings/{id}"),
                     load: Load {
@@ -200,10 +260,13 @@ impl Desktop {
                         on_retry: stale,
                         ..Default::default()
                     },
-                    composer: ComposerProps {
-                        state: "blocked".into(),
-                        ..Default::default()
-                    },
+                    composer: department.map_or_else(
+                        || ComposerProps {
+                            state: "blocked".into(),
+                            ..Default::default()
+                        },
+                        |d| adapt.room_recipients(d, &self.draft_for("room", cx)),
+                    ),
                     ..Default::default()
                 }
             };
@@ -263,6 +326,17 @@ impl Desktop {
         if in_room && !phone && s.room.is_none() && v.data.index.departments.is_empty() {
             s.frame.tab = None;
         }
+        if let (Some(room), Some(id)) = (&mut s.room, route.department) {
+            self.view.show_sent(format!("room:{id}"), &mut room.items);
+        }
+        if let Some(id) = route.issue {
+            if let Some(quick) = &mut s.quick {
+                self.view.show_sent(format!("log:{id}"), &mut quick.items);
+            } else if let Some(page) = &mut s.page {
+                self.view
+                    .show_sent(format!("log:{id}"), &mut page.log.items);
+            }
+        }
         s
     }
     pub(super) fn send_message(
@@ -305,9 +379,13 @@ impl Desktop {
         if props.state != "ready" {
             return;
         }
+        // A failed attempt has no destination. Only a successful receipt
+        // can assign the new flight its row.
+        self.view.flight_targets.remove(&format!("{stream}:{id}"));
         #[cfg(feature = "specimen")]
         if self.view.client.is_none() {
-            crate::specimen::send(self, stream != "room", &text);
+            let message = crate::specimen::send(self, stream != "room", &text, cx);
+            self.view.sent_message(id, stream, message, &text);
             draft.update(cx, |editor, cx| editor.set_value("", _window, cx));
             cx.notify();
             return;
@@ -445,20 +523,11 @@ impl Desktop {
                 return;
             }
             "new_issue" => {
-                self.view.issue_invalid = None;
-                if self.view.data.index.departments.is_empty() {
+                if self.view.data.index.departments.is_empty() && route.department.is_none() {
                     self.edit(None, cx);
                     return;
                 }
-                self.fields.remove("title");
-                self.description = None;
-                self.navigate(Route {
-                    department: route
-                        .department
-                        .or_else(|| self.view.data.index.departments.first().map(|d| d.id)),
-                    page: Page::NewIssue,
-                    issue: None,
-                });
+                self.view.show_new_issue = true;
                 cx.notify();
                 return;
             }
@@ -588,4 +657,47 @@ pub(crate) fn status_action(issue: &Issue, status: &str) -> Value {
     } else {
         json!({"action":"set_status","issue_id":issue.id,"status":status})
     }
+}
+
+#[core::prelude::v1::test]
+fn sent_prompt_survives_poll_until_the_same_message_lands() {
+    let room = Uuid::new_v4();
+    let issue = Uuid::new_v4();
+    let mut view = WorkspaceView {
+        route: Route {
+            department: Some(room),
+            issue: Some(issue),
+            page: Page::Home,
+        },
+        ..Default::default()
+    };
+    let key = format!("room:{room}");
+    let message = Uuid::new_v4();
+    view.sent_message(room, "room", message, "Hello");
+    view.sent_message(issue, "log", Uuid::new_v4(), "Hello");
+    assert_eq!(view.flight_targets.len(), 2);
+    let mut first = vec![];
+    view.show_sent(key.clone(), &mut first);
+    assert_eq!(first[0].display_id(), message.to_string());
+    let target = view.flight_targets.remove(&key).unwrap();
+    assert_eq!(target.as_ref(), first[0].display_id());
+    let mut poll = vec![TimelineItem::Message(Box::new(Message {
+        id: "answered request".into(),
+        after_history: true,
+        ..Default::default()
+    }))];
+    view.show_sent(key.clone(), &mut poll);
+    assert_eq!(poll[0].display_id(), first[0].display_id());
+    view.show_sent(key.clone(), &mut poll);
+    assert_eq!(poll.len(), 2);
+    assert_eq!(poll[1].display_id(), "answered request");
+    assert!(!view.sent.contains_key(&key));
+
+    view.leave_chats(Route::default());
+    assert!(view.flight_targets.is_empty());
+    assert!(view.sent.is_empty());
+    view.route = Route::default();
+    view.sent_message(room, "room", message, "Late receipt");
+    assert!(view.flight_targets.is_empty());
+    assert!(view.sent.is_empty());
 }

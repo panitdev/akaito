@@ -455,6 +455,75 @@ fn room_turns_own_cards_once_even_when_only_message_page_remains() {
 }
 
 #[test]
+fn primary_answer_keeps_its_display_id_across_room_and_issue_polls() {
+    let mut f = fixture();
+    let mut home = f.home().clone();
+    let saved = home.thread.messages.items.remove(3);
+    let run = &mut home.thread.attempts.items[1];
+    let run_id = run.id;
+    run.status = "running".into();
+    run.ended_at = None;
+    f.progress
+        .entry(run_id)
+        .or_default()
+        .events
+        .push(model::Event {
+            seq: 1,
+            event: Step::TextDelta {
+                text: "Starting".into(),
+            },
+        });
+    let room = f.adapter().adapt_room(&home, None);
+    let before = room
+        .items
+        .iter()
+        .find(|r| r.display_id() == run_id.to_string())
+        .unwrap();
+    assert!(msg(before).streaming);
+    let room = f.adapter().adapt_room(f.home(), None);
+    let mut after = room
+        .items
+        .iter()
+        .filter(|r| r.display_id() == before.display_id());
+    let answer = msg(after.next().unwrap());
+    assert!(!answer.streaming);
+    assert_eq!(answer.id, saved.id.to_string());
+    assert!(after.next().is_none());
+
+    let review = &f.details[&f.review];
+    let mut work = review.clone();
+    let result = work.thread.messages.items.remove(0);
+    work.thread
+        .activity
+        .items
+        .retain(|a| a.action != "run_finished");
+    let run = work.issue.latest_run.as_mut().unwrap();
+    run.status = "running".into();
+    run.ended_at = None;
+    let run_id = run.id;
+    f.progress
+        .entry(run_id)
+        .or_default()
+        .events
+        .push(model::Event {
+            seq: 1,
+            event: Step::TextDelta {
+                text: "Working".into(),
+            },
+        });
+    let (_, before) = f.adapter().adapt_issue(&work, true);
+    let preview = msg(before.items.last().unwrap());
+    assert!(preview.streaming);
+    let (after, quick) = f.adapter().adapt_issue(review, true);
+    for rows in [&after.log.items, &quick.items] {
+        let answer = msg(rows.last().unwrap());
+        assert_eq!(answer.display_id(), preview.display_id());
+        assert_eq!(answer.id, result.id.to_string());
+        assert!(!answer.streaming);
+    }
+}
+
+#[test]
 fn streaming_resets_and_excludes_progress_usage_and_model_fields() {
     let mut f = fixture();
     let mut home = f.home().clone();
@@ -1182,4 +1251,47 @@ fn opaque_call_cursors_preserve_delivery_identity_and_reject_invalid_routes() {
     assert!(page.valid(owner, None));
     page.items.push(page.items[0].clone());
     assert!(!page.valid(owner, None));
+}
+
+#[test]
+fn room_and_activity_follow_resolved_mentions_except_for_held_notes() {
+    let f = fixture();
+    let adapter = f.adapter();
+    let issue = &f.details[&f.work].issue;
+    let comments =
+        |draft, held, retry| adapter.issue_composer(issue, Stream::Comments, draft, held, retry);
+    for (body, expected) in [
+        ("Hello", "To Backend. Mention @Tansy to reach the worker."),
+        ("@Tansy!", "To Tansy."),
+        ("@Tansy @Backend @Tansy", "To Backend, Tansy."),
+    ] {
+        let (props, payload) = comments(body, false, None);
+        assert_eq!(props.note.as_deref(), Some(expected));
+        assert_eq!(payload["action"], "comment");
+        assert_eq!(payload["stream"], "comments");
+    }
+    assert_eq!(comments("@Tansy", true, None).1["action"], "thread_comment");
+    assert_eq!(
+        comments("Hello", false, Some("thread_comment")).1["action"],
+        "thread_comment"
+    );
+    assert_eq!(
+        comments("Hello", true, Some("comment")).1["action"],
+        "comment"
+    );
+    let (room, _) = adapter.room_composer(f.home(), "@Tansy @Juniper @Clover");
+    assert_eq!(room.note.as_deref(), Some("To Juniper, Tansy"));
+    assert_eq!(room.mentions.len(), room.recipients.len());
+    assert!(room.mentions.iter().any(|p| p.name == "Tansy"));
+    let ko = Adapter {
+        ko: true,
+        ..adapter
+    };
+    assert_eq!(
+        ko.room_composer(f.home(), "@Backend @Tansy")
+            .0
+            .note
+            .as_deref(),
+        Some("Backend, Tansy에게 전달")
+    );
 }

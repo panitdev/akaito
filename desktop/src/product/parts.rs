@@ -1,4 +1,5 @@
 use super::*;
+use charlotte_gpui::{ButtonStyle, Dialog, DialogHandle, DialogStyle};
 use jiff::{Timestamp, Zoned};
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -153,13 +154,24 @@ pub fn status(state: &str, c: Palette, badge: bool) -> AnyElement {
                 .p(px(2.))
         })
         .size(px(if badge { 18. } else { 16. }))
-        .child(vector(
-            &path,
-            16.,
-            if badge { 2. } else { 1.75 },
-            if badge { 14. } else { 16. },
-            stroke,
-        ))
+        .child(
+            vector(
+                &path,
+                16.,
+                if badge { 2. } else { 1.75 },
+                if badge { 14. } else { 16. },
+                stroke,
+            )
+            .with_animation(
+                SharedString::from(format!("status-{state}")),
+                Animation::new(std::time::Duration::from_millis(140)),
+                |svg, t| {
+                    svg.opacity(motion::spring(std::time::Duration::from_millis(
+                        (t * 280.).round() as u64,
+                    )))
+                },
+            ),
+        )
         .probe("icon")
 }
 pub fn count(value: usize, partial: bool, c: Palette) -> Option<AnyElement> {
@@ -236,6 +248,16 @@ pub fn faces(people: &[Person], size: f32, c: Palette) -> AnyElement {
         }))
         .probe("v-faces")
 }
+fn quiet_run(value: SharedString, len: usize, c: Palette) -> AnyElement {
+    let quiet = HighlightStyle {
+        color: Some(c.sub.into()),
+        font_weight: Some(FontWeight::NORMAL),
+        ..Default::default()
+    };
+    let text = StyledText::new(value.clone()).with_highlights([(0..len, quiet)]);
+    probe::inline_mentions("v-quiet", text, &value, vec![(0..len, quiet)])
+}
+
 pub fn issue_link(i: &IssueItem, scope: &str, c: Palette, cx: &Cx) -> AnyElement {
     let mut badge = div().flex().relative().flex_none();
     badge = if let Some(p) = &i.worker {
@@ -250,22 +272,16 @@ pub fn issue_link(i: &IssueItem, scope: &str, c: Palette, cx: &Cx) -> AnyElement
                 .probe("v-nobody"),
         )
     };
-    let title = row()
-        .gap_0()
-        .items_start()
-        .ty((14., 20., 600.))
-        .child(
-            div()
-                .flex_none()
-                .mt(px(2.))
-                .h(px(16.))
-                .flex()
-                .items_center()
-                .text_color(c.sub)
-                .font_weight(FontWeight::NORMAL)
-                .words("v-quiet", format!("#{}", i.number)),
-        )
-        .child(div().min_w_0().flex_1().child(format!(" {}", i.title)))
+    // The number and title share a paragraph, including its wrap origin.
+    let number = format!("#{}", i.number);
+    let title = div()
+        .min_w_0()
+        .ty(STRONG)
+        .child(quiet_run(
+            format!("{number} {}", i.title).into(),
+            number.len(),
+            c,
+        ))
         .probe("v-issue-title");
     let two = col()
         .flex_1()
@@ -301,6 +317,23 @@ pub fn says(parts: &[TextPart], c: Palette) -> AnyElement {
         .child(conversation::rich_text(parts))
         .into_any_element()
 }
+// Inline fragments share one line in the browser. Keep their fractional
+// advances through flex layout instead of rounding every fragment up.
+pub(super) fn inline_width(text: &str, ty: Type, w: &Window) -> Pixels {
+    let style = TextStyle {
+        font_family: SANS.into(),
+        font_weight: FontWeight(ty.2),
+        ..Default::default()
+    };
+    w.text_system()
+        .shape_line(
+            text.to_owned().into(),
+            px(ty.0),
+            &[style.to_run(text.len())],
+            None,
+        )
+        .width
+}
 pub fn event_text(e: &akaito_desktop::types::Event, c: Palette, cx: &Cx) -> AnyElement {
     let Some(issue) = &e.issue else {
         return conversation::selectable(e.text.clone().into()).into_any_element();
@@ -323,11 +356,16 @@ pub fn event_text(e: &akaito_desktop::types::Event, c: Palette, cx: &Cx) -> AnyE
             "",
         )
     };
+    let fragment = |text: String| {
+        div()
+            .max_w_full()
+            .child(conversation::selectable(text.into()))
+    };
     row()
         .gap_0()
         .flex_wrap()
         .text_color(c.sub)
-        .child(before)
+        .child(fragment(before))
         .child(
             link(
                 div()
@@ -342,12 +380,12 @@ pub fn event_text(e: &akaito_desktop::types::Event, c: Palette, cx: &Cx) -> AnyE
             )
             .words("a", label),
         )
-        .child(after.to_owned())
+        .child(fragment(after.to_owned()))
         .into_any_element()
 }
 impl Desktop {
     pub(super) fn replies(&self, item: &str, replies: &[Reply], w: &Window, cx: &Cx) -> AnyElement {
-        self.reply_list(item, replies, false, w, cx)
+        self.reply_list(item, replies, false, false, w, cx)
     }
     pub(super) fn waiting_replies(
         &self,
@@ -356,13 +394,100 @@ impl Desktop {
         w: &Window,
         cx: &Cx,
     ) -> AnyElement {
-        self.reply_list(item, replies, true, w, cx)
+        self.reply_list(item, replies, true, false, w, cx)
+    }
+    // As in Answer, a decision is visible on its first frame. Only the
+    // old controls leave, clipped to their measured (possibly wrapped) height.
+    pub(super) fn answer(
+        &self,
+        item: &str,
+        replies: &[Reply],
+        feedback: Option<&str>,
+        waiting: bool,
+        w: &mut Window,
+        cx: &mut Cx,
+    ) -> Option<AnyElement> {
+        use std::{cell::Cell, rc::Rc, time::Instant};
+        let state = w.use_keyed_state(
+            SharedString::from(format!("answer-{waiting}-{item}")),
+            cx,
+            |_, _| {
+                (
+                    Vec::<Reply>::new(),
+                    Rc::new(Cell::new(px(0.))),
+                    None::<Instant>,
+                )
+            },
+        );
+        let leaving = replies.is_empty();
+        let (buttons, height, shown) = state.update(cx, |(last, height, start), cx| {
+            let mut shown = 1.;
+            if !leaving {
+                replies.clone_into(last);
+                *start = None;
+            } else if !last.is_empty() {
+                let elapsed = start.get_or_insert_with(Instant::now).elapsed();
+                shown = if cx.reduce_motion() {
+                    0.
+                } else {
+                    1. - motion::spring(elapsed)
+                };
+                if shown <= 0. {
+                    last.clear();
+                } else {
+                    w.request_animation_frame();
+                }
+            }
+            (last.clone(), height.clone(), shown)
+        });
+        if buttons.is_empty() && feedback.is_none() {
+            return None;
+        }
+        let mut answer = col().max_w_full().flex_none();
+        if !buttons.is_empty() {
+            let controls = self.reply_list(item, &buttons, waiting, leaving, w, cx);
+            let content = col()
+                .flex_none()
+                .child(controls)
+                .when(feedback.is_some() && !leaving, |d| {
+                    d.pb(px(if waiting { S3 } else { 6. }))
+                });
+            answer = answer.child(
+                col()
+                    .when(leaving, |d| {
+                        d.h(height.get() * shown).overflow_hidden().opacity(shown)
+                    })
+                    .on_children_prepainted(move |bounds, _, _| {
+                        if !leaving && let Some(b) = bounds.first() {
+                            height.set(b.size.height);
+                        }
+                    })
+                    .child(content),
+            );
+        }
+        if let Some(feedback) = feedback {
+            // The status is an inline span. Its ink box sits in a body line.
+            let status = div()
+                .min_w_0()
+                .ty(QUIET)
+                .text_color(self.palette().sub)
+                .id("answer-status")
+                .role(Role::Status)
+                .child(quiet_run(
+                    feedback.to_owned().into(),
+                    feedback.len(),
+                    self.palette(),
+                ));
+            answer = answer.child(row().min_h(px(BODY.1)).child(status));
+        }
+        Some(answer.probe("v-answer"))
     }
     fn reply_list(
         &self,
         item: &str,
         replies: &[Reply],
         waiting: bool,
+        leaving: bool,
         w: &Window,
         cx: &Cx,
     ) -> AnyElement {
@@ -373,6 +498,11 @@ impl Desktop {
             let item = item.to_string();
             let id = r.id.clone();
             let confirm = r.confirm.clone();
+            let slot = if confirm.is_some() {
+                "dialog-trigger"
+            } else {
+                "button"
+            };
             let label = r.label.clone();
             let primary = r.primary;
             let theme = self
@@ -394,6 +524,9 @@ impl Desktop {
                 .child(div().ty((13., 20., 500.)).child(label.clone()))
                 .disabled(r.busy || r.disabled || self.busy)
                 .on_click(cx.listener(move |app, _, w, cx| {
+                    if leaving {
+                        return;
+                    }
                     let Some(confirm) = &confirm else {
                         return app.reply(&item, &id, cx);
                     };
@@ -401,20 +534,102 @@ impl Desktop {
                     let generation = app.auth.generation;
                     let route = app.view.route;
                     let focus = w.focused(cx).unwrap_or_else(|| app.focus.clone());
-                    charlotte_gpui::Dialog::new(confirm.title.clone())
-                        .description(confirm.body.clone())
+                    let handle = DialogHandle::default();
+                    let action_handle = handle.clone();
+                    let action = std::rc::Rc::new(Self::action(cx, move |a, w, cx| {
+                        if a.auth.generation == generation && a.view.route == route && !a.busy {
+                            a.reply(&item, &id, cx);
+                            a.track_dialog(&action_handle, w, cx);
+                        }
+                    }));
+                    let confirm_text = label.clone();
+                    let cancel = app.tr("Cancel", "취소");
+                    let theme = app.theme().customize(|t| t.card = t.muted);
+                    let title = confirm.title.clone();
+                    let description = confirm.body.clone();
+                    let close = handle.clone();
+                    let dialog = Dialog::new(title.clone())
                         .show_close_button(false)
-                        .theme(app.theme())
-                        .cancel_label(app.tr("Cancel", "취소"))
-                        .confirm(
-                            label.clone(),
-                            Self::action(cx, move |a, _, cx| {
-                                if a.auth.generation == generation && a.view.route == route {
-                                    a.reply(&item, &id, cx)
-                                }
-                            }),
-                        )
-                        .open(&app.stack, focus, w, cx);
+                        .theme(theme)
+                        .controlled(&handle)
+                        .style(DialogStyle {
+                            width: Some(px(512.)),
+                            gap: Some(px(S4)),
+                            padding: Some(px(S5).into()),
+                            ..Default::default()
+                        })
+                        .heading(move |_, _| {
+                            col()
+                                .flex_none()
+                                .gap(px(S4))
+                                .child(
+                                    div()
+                                        .ty(TITLE)
+                                        .text_color(theme.foreground)
+                                        .words("dialog-title", title.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .ty((14., 20., 400.))
+                                        .text_color(theme.muted_foreground)
+                                        .words("dialog-description", description.clone()),
+                                )
+                        })
+                        .footer(move |w, _| {
+                            let cancel_handle = close.clone();
+                            let run = action.clone();
+                            let button = |key, text: String| {
+                                Button::new(key)
+                                    .aria_label(text.clone())
+                                    .disabled(close.is_busy())
+                                    .full_width(w.viewport_size().width < px(640.))
+                                    .child(div().ty((13., 20., 500.)).child(text))
+                            };
+                            let cancel = button("cancel", cancel.to_owned())
+                                .on_click(move |_, w, cx| cancel_handle.close(w, cx));
+                            let confirm = button("confirm", confirm_text.clone())
+                                .on_click(move |_, w, cx| run(w, cx));
+                            div()
+                                .flex()
+                                .flex_none()
+                                .gap(px(S2))
+                                .justify_end()
+                                .when(w.viewport_size().width < px(640.), |d| d.flex_col_reverse())
+                                .child(styled_button(
+                                    cancel,
+                                    theme,
+                                    ButtonVariant::Outline,
+                                    "dialog-close",
+                                    20.,
+                                    w.viewport_size().width <= px(820.),
+                                ))
+                                .child(styled_button(
+                                    confirm,
+                                    theme,
+                                    ButtonVariant::Default,
+                                    "button",
+                                    20.,
+                                    w.viewport_size().width <= px(820.),
+                                ))
+                                .probe("dialog-footer")
+                        });
+                    #[cfg(feature = "specimen")]
+                    let dialog = dialog.observe_bounds(&charlotte_gpui::BoundsObserver::new(
+                        move |part, bounds| {
+                            if part == charlotte_gpui::Part::DialogSurface {
+                                let surface = StyleRefinement::default()
+                                    .rounded(px(24.))
+                                    .bg(theme.background)
+                                    .border_1()
+                                    .border_color(theme.border);
+                                probe::capture::observed("dialog-content", bounds, surface, None);
+                            }
+                        },
+                    ));
+                    if let Some(problem) = &confirm.problem {
+                        handle.set_error(Some(problem.clone().into()), w);
+                    }
+                    dialog.open(&app.stack, focus, w, cx);
                 }));
             list = list.child(control(
                 button,
@@ -424,7 +639,7 @@ impl Desktop {
                 } else {
                     ButtonVariant::Outline
                 },
-                "button",
+                slot,
             ));
         }
         list.probe("v-replies")
@@ -442,13 +657,37 @@ pub fn control(
     variant: ButtonVariant,
     name: &'static str,
 ) -> AnyElement {
-    let child = button.theme(theme).variant(variant).into_any_element();
+    styled_button(button, theme, variant, name, 16., false)
+}
+
+fn styled_button(
+    button: Button,
+    theme: charlotte_gpui::Theme,
+    variant: ButtonVariant,
+    name: &'static str,
+    padding: f32,
+    tall: bool,
+) -> AnyElement {
+    let child = button
+        .theme(theme)
+        .variant(variant)
+        .style(ButtonStyle {
+            borderless: true,
+            padding: Some(Edges {
+                left: px(padding),
+                right: px(padding),
+                ..Default::default()
+            }),
+            height: tall.then_some(px(44.)),
+            ..Default::default()
+        })
+        .into_any_element();
     #[cfg(feature = "specimen")]
     {
         let mut style = Style::default();
         let mut surface = StyleRefinement::default().rounded_full();
         surface = match variant {
-            ButtonVariant::Outline => surface.bg(theme.card).border_1().border_color(theme.border),
+            ButtonVariant::Outline => surface.bg(theme.card),
             ButtonVariant::Default => surface.bg(theme.primary),
             _ => surface,
         };
@@ -468,4 +707,13 @@ pub fn control(
         let _ = name;
         child
     }
+}
+
+#[cfg(feature = "specimen")]
+pub(super) fn menu_surface(theme: charlotte_gpui::Theme) -> StyleRefinement {
+    StyleRefinement::default()
+        .rounded(px(charlotte_gpui::theme::RADIUS_LG))
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.popover)
 }

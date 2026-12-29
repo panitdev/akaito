@@ -1,5 +1,8 @@
 use super::*;
-use charlotte_gpui::{DropdownMenu, TextareaState, labs::AgentChat};
+use charlotte_gpui::{
+    ButtonStyle, DropdownMenu, MenuRow, TextareaState,
+    labs::{AgentChat, ComposerStyle},
+};
 use icu_normalizer::ComposingNormalizer;
 use regex::Regex;
 use std::sync::LazyLock;
@@ -77,7 +80,7 @@ fn insert(
         return;
     }
     let value = state.value(cx);
-    let (Some(before), Some(rest)) = (value.get(..start), value.get(cursor..)) else {
+    let (Some(_), Some(rest)) = (value.get(..start), value.get(cursor..)) else {
         return;
     };
     let space = if rest.starts_with(char::is_whitespace) {
@@ -85,20 +88,59 @@ fn insert(
     } else {
         " "
     };
-    let text = format!("{before}{}{space}{rest}", token(name));
+    let text = format!("{}{space}", token(name));
+    let caret = start + text.len() + usize::from(rest.starts_with(' '));
     field.update(cx, |field, cx| {
-        // The public multi-line API has no insert or set-selection yet (QUESTIONS.md).
-        field.set_value(text, w, cx);
+        if !field.set_selected_range(start..cursor, cx) || !field.insert(text, w, cx) {
+            return;
+        }
+        field.set_selected_range(caret..caret, cx);
         field.focus_handle(cx).focus(w, cx);
     });
     cx.notify();
 }
 
-// The native form adds a 6px inset and a 1px border per side, plus
-// 10px under the editor. Its send button is 36px tall.
-pub(super) fn editor_height(text: &str) -> f32 {
-    let rows = (text.matches('\n').count() + 1).min(10);
-    (20. * rows as f32 + 4.).clamp(36., 200.) + 24.
+pub(super) fn style(c: Palette, w: &Window, recipient: bool, standalone: bool) -> ComposerStyle {
+    let phone = issue::phone(w);
+    let size = if phone { 44. } else { 36. };
+    let gutter = if standalone {
+        0.
+    } else if phone {
+        S3
+    } else {
+        S5
+    };
+    let pad = if phone { 4. } else { 7. };
+    ComposerStyle {
+        outer: Edges {
+            left: px(gutter),
+            right: px(gutter),
+            ..Default::default()
+        },
+        max_width: px(760.),
+        insets: Edges {
+            left: px(if recipient { pad } else { pad + S2 }),
+            ..px(pad).into()
+        },
+        gap: px(S2),
+        corners: px(26.).into(),
+        text_size: px(if phone { INPUT_SIZE } else { BODY.0 }),
+        line_height: px(BODY.1),
+        min_height: px(size),
+        max_height: px(200.).min(w.viewport_size().height * 0.25),
+        editor_padding: Some(Edges {
+            top: px(7.),
+            bottom: px(7.),
+            ..Default::default()
+        }),
+        send: ButtonStyle {
+            height: Some(px(size)),
+            disabled_background: Some(c.muted.into()),
+            disabled_foreground: Some(c.sub.into()),
+            disabled_opacity: Some(1.),
+            ..Default::default()
+        },
+    }
 }
 
 impl Desktop {
@@ -124,6 +166,7 @@ impl Desktop {
         let hint = match &props.to {
             Some(p) if self.ko => format!("{}에게 메시지", p.name),
             Some(p) => format!("Message {}", p.name),
+            None if key.starts_with("room:") => self.tr("Message", "메시지").to_owned(),
             None => self.tr("Write a comment", "댓글 쓰기").to_owned(),
         };
         let drafts = &mut self.view.product.chat.drafts;
@@ -240,31 +283,59 @@ impl Desktop {
             return None;
         }
         let c = self.palette();
+        let label = format!("{} {}", self.tr("To", "받는 사람"), to.name);
+        let trigger = row()
+            .flex_none()
+            .h(px(if issue::phone(w) { 44. } else { 36. }))
+            .px(px(S2))
+            .rounded(px(PILL))
+            .bg(c.muted)
+            .text_color(c.ink)
+            .ty((13., 20., 500.))
+            .child(avatar(to, 20., c))
+            .child(to.name.clone())
+            .child(vector(icons::CHEVRON_DOWN, 24., 2., 16., c.ink).probe("icon"))
+            .probe("v-to");
         let mut menu = DropdownMenu::new("recipient", self.stack.clone())
-            .theme(self.theme().customize(|t| t.card = c.muted.into()))
-            .size(issue::small_size(w))
-            .label(to.name.clone());
+            .theme(self.theme())
+            .aria_label(label)
+            .trigger(trigger);
+        #[cfg(feature = "specimen")]
+        {
+            let theme = self.theme();
+            menu = menu.observe_bounds(&charlotte_gpui::BoundsObserver::new(move |part, b| {
+                use charlotte_gpui::Part;
+                use probe::capture::observed;
+                match part {
+                    Part::MenuSurface => {
+                        observed("dropdown-menu-content", b, menu_surface(theme), None)
+                    }
+                    Part::MenuItem(_) => observed(
+                        "dropdown-menu-radio-item",
+                        b,
+                        StyleRefinement::default().rounded(px(charlotte_gpui::theme::RADIUS_MD)),
+                        None,
+                    ),
+                    _ => {}
+                }
+            }));
+        }
         for person in &props.recipients {
             let id = person.id.clone();
             let select = cx.listener(move |app, _: &(), w, cx| {
                 app.move_to_worker(&id, w, cx);
                 cx.notify()
             });
-            menu = menu.item(
-                format!("{} {}", person.name, role(self.ko, person)),
+            let p = person.clone();
+            menu = menu.radio_item(
+                MenuRow::new(person.name.clone())
+                    .leading(move || avatar(&p, 24., c))
+                    .secondary(role(self.ko, person)),
+                person.id == to.id,
                 move |w, cx| select(&(), w, cx),
             );
         }
-        Some(
-            div()
-                .id("to")
-                .role(Role::Group)
-                .aria_label(format!("{} {}", self.tr("To", "받는 사람"), to.name))
-                .flex_none()
-                .rounded(px(PILL))
-                .child(menu)
-                .probe("v-to"),
-        )
+        Some(div().flex_none().mr(px(S1)).child(menu).into_any_element())
     }
 
     pub(super) fn note(&self, props: &ComposerProps) -> AnyElement {
@@ -275,7 +346,7 @@ impl Desktop {
         };
         let d = div()
             .flex_none()
-            .min_h(px(20.))
+            .min_h(px(22.))
             .pt(px(2.))
             .px(px(S4))
             .ty(QUIET)
@@ -290,6 +361,7 @@ impl Desktop {
     pub(super) fn with_mentions(
         &mut self,
         container: Div,
+        origin: std::rc::Rc<std::cell::Cell<Point<Pixels>>>,
         field: &Entity<TextareaState>,
         props: &ComposerProps,
         w: &mut Window,
@@ -302,7 +374,6 @@ impl Desktop {
         {
             return container;
         }
-        let height = editor_height(&input.value(cx));
         let cursor = input.selected_range(cx);
         let state = &mut self.view.product.chat.mentions;
         if !cursor.is_empty() {
@@ -329,9 +400,6 @@ impl Desktop {
         let c = self.palette();
         let selected = items[index].name.clone();
         let mut menu = col()
-            .absolute()
-            .bottom(px(S1))
-            .left_0()
             .min_w(px(240.))
             .max_w_full()
             .max_h(w.viewport_size().height * 0.4)
@@ -348,7 +416,11 @@ impl Desktop {
         for (i, p) in items.into_iter().enumerate() {
             let field = field.clone();
             let name = p.name.clone();
-            let kind = role(self.ko, p);
+            let kind = if p.kind == "department" {
+                self.tr("department", "부서")
+            } else {
+                role(self.ko, p)
+            };
             let face = if p.kind == "department" {
                 avatar(
                     &Person {
@@ -435,19 +507,26 @@ impl Desktop {
                 }
             }))
             .child(
-                div()
-                    .absolute()
-                    .w_full()
-                    .max_w(px(760. + 2. * S5))
-                    .left_0()
-                    .right_0()
-                    .mx_auto()
-                    .when(props.to.is_some(), |d| {
-                        d.px(px(if issue::phone(w) { S3 } else { S5 }))
-                    })
-                    .bottom(px(height))
-                    .h_0()
-                    .child(div().relative().w_full().child(menu.probe("v-mentions"))),
+                canvas(
+                    move |bounds, w, cx| {
+                        // Anchor above the actual form, including soft-wrapped drafts.
+                        let mut popup = menu.probe("v-mentions");
+                        let space = size(
+                            AvailableSpace::Definite(bounds.size.width),
+                            AvailableSpace::MinContent,
+                        );
+                        let measured = popup.layout_as_root(space, w, cx);
+                        popup.prepaint_at(
+                            origin.get() - point(px(0.), measured.height + px(S1)),
+                            w,
+                            cx,
+                        );
+                        popup
+                    },
+                    |_, mut popup, w, cx| popup.paint(w, cx),
+                )
+                .absolute()
+                .inset_0(),
             )
     }
 }

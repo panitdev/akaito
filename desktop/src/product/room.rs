@@ -1,6 +1,11 @@
 use super::*;
 use charlotte_gpui::{TextareaState, labs::ChatScrollHandle};
-use std::collections::{HashMap, HashSet};
+use std::{
+    cell::Cell,
+    collections::{HashMap, HashSet},
+    rc::Rc,
+    time::Instant,
+};
 
 #[derive(Default)]
 pub(crate) struct ChatState {
@@ -13,6 +18,9 @@ pub(crate) struct ChatState {
     unloaded: Option<UnloadedIssueProps>,
     opener: Option<FocusHandle>,
     open: bool,
+    pub(super) footer: Rc<Cell<Pixels>>,
+    pub(super) rise: f32,
+    pub(super) editor_key: Option<String>,
 }
 
 impl Desktop {
@@ -25,7 +33,25 @@ impl Desktop {
         let listed = !r.issues.is_empty() || r.issues_partial;
         let panel = self.view.product.panel.unwrap_or(r.panel_open) && listed;
         let open = s.quick.is_some() || s.unloaded.is_some() || panel;
-        let progress = self.travel("room-side", f32::from(open), w, cx);
+        let department = self.view.route.department.map(|id| id.to_string());
+        let id = s.room_id().or(department.as_deref()).unwrap_or(&r.name);
+        // useSide starts settled in each room. A delayed first page makes
+        // the side known, not newly opened by a user.
+        let side = w.use_keyed_state(SharedString::from(format!("side-{id}")), cx, |_, _| {
+            (motion::Travel::new(f32::from(open), Instant::now()), false)
+        });
+        let progress = side.update(cx, |(track, known), cx| {
+            let progress = track.sample(
+                f32::from(open),
+                Instant::now(),
+                !*known || cx.reduce_motion(),
+            );
+            *known = !r.load.loading;
+            progress
+        });
+        if progress != f32::from(open) {
+            w.request_animation_frame();
+        }
         let chat = &mut self.view.product.chat;
         if chat.open != open {
             chat.open = open;
@@ -61,17 +87,6 @@ impl Desktop {
             .min_h_0()
             .overflow_hidden();
         if !phone || progress != 1. || !open {
-            let department = self.view.route.department.map(|id| id.to_string());
-            let id = department
-                .as_deref()
-                .or_else(|| {
-                    s.frame
-                        .rooms
-                        .iter()
-                        .find(|r| r.current)
-                        .map(|r| r.id.as_str())
-                })
-                .unwrap_or(&r.name);
             let pane = Pane {
                 load: r.load.clone(),
                 items: r.items.clone(),
@@ -95,9 +110,13 @@ impl Desktop {
         }
         if open || progress > 0. {
             let side = if let Some(q) = &quick {
-                self.quick_view(q, s.now, w, cx)
+                w.with_id("quick", |w| {
+                    self.quick_view(Some(q), &q.close_href, &q.load, s.now, w, cx)
+                })
             } else if let Some(u) = &unloaded {
-                self.unloaded_view(u, true, w, cx)
+                w.with_id("quick", |w| {
+                    self.quick_view(None, &u.close_href, &u.load, s.now, w, cx)
+                })
             } else {
                 self.room_panel(r, width, cx)
             };
@@ -127,6 +146,10 @@ impl Desktop {
                     self.tr("Issues in this room", "이 대화방의 이슈")
                 })
                 .occlude()
+                .when(!open, |d| {
+                    d.capture_key_down(|_, _, cx| cx.stop_propagation())
+                        .child(div().absolute().inset_0().occlude())
+                })
                 .probe("v-side");
             body = body.child(side);
         }

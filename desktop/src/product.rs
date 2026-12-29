@@ -29,6 +29,7 @@ pub struct State {
     pub screen: Option<Screen>,
     pub details: bool,
     chat: room::ChatState,
+    navigation: frame::Navigation,
     issue: issue::IssueUi,
     panel: Option<bool>,
     pub phone: bool,
@@ -65,10 +66,12 @@ impl State {
     pub fn reset_room(&mut self) {
         self.waiting_page = 1;
         self.panel = None;
-        self.travel.remove("room-side");
     }
     #[cfg(feature = "specimen")]
     pub fn room_editor(&self) -> Option<&Entity<charlotte_gpui::TextareaState>> {
         self.chat.room_draft.as_ref()
     }
 }
+
+#[cfg(feature = "specimen")]
+pub(crate) use probe::capture::start_frames;

@@ -135,7 +135,7 @@ impl Desktop {
                             .gap(space)
                             .flex_wrap()
                             .child(event_text(e, c, cx))
-                            .child("·")
+                            .child(div().w(inline_width("·", QUIET, w)).child("·"))
                             .child(when(self.ko, e.at, now, c)),
                     )
                     .probe("v-change"),

@@ -20,10 +20,11 @@ pub(crate) struct PairingFlow {
     known: Option<HashSet<Uuid>>,
     added: Option<Uuid>,
     expired: bool,
-    dialog: Option<Weak<()>>,
+    dialog: Option<Weak<DialogHandle>>,
+    focus: HashMap<&'static str, FocusHandle>,
 }
 
-fn labels<'a>(items: impl Iterator<Item = &'a str>) -> impl Fn(&str, Uuid) -> String {
+pub(super) fn labels<'a>(items: impl Iterator<Item = &'a str>) -> impl Fn(&str, Uuid) -> String {
     let visible = |name: &str| {
         ComposingNormalizer::new_nfkc()
             .normalize(name)
@@ -247,7 +248,9 @@ impl Desktop {
                 .on_click(cx.listener(move |a, _, w, cx| {
                     let generation = a.auth.generation;
                     let restore = w.focused(cx).unwrap_or_else(|| a.focus.clone());
-                    let revoke = Self::action(cx, move |a, _, cx| {
+                    let handle = DialogHandle::default();
+                    let action = handle.clone();
+                    let revoke = Self::action(cx, move |a, w, cx| {
                         if generation == a.auth.generation
                             && let Some(api) = a.view.client.clone()
                         {
@@ -261,10 +264,12 @@ impl Desktop {
                                         m.status = "revoked".into();
                                     }
                                 },
-                            )
+                            );
+                            a.track_dialog(&action, w, cx);
                         }
                     });
                     Dialog::new(title.clone())
+                        .controlled(&handle)
                         .theme(a.theme())
                         .show_close_button(false)
                         .description(warning)
@@ -316,13 +321,24 @@ impl Desktop {
                 let target = cx.weak_entity();
                 let generation = a.auth.generation;
                 let restore = w.focused(cx).unwrap_or_else(|| a.focus.clone());
-                let dialog = Rc::new(());
+                let dialog = Rc::new(DialogHandle::default());
+                let controls = ["generate", "hide", "pair", "install", "register", "start"];
+                let close = cx.focus_handle().tab_stop(true);
+                let theme = a.theme();
+                let label = a.tr("Close", "닫기");
+                let footer = dialog.as_ref().clone();
                 a.view.pairing = None;
                 a.view.pairing_flow = PairingFlow {
                     dialog: Some(Rc::downgrade(&dialog)),
+                    focus: controls
+                        .into_iter()
+                        .map(|key| (key, cx.focus_handle().tab_stop(true)))
+                        .collect(),
                     ..Default::default()
                 };
                 Dialog::new(pair)
+                    .controlled(&dialog)
+                    .initial_focus(&a.view.pairing_flow.focus["generate"])
                     .theme(a.theme())
                     .show_close_button(false)
                     .description(a.tr(
@@ -343,7 +359,20 @@ impl Desktop {
                             })
                             .unwrap_or_else(|_| col())
                     })
-                    .cancel_label(a.tr("Close", "닫기"))
+                    .footer(move |_, _| {
+                        let action = footer.clone();
+                        row().justify_end().flex_none().child(
+                            footer.reveal_on_focus(
+                                &close,
+                                Button::new("pair-close")
+                                    .track_focus(&close)
+                                    .label(label)
+                                    .theme(theme)
+                                    .variant(ButtonVariant::Outline)
+                                    .on_click(move |_, w, cx| action.close(w, cx)),
+                            ),
+                        )
+                    })
                     .open(&a.stack, restore, w, cx);
             }))
             .size(ButtonSize::Default);
@@ -396,14 +425,6 @@ impl Desktop {
 
     pub(super) fn form(&mut self, w: &mut Window, cx: &mut Cx) -> Div {
         let route = self.view.route;
-        if route.page == Page::NewIssue {
-            let body = self.new_issue(
-                column().child(heading(self.tr("New issue", "새 이슈"))),
-                w,
-                cx,
-            );
-            return pane().ty(TEXT).child(scroll("form").child(body));
-        }
         let mut header = row();
         let label = if route.page == Page::Edit {
             header = header.child(
@@ -462,6 +483,39 @@ impl Desktop {
                 app.update_pairing(cx);
             },
         );
+    }
+
+    fn pairing_button(&self, id: &'static str, button: Button) -> AnyElement {
+        let flow = &self.view.pairing_flow;
+        if let Some(handle) = flow.dialog.as_ref().and_then(Weak::upgrade) {
+            let focus = &flow.focus[id];
+            handle
+                .reveal_on_focus(focus, button.track_focus(focus))
+                .into_any_element()
+        } else {
+            button.into_any_element()
+        }
+    }
+
+    fn pairing_path(
+        &mut self,
+        key: &'static str,
+        label: &'static str,
+        w: &mut Window,
+        cx: &mut Cx,
+    ) -> Div {
+        let field = self.field(key, label, "", w, cx);
+        if let Some(handle) = self
+            .view
+            .pairing_flow
+            .dialog
+            .as_ref()
+            .and_then(Weak::upgrade)
+        {
+            handle.reveal_on_focus(&self.fields[key].read(cx).focus_handle(cx), field)
+        } else {
+            field
+        }
     }
 
     fn steps(&mut self, welcome: bool, w: &mut Window, cx: &mut Cx) -> Div {
@@ -547,17 +601,20 @@ impl Desktop {
                 .child(selectable(text.into()))
         };
         let generate = || {
-            self.keyed_button(
-                "generate-code".into(),
-                if self.busy && self.working.as_deref() == Some("generate-code") {
-                    self.tr("Generating…", "생성 중…")
-                } else {
-                    self.tr("Generate code", "코드 생성")
-                },
-                cx,
-                |a, _, cx| a.generate_code(cx),
+            self.pairing_button(
+                "generate",
+                self.keyed_button(
+                    "generate-code".into(),
+                    if self.busy && self.working.as_deref() == Some("generate-code") {
+                        self.tr("Generating…", "생성 중…")
+                    } else {
+                        self.tr("Generate code", "코드 생성")
+                    },
+                    cx,
+                    |a, _, cx| a.generate_code(cx),
+                )
+                .disabled(self.busy),
             )
-            .disabled(self.busy)
         };
         let issued = self.view.pairing.as_ref();
         let mut below = None;
@@ -594,7 +651,7 @@ impl Desktop {
                     .into_any_element(),
             )
         } else {
-            Some(generate().into_any_element())
+            Some(generate())
         };
         let mut pair =
             section(1, self.tr("Pair your machine", "내 머신 연결"), action).children(below);
@@ -699,35 +756,45 @@ impl Desktop {
                                 )),
                         )
                         .child(
-                            self.button(self.tr("Hide code", "코드 숨기기"), cx, |a, _, _| {
-                                a.view.pairing = None;
-                                a.view.pairing_flow.known = None
-                            })
-                            .variant(ButtonVariant::Ghost),
+                            self.pairing_button(
+                                "hide",
+                                self.button(
+                                    self.tr("Hide code", "코드 숨기기"),
+                                    cx,
+                                    |a, _, _| {
+                                        a.view.pairing = None;
+                                        a.view.pairing_flow.known = None
+                                    },
+                                )
+                                .variant(ButtonVariant::Ghost),
+                            ),
                         ),
                 )
                 .child(
                     row().ml(px(offset)).child(
-                        self.button(
-                            self.tr("Pair this machine", "이 머신 연결"),
-                            cx,
-                            |a, _, cx| {
-                                if !a.busy
-                                    && let Some(session) = &a.auth.session
-                                    && let Some(code) = a.view.pairing.take()
-                                    && code.expires_at > now()
-                                {
-                                    a.local(
-                                        Operation::Pair {
-                                            server: session.server().into(),
-                                            code: code.code,
-                                        },
-                                        cx,
-                                    );
-                                }
-                            },
-                        )
-                        .disabled(self.busy),
+                        self.pairing_button(
+                            "pair",
+                            self.button(
+                                self.tr("Pair this machine", "이 머신 연결"),
+                                cx,
+                                |a, _, cx| {
+                                    if !a.busy
+                                        && let Some(session) = &a.auth.session
+                                        && let Some(code) = a.view.pairing.take()
+                                        && code.expires_at > now()
+                                    {
+                                        a.local(
+                                            Operation::Pair {
+                                                server: session.server().into(),
+                                                code: code.code,
+                                            },
+                                            cx,
+                                        );
+                                    }
+                                },
+                            )
+                            .disabled(self.busy),
+                        ),
                     ),
                 );
         }
@@ -741,16 +808,19 @@ impl Desktop {
         pair = pair
             .child(note(destination))
             .child(
-                self.field(
+                self.pairing_path(
                     "binary",
                     self.tr("Absolute path to akaito", "akaito 절대 경로"),
-                    "",
                     w,
                     cx,
                 )
                 .ml(px(offset)),
             )
-            .child(row().ml(px(offset)).child(install.disabled(self.busy)));
+            .child(
+                row()
+                    .ml(px(offset))
+                    .child(self.pairing_button("install", install.disabled(self.busy))),
+            );
 
         let register = self.button(
             self.tr("Register repository", "저장소 등록"),
@@ -779,19 +849,22 @@ impl Desktop {
         )))
         .child(command("add-repo", "akaito repo add .".into()))
         .child(
-            self.field(
+            self.pairing_path(
                 "repository",
                 self.tr(
                     "Absolute path to a trusted Git checkout",
                     "신뢰하는 Git 저장소의 절대 경로",
                 ),
-                "",
                 w,
                 cx,
             )
             .ml(px(offset)),
         )
-        .child(row().ml(px(offset)).child(register.disabled(self.busy)))
+        .child(
+            row()
+                .ml(px(offset))
+                .child(self.pairing_button("register", register.disabled(self.busy))),
+        )
         .child(note(service).mt(px(S2)))
         .child(command("install-service", "akaito service install".into()))
         .child(command(
@@ -800,7 +873,11 @@ impl Desktop {
         ))
         .child(note(terminal).mt(px(S2)))
         .child(command("run", "akaito run".into()))
-        .child(row().ml(px(offset)).child(start.disabled(self.busy)));
+        .child(
+            row()
+                .ml(px(offset))
+                .child(self.pairing_button("start", start.disabled(self.busy))),
+        );
         col()
             .ty(TEXT)
             .flex_none()

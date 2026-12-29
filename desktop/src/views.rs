@@ -141,14 +141,50 @@ impl Desktop {
     ) -> Div {
         let theme = self.theme();
         let password = key == "password";
+        let setting = matches!(key, "department" | "coordinator" | "model" | "limit");
+        let placeholder = match key {
+            "coordinator" => self.value("department", cx).trim().to_owned(),
+            "model" => self
+                .tr("Search or enter a model ID", "모델 검색 또는 ID 입력")
+                .into(),
+            _ => String::new(),
+        };
+        let problem = match key {
+            "limit" => self.tr(
+                "Enter a whole number from 1 to 255.",
+                "1부터 255까지의 정수를 입력하세요.",
+            ),
+            "model" => self.tr(
+                "Enter a model ID of up to 240 characters.",
+                "모델 ID를 240자 이내로 입력하세요.",
+            ),
+            _ => self.tr(
+                "Use 1–120 characters without control characters.",
+                "제어 문자를 제외하고 1~120자로 입력해 주세요.",
+            ),
+        };
         let field = self.fields.entry(key).or_insert_with(|| {
             let input = cx.new(|cx| {
                 InputState::builder()
                     .masked(password)
+                    .placeholder(placeholder)
                     .default_value(initial.to_owned())
                     .build(w, cx)
             });
             cx.observe(&input, |_, _, cx| cx.notify()).detach();
+            if setting {
+                cx.subscribe(&input, move |app, _, event: &TextEvent, cx| {
+                    if key == "model" {
+                        app.model_input(event);
+                    }
+                    if matches!(event, TextEvent::Change(_)) {
+                        app.view.settings.invalid = None;
+                        app.error = None;
+                        cx.notify();
+                    }
+                })
+                .detach();
+            }
             if password {
                 cx.subscribe(&input, |app, _, event: &TextEvent, cx| {
                     if matches!(event, TextEvent::Submit(_)) && app.auth.session.is_none() {
@@ -160,12 +196,28 @@ impl Desktop {
             }
             input
         });
-        col().child(
-            Input::new(key, field)
-                .label(label)
-                .theme(theme)
-                .disabled(password && self.busy),
-        )
+        col()
+            .child(
+                Input::new(key, field)
+                    .show_check(false)
+                    .min_height(px(if w.viewport_size().width <= px(820.) {
+                        44.
+                    } else {
+                        36.
+                    }))
+                    .label(label)
+                    .theme(theme)
+                    .disabled(self.busy && (password || setting)),
+            )
+            .when(self.view.settings.invalid == Some(key), |d| {
+                d.child(
+                    div()
+                        .id("field-error")
+                        .role(Role::Alert)
+                        .text_color(theme.destructive)
+                        .child(problem),
+                )
+            })
     }
     pub(crate) fn action(
         cx: &Cx,
@@ -377,7 +429,7 @@ impl Desktop {
     }
     pub(crate) fn setup_view(&mut self, w: &mut Window, cx: &mut Cx) -> Div {
         match self.view.route.page {
-            Page::Edit | Page::Department | Page::NewIssue => self.form(w, cx),
+            Page::Edit | Page::Department => self.form(w, cx),
             _ => self.machines(w, cx),
         }
     }
@@ -385,13 +437,16 @@ impl Desktop {
         if !self.view.ready {
             return self.loading();
         }
+        if std::mem::take(&mut self.view.show_new_issue) {
+            self.open_issue_dialog(w, cx);
+        }
         let screen = self
             .view
             .product
             .screen
             .clone()
             .unwrap_or_else(|| self.live_screen(w, cx));
-        let mut body = self.frame(&screen, w, cx);
+        let mut body = self.frame(screen, w, cx);
         if self.view.product.details {
             body = body.child(self.run_details(cx));
         }
@@ -435,11 +490,7 @@ impl Render for Desktop {
         let error = if retry {
             None
         } else {
-            if self.view.route.page == Page::NewIssue {
-                self.poll_error
-            } else {
-                self.error.or(self.poll_error)
-            }
+            self.error.or(self.poll_error)
         };
         // Storage can fail before or during sign-in. Say so only once it is
         // true that the person is signed in.
