@@ -319,7 +319,6 @@ the previous turns in single frames at 38 and 65. Charlotte owns the chat
 layout and streaming. This is evidence of the desktop behavior only. Exact
 web timing and the release-build monitor metrics are unverified. While
 scrolled up, the visible lines stayed stationary on another arrival.
-||||||| 4e57470
 
 ## Conversation UI · web wiring · 2026-12-30 (closed)
 
