@@ -143,7 +143,7 @@ export type AgentCall = {
   id: string;
   message_id: string;
   exchange_id: string;
-  sender: CallActor;
+  sender: CallActor | { id: string; name: string; kind: "human" };
   target: CallActor | null;
   issue: Pick<Issue, "id" | "number" | "title">;
   body: string;

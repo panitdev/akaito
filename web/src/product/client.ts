@@ -305,7 +305,9 @@ function call(c: AgentCall, owner: string) {
     label(c.id) &&
     id(c.message_id) &&
     id(c.exchange_id) &&
-    callActor(c.sender, owner) &&
+    (c.sender.kind === "human"
+      ? c.sender.id === owner && label(c.sender.name)
+      : callActor(c.sender, owner)) &&
     recipient(c.target, c.state, owner) &&
     (c.target === null
       ? c.sender.kind === "coordinator"
@@ -506,6 +508,38 @@ function query(params: PageQuery | IssueQuery | ThreadQuery | ApprovalQuery) {
   return pairs.size ? "?" + pairs : "";
 }
 
+// Retry identity uses the exact payload. Supersession uses the field or
+// membership it changes, including either direction of a symmetric link.
+function editFields(input: HumanAction): string[] {
+  switch (input.action) {
+    case "update_issue":
+      return (["title", "body"] as const)
+        .filter((field) => input[field] !== undefined)
+        .map((field) => input.issue_id + "/" + field);
+    case "set_priority":
+      return [input.issue_id + "/priority"];
+    case "set_status":
+    case "mark_done":
+      return [input.issue_id + "/status"];
+    case "add_relation":
+    case "remove_relation":
+      return [[input.issue_id, input.related_id].sort().join("/")];
+    case "add_label":
+    case "remove_label": {
+      const name = Array.from(input.label.normalize("NFKC"), (c) =>
+        c === "ı" ? c : c.toLowerCase().toUpperCase(),
+      )
+        .join("")
+        .normalize("NFKC")
+        .trim()
+        .replace(/\s+/gu, " ");
+      return [input.issue_id + "/label/" + name];
+    }
+    default:
+      return [];
+  }
+}
+
 // A stable field order lets an explicit retry survive a form remount.
 // Include only documented fields and preserve the submitted text exactly.
 function actionBody(input: HumanAction) {
@@ -686,7 +720,7 @@ export function createClient({
   pathId(actorId);
   const ended = new AbortController();
   const lifetime = AbortSignal.any([signal, ended.signal]);
-  const retries = new Map<string, string>();
+  const retries = new Map<string, { key: string; fields: string[] }>();
   const choices = new Map<string, Decision>();
   lifetime.addEventListener(
     "abort",
@@ -939,20 +973,36 @@ export function createClient({
       const body = actionBody(action);
       if (retries.size >= 32 && !retries.has(body))
         throw new RequestError("limit");
-      const key = retries.get(body) ?? crypto.randomUUID();
-      retries.set(body, key);
+      const retry = retries.get(body) ?? {
+        key: crypto.randomUUID(),
+        fields: editFields(action),
+      };
+      retries.delete(body);
+      retries.set(body, retry);
       try {
         const result = await request<Receipt>(
           "/actions",
           (r) => receipt(r, action),
           signal,
           body,
-          key,
+          retry.key,
         );
-        retries.delete(body);
+        // A late receipt must never retire a newer attempt.
+        if (retries.get(body) === retry) {
+          for (const [older, previous] of retries) {
+            if (older === body) break;
+            if (previous.fields.some((field) => retry.fields.includes(field)))
+              retries.delete(older);
+          }
+          retries.delete(body);
+        }
         return result;
       } catch (error) {
-        if (error instanceof RequestError && error.code !== "unconfirmed")
+        if (
+          error instanceof RequestError &&
+          error.code !== "unconfirmed" &&
+          retries.get(body) === retry
+        )
           retries.delete(body);
         throw error;
       }

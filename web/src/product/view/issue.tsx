@@ -283,7 +283,11 @@ function Page({
             <div className="v-scroll">
               <div className="v-column">
                 <h1 className="v-title">
-                  <EditableText field={title} label={t("Title", "제목")} />
+                  <EditableText
+                    issueId={issue.id}
+                    field={title}
+                    label={t("Title", "제목")}
+                  />
                 </h1>
                 {!beside && !!actions.length && (
                   <Replies replies={actions} onReply={onAction} />
@@ -291,6 +295,7 @@ function Page({
                 {!beside && <FoldedProperties properties={properties} />}
                 <div className="v-description">
                   <EditableText
+                    issueId={issue.id}
                     field={description}
                     label={t("Description", "설명")}
                     placeholder={t("Add a description", "설명 쓰기")}

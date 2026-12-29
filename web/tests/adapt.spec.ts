@@ -417,7 +417,7 @@ test("issue streams follow activity insertion order, count only comments and kee
   expect(reviewed.actions.at(-1)?.confirm?.body).toContain("Sorrel");
 });
 
-test("mentions keep scalar ranges, distinguish departments and deduplicate the human’s recipients", () => {
+test("mentions keep scalar ranges, distinguish departments without adding recipients to a work log delivery", () => {
   const { index, options, work, home } = fixture();
   const message = work.thread.messages.items[0];
   const worker = work.issue.worker!;
@@ -450,7 +450,7 @@ test("mentions keep scalar ranges, distinguish departments and deduplicate the h
   message.delivery = "included";
   const page = adaptIssue(index, work, { ...options, lang: "ko" });
   expect(page.log.items[1]).toMatchObject({
-    to: [{ id: worker.id }, { id: lead.id }],
+    to: [{ id: worker.id }],
     body: [
       "👋 ",
       { mention: { name: "Tansy" } },
@@ -560,7 +560,13 @@ test("a room folds across issues at the newest call, in server insertion order",
   ];
   question.body = "🌐 @old can we retry?";
   question.mentions = [
-    { start: 2, end: 6, kind: lead.kind, actor_id: lead.id, name: lead.name },
+    {
+      start: 2,
+      end: 6,
+      kind: "coordinator",
+      actor_id: lead.id,
+      name: lead.name,
+    },
   ];
   forward.created_at = answer.created_at;
   // A partial issue index cannot determine the source or the participants.
@@ -722,4 +728,50 @@ test("only consecutive title edits by the same actor fold, across identical time
       .map((i) => i.id),
   ).toEqual(["second", "third", "body", "last"]);
   expect(page.comments).toBe(0);
+});
+
+test("room delivery uses explicit recipients and never assumes delivery without a run", () => {
+  const { index, options, home, exchange } = fixture();
+  const { answer, question } = exchange();
+  const message = home.thread.messages.items[0];
+  message.delivery = "none";
+  message.delivery_run_id = null;
+  message.addressed_to = [{ actor: answer.target, state: "delivered" }];
+  const row = () =>
+    adaptRoom(index, home, options).items.find((i) => i.id === message.id);
+  expect(row()).toMatchObject({ to: [answer.target] });
+  expect(row()).not.toHaveProperty("delivery");
+  message.addressed_to.push({ actor: question.target, state: "missed" });
+  expect(row()).toMatchObject({
+    to: [answer.target, question.target],
+    delivery: "Backend · Missed call",
+  });
+  delete message.addressed_to;
+  expect(row()).toMatchObject({ to: [] });
+});
+
+test("an owner's activity deliveries fold by message beside agent calls", () => {
+  const { index, options, home, exchange } = fixture();
+  const { question, answer } = exchange();
+  const sender = {
+    id: index.workspace.actor_id,
+    name: "Mina",
+    kind: "human" as const,
+  };
+  const owner = { ...question, sender, exchange_id: question.message_id };
+  const second = { ...owner, id: "second", target: answer.target };
+  const folds = adaptRoom(index, home, {
+    ...options,
+    calls: [answer, second, owner],
+  }).items.filter((i) => i.type === "exchange");
+  expect(folds).toMatchObject([
+    {
+      id: "exchange-" + owner.message_id,
+      lines: [
+        { from: sender, to: owner.target },
+        { from: sender, to: second.target },
+      ],
+    },
+    { id: "exchange-" + answer.exchange_id, lines: [{ from: answer.sender }] },
+  ]);
 });

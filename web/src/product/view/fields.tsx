@@ -24,6 +24,7 @@ import {
 import { Plus, Search, X } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { Problem } from "../../feedback";
+import { useTextDraft } from "../text-drafts";
 import { statusLabel } from "../labels";
 import { StatusGlyph } from "../shared";
 import { Conditions } from "./conversation";
@@ -50,31 +51,35 @@ const priorities: Record<Priority, string> = {
 // Text that is edited where it stands. It saves when the field is left, and
 // keeps what was typed until the save succeeds.
 export function EditableText({
+  issueId,
   field,
   label,
   placeholder,
   multiline,
 }: {
+  issueId: string;
   field: Field<string>;
   label: string;
   placeholder?: string;
   multiline?: boolean;
 }) {
-  const [draft, setDraft] = useState<string | null>(null);
+  const { draft, change, edit, discard } = useTextDraft(
+    issueId,
+    multiline ? "body" : "title",
+  );
   const reverting = useRef(false);
   const { value, onChange, problem } = field;
   if (!onChange) return value || null;
   async function save() {
     if (reverting.current) {
       reverting.current = false;
-      setDraft(null);
+      discard();
       return;
     }
-    if (draft === null) return;
-    const next = multiline ? draft.trimEnd() : draft.trim();
-    if (next === value || (!multiline && !next)) return setDraft(null);
-    // Keep anything typed while this was being saved.
-    if (await onChange!(next)) setDraft((now) => (now === draft ? null : now));
+    if (!draft) return;
+    const next = multiline ? draft.text.trimEnd() : draft.text.trim();
+    if (!multiline && !next) return discard();
+    if (await onChange!(next)) change(undefined, draft);
   }
   return (
     <>
@@ -83,11 +88,9 @@ export function EditableText({
         rows={1}
         aria-label={label}
         placeholder={placeholder}
-        value={draft ?? value}
+        value={draft?.text ?? value}
         onChange={({ target }) =>
-          setDraft(
-            multiline ? target.value : target.value.replace(/[\r\n]+/g, " "),
-          )
+          edit(multiline ? target.value : target.value.replace(/[\r\n]+/g, " "))
         }
         onBlur={() => void save()}
         onKeyDown={(event) => {

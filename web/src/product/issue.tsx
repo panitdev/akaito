@@ -1,7 +1,13 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { adaptCandidates, adaptIssue } from "./adapt";
 import { earlier, useConversationRun, useReplies } from "./conversation";
-import { useAction, useIssue, useIssueCandidates, useWorkspace } from "./data";
+import {
+  useAction,
+  useIssueText,
+  useIssue,
+  useIssueCandidates,
+  useWorkspace,
+} from "./data";
 import { useIssueComposer } from "./issue-composer";
 import { statusLabel } from "./labels";
 import type { Issue, IssueStatus, HumanAction } from "./model";
@@ -51,8 +57,8 @@ export function IssuePane({ route, from }: Props) {
     issue_id,
   );
   const action = useAction(issue_id);
-  const titleEdit = useAction(issue_id);
-  const bodyEdit = useAction(issue_id);
+  const titleEdit = useIssueText(issue_id, "title");
+  const bodyEdit = useIssueText(issue_id, "body");
   const priorityEdit = useAction(issue_id);
   const labelEdit = useAction(issue_id);
   const link = useAction(issue_id);
@@ -209,27 +215,13 @@ export function IssuePane({ route, from }: Props) {
         key={issue_id}
         title={{
           ...page.title,
-          problem: titleEdit.error ?? undefined,
-          onChange: editable
-            ? async (title) =>
-                !!(await titleEdit.submit({
-                  action: "update_issue",
-                  issue_id,
-                  title,
-                }))
-            : undefined,
+          problem: titleEdit.problem,
+          onChange: editable ? titleEdit.save : undefined,
         }}
         description={{
           ...page.description,
-          problem: bodyEdit.error ?? undefined,
-          onChange: editable
-            ? async (body) =>
-                !!(await bodyEdit.submit({
-                  action: "update_issue",
-                  issue_id,
-                  body,
-                }))
-            : undefined,
+          problem: bodyEdit.problem,
+          onChange: editable ? bodyEdit.save : undefined,
         }}
         commentsPartial={!!comments.data?.thread.messages.next_before}
         onAction={onAction}

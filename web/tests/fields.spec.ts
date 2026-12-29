@@ -311,3 +311,179 @@ test("a rejected new label keeps its text for correction", async ({
   await field.press("Enter");
   await expect(page.locator(".v-tag")).toHaveText("Audit");
 });
+
+function holdFirstEdit(scene: Scene, fail = false) {
+  const detail = edits(scene, fail);
+  const save = scene.onPost!;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  scene.onPost = async (path, route) => {
+    if (scene.posts.length === 1) await held;
+    await save(path, route);
+  };
+  return { detail, release };
+}
+
+test("the latest blurred edit follows an in-flight save on its original issue", async ({
+  scene,
+  page,
+}) => {
+  const { detail, release } = holdFirstEdit(scene);
+  await scene.goto("issue");
+  const title = page.getByLabel("Title", { exact: true });
+  for (const value of ["First", "Intermediate", "Last"]) {
+    await title.fill(value);
+    await title.press("Enter");
+  }
+  await expect.poll(() => scene.posts.length).toBe(1);
+  const other = scene.data.issues.find((d) => d.issue.number === 14)!.issue;
+  await scene.goto({
+    kind: "issue",
+    departmentId: other.department_id,
+    issueId: other.id,
+  });
+  await expect(title).toHaveValue(other.title);
+  release();
+  await expect.poll(() => detail.issue.title).toBe("Last");
+  expect(scene.posts.map((r) => r.postDataJSON().title)).toEqual([
+    "First",
+    "Last",
+  ]);
+});
+
+test("failed title and unsaved description survive tabs and issues until Escape", async ({
+  scene,
+  page,
+}) => {
+  const detail = edits(scene, true);
+  await scene.goto("issue");
+  const title = page.getByLabel("Title", { exact: true });
+  const body = page.getByLabel("Description", { exact: true });
+  await title.fill("x".repeat(241));
+  await title.press("Enter");
+  await expect(page.getByRole("alert")).toContainText("Couldn’t confirm");
+  await body.fill("");
+  await scene.goto("log");
+  await expect(title).toHaveCount(0);
+  await scene.goto("issue");
+  await expect(title).toHaveValue("x".repeat(241));
+  await expect(body).toHaveValue("");
+  const other = scene.data.issues.find((d) => d.issue.number === 14)!;
+  await scene.goto({
+    kind: "issue",
+    departmentId: other.issue.department_id,
+    issueId: other.issue.id,
+  });
+  await expect(title).toHaveValue(other.issue.title);
+  await expect(body).toHaveValue(other.body);
+  await scene.goto("issue");
+  await expect(title).toHaveValue("x".repeat(241));
+  await expect(body).toHaveValue("");
+  await title.press("Escape");
+  await body.press("Escape");
+  await expect(title).toHaveValue(detail.issue.title);
+  await expect(body).toHaveValue(detail.body);
+});
+
+test("Escape discards a waiting edit without canceling the in-flight request", async ({
+  scene,
+  page,
+}) => {
+  const { detail, release } = holdFirstEdit(scene);
+  await scene.goto("issue");
+  const title = page.getByLabel("Title", { exact: true });
+  await title.fill("Keep");
+  await title.press("Enter");
+  await expect.poll(() => scene.posts.length).toBe(1);
+  await title.fill("Discard");
+  await title.press("Enter");
+  await title.press("Escape");
+  release();
+  await expect(
+    page.locator(".v-change").filter({ hasText: "changed the title" }),
+  ).toContainText("Keep");
+  expect(scene.posts).toHaveLength(1);
+  expect(detail.issue.title).toBe("Keep");
+});
+
+test("a waiting description is sent after failure and repeated blurs coalesce", async ({
+  scene,
+  page,
+}) => {
+  const { detail, release } = holdFirstEdit(scene, true);
+  await scene.goto("issue");
+  const body = page.getByLabel("Description", { exact: true });
+  await body.fill("First");
+  await body.press("Control+Enter");
+  await expect.poll(() => scene.posts.length).toBe(1);
+  await body.fill("Second");
+  for (let i = 0; i < 3; i++) await body.press("Control+Enter");
+  release();
+  await expect(page.locator(".v-page")).toContainText("edited the description");
+  expect(detail.body).toBe("Second");
+  expect(scene.posts).toHaveLength(2);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  detail.body = "Updated elsewhere";
+  await scene.goto("issues");
+  await expect(body).toHaveCount(0);
+  await scene.goto("issue");
+  await expect(body).toHaveValue(detail.body);
+});
+
+test("a draft stays in its workspace even with matching issue and actor IDs", async ({
+  scene,
+  page,
+}) => {
+  const detail = edits(scene);
+  const other = { ...scene.workspace, name: "Other", id: crypto.randomUUID() };
+  scene.data.account.workspaces.push(other);
+  await page.route("**/api/workspaces/" + other.id + "/**", (route) => {
+    const url = route.request().url().replace(other.id, scene.workspace.id);
+    return route.fallback({ url });
+  });
+  await scene.goto("issue");
+  const url = page.url();
+  const title = page.getByLabel("Title", { exact: true });
+  await title.fill("Private");
+  await page.goto(url.replace(scene.workspace.id, other.id));
+  await expect(title).toHaveValue(detail.issue.title);
+  await title.fill("Other draft");
+  await page.goto(url);
+  await expect(title).toHaveValue("Private");
+  expect(scene.posts).toHaveLength(0);
+});
+
+test("reverting to the original title is saved even before the refresh arrives", async ({
+  scene,
+  page,
+}) => {
+  const { detail, release } = holdFirstEdit(scene);
+  const original = detail.issue.title;
+  await scene.goto("issue");
+  const title = page.getByLabel("Title", { exact: true });
+  await title.fill("Changed");
+  await title.press("Enter");
+  await expect.poll(() => scene.posts.length).toBe(1);
+  await title.fill(original);
+  let resume!: () => void;
+  const refresh = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  await page.route("**/issues/" + ids.reconnect + "?*", async (route) => {
+    await refresh;
+    await route.fallback();
+  });
+  const receipt = page.waitForResponse("**/actions");
+  release();
+  await receipt;
+  await title.press("Enter");
+  try {
+    await expect
+      .poll(() => scene.posts.map((r) => r.postDataJSON().title))
+      .toEqual(["Changed", original]);
+  } finally {
+    resume();
+  }
+});

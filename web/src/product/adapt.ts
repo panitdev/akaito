@@ -693,6 +693,22 @@ function callStatus(state: AgentCall["state"], lang: Lang) {
     return lang === "ko" ? "전달 대기 중" : "Pending delivery";
 }
 
+function addressed(entry: Bubble, message: Message, lang: Lang) {
+  const recipients = message.addressed_to;
+  if (!recipients) return false;
+  const statuses = [];
+  for (const { actor, state } of recipients) {
+    if (actor) entry.to.push(person(actor));
+    const label = callStatus(state, lang);
+    if (label)
+      statuses.push(
+        actor && recipients.length > 1 ? `${actor.name} · ${label}` : label,
+      );
+  }
+  if (statuses.length) entry.delivery = statuses.join(" · ");
+  return true;
+}
+
 function exchangeSummary(calls: AgentCall[], people: Person[], lang: Lang) {
   const ko = lang === "ko";
   const [first, second, last] = calls;
@@ -927,9 +943,12 @@ export function adaptRoom(
     if (row.type === "human") {
       const { message, target } = row;
       const item = bubble(message);
-      item.to = [coordinator];
-      if (!["delivered", "included"].includes(message.delivery))
-        item.delivery = delivery(message, target, lang);
+      if (!addressed(item, message, lang)) {
+        if (message.delivery_run_id)
+          item.to = [target ? person(target.actor) : coordinator];
+        if (!["delivered", "included"].includes(message.delivery))
+          item.delivery = delivery(message, target, lang);
+      }
       if (row.issues) item.issues = row.issues.map(card);
       if (
         !index.loading &&
@@ -1238,31 +1257,8 @@ export function adaptIssue(
     } else {
       const { message, target } = row;
       const entry = bubble(message);
-      const recipients = message.addressed_to;
-      if (recipients?.length) {
-        const statuses = [];
-        for (const { actor, state } of recipients) {
-          if (actor) entry.to.push(person(actor));
-          const label = callStatus(state, lang);
-          if (label)
-            statuses.push(
-              actor && recipients.length > 1
-                ? `${actor.name} · ${label}`
-                : label,
-            );
-        }
-        if (statuses.length) entry.delivery = statuses.join(" · ");
-      } else if (message.actor.kind === "human") {
-        const recipients = new Map<string, Person>();
-        for (const part of entry.body) {
-          if (typeof part === "string") continue;
-          const { mention } = part;
-          if (mention.kind !== "department")
-            recipients.set(mention.id, mention);
-        }
-        if (!recipients.size && target)
-          recipients.set(target.actor.id, person(target.actor));
-        entry.to = [...recipients.values()];
+      if (!addressed(entry, message, lang) && message.actor.kind === "human") {
+        if (target) entry.to = [person(target.actor)];
         if (!["delivered", "included"].includes(message.delivery))
           entry.delivery =
             deliveryLabel(

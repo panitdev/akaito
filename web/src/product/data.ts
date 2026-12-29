@@ -9,6 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useTextDraft, type TextDraft } from "./text-drafts";
 import { language } from "../text";
 import { createClient, RequestError, type Client, type Scope } from "./client";
 import type {
@@ -107,7 +108,14 @@ function errorText(reason: unknown, writing = false) {
   return errors[code][language === "ko" ? 1 : 0];
 }
 
-type Source = { client: Client; changes: EventTarget };
+type Source = {
+  client: Client;
+  changes: EventTarget;
+  edits: Map<
+    string,
+    { value: string; draft?: TextDraft; pending: Promise<boolean> }
+  >;
+};
 type QueryState<T, Stream> = {
   key: string | null;
   data: T | null;
@@ -306,7 +314,7 @@ function BoundWorkspace({
     // Strict Mode may immediately dispose of this scope on mount.
     queueMicrotask(() => {
       if (!controller.signal.aborted)
-        setSource({ client, changes: new EventTarget() });
+        setSource({ client, changes: new EventTarget(), edits: new Map() });
     });
     return () => controller.abort();
   }, [identityId, workspace.id, workspace.actor_id]);
@@ -602,6 +610,47 @@ export function useRun(run: Run | null) {
     error,
     refresh,
   };
+}
+
+// The verified client outlives the issue pane. A new blur replaces any
+// waiting value but always waits for the request already on the wire.
+export function useIssueText(issue_id: string, field: "title" | "body") {
+  const { source } = useScope();
+  const { key, draft, change } = useTextDraft(issue_id, field);
+  function save(next: string) {
+    const previous = source.edits.get(key);
+    if (previous?.value === next && previous.draft === draft)
+      return previous.pending;
+    const pending: Promise<boolean> = Promise.resolve(previous?.pending).then(
+      async (saved) => {
+        if (source.edits.get(key)?.pending !== pending) return false;
+        try {
+          // Escape discards a waiting edit, never a request already sent.
+          if (draft?.discard.signal.aborted) return false;
+          if (saved && previous?.value === next) return true;
+          // A poll may still show the value from before the last write.
+          // Let the server compare this edit with the actual stored value.
+          await source.client.submit({
+            action: "update_issue",
+            issue_id,
+            [field]: next,
+          });
+          return true;
+        } catch (error) {
+          if (draft && source.edits.get(key)?.pending === pending)
+            change({ ...draft, problem: errorText(error, true) }, draft);
+          return false;
+        } finally {
+          if (source.edits.get(key)?.pending === pending)
+            source.edits.delete(key);
+          source.changes.dispatchEvent(new Event("change"));
+        }
+      },
+    );
+    source.edits.set(key, { value: next, draft, pending });
+    return pending;
+  }
+  return { problem: draft?.problem, save };
 }
 
 // Call these functions only from an explicit owner action. An obsolete caller

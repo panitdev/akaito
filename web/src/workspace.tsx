@@ -22,6 +22,7 @@ import { unavailableScreen, validId } from "./auth";
 import { Loading, Problem, useDelayed } from "./feedback";
 import type { Account, Workspace } from "./product/model";
 import { href, parseHash } from "./product/routes";
+import { IssueDrafts, type TextDrafts } from "./product/text-drafts";
 import { text } from "./text";
 
 const Product = lazy(() => import("./product/entry").catch(unavailableScreen));
@@ -50,6 +51,8 @@ export default function WorkspaceEntry({
   onSessionEnd,
   onSignOut,
 }: Props) {
+  // WorkspaceEntry is keyed by the signed-in identity and unmounts on sign-out.
+  const [drafts, update] = useState<TextDrafts>(() => new Map());
   const hash = useSyncExternalStore(subscribeHash, () => location.hash);
   const target = parseHash(hash);
   const workspaceId = target?.workspaceId;
@@ -269,14 +272,22 @@ export default function WorkspaceEntry({
     const paused = checking || retryCheck;
     return (
       <Suspense fallback={loading}>
-        <Product
-          account={account}
-          workspace={workspace}
-          route={target.route}
-          paused={paused}
-          onSessionEnd={onSessionEnd}
-          onSignOut={onSignOut}
-        />
+        <IssueDrafts
+          value={{
+            workspace: workspace.id + "/" + workspace.actor_id,
+            drafts,
+            update,
+          }}
+        >
+          <Product
+            account={account}
+            workspace={workspace}
+            route={target.route}
+            paused={paused}
+            onSessionEnd={onSessionEnd}
+            onSignOut={onSignOut}
+          />
+        </IssueDrafts>
         {paused &&
           createPortal(
             <div className="workspace-check" aria-live="polite">

@@ -552,3 +552,80 @@ test("new calls keep the requested history visible without pulling in another pa
   expect(history?.items[7]).toMatchObject({ id: "7", state: "missed" });
   expect(history?.next_before).toBe("8");
 });
+
+test("owner activity calls coexist with agent calls and only agents can receive them", async () => {
+  const { answer, question } = sample().exchange();
+  const sender = { id: actorId, kind: "human", name: "Mina" };
+  const owner = { ...question, sender, exchange_id: question.message_id };
+  const page = { items: [owner, answer], next_before: null };
+  const { client } = fixture(() => Response.json(page));
+  expect(await client.calls(department)).toEqual(page);
+  for (const target of [sender, null, { ...sender, id: uuid(25) }]) {
+    const { client } = fixture(() =>
+      Response.json({
+        ...page,
+        items: [{ ...owner, target, state: "missed" }],
+      }),
+    );
+    await expect(client.calls(department)).rejects.toThrow("internal");
+  }
+});
+
+test("a later successful edit retires only conflicting retry keys", async () => {
+  const issue_id = issue;
+  const first: HumanAction = {
+    action: "update_issue",
+    issue_id,
+    title: "First",
+  };
+  const pairs: [HumanAction, HumanAction][] = [
+    [first, { ...first, title: "Second" }],
+    [
+      { action: "update_issue", issue_id, body: "a" },
+      { ...first, body: "b" },
+    ],
+    [
+      { action: "set_priority", issue_id, priority: "none" },
+      { action: "set_priority", issue_id, priority: "low" },
+    ],
+    [
+      { action: "set_status", issue_id, status: "open" },
+      { action: "mark_done", issue_id, reviewed_run_id: null },
+    ],
+    [
+      { action: "add_label", issue_id, label: "Fix" },
+      { action: "remove_label", issue_id, label: "FIX" },
+    ],
+    [
+      { action: "remove_relation", issue_id, related_id: uuid(9) },
+      { action: "add_relation", issue_id: uuid(9), related_id: issue },
+    ],
+  ];
+  for (const [before, after] of pairs) {
+    let lose = true;
+    const { client, calls } = fixture(() => {
+      if (lose) throw new Error("lost receipt");
+      return Response.json({
+        department_id: department,
+        issue_id: JSON.parse(String(calls.at(-1)!.options.body)).issue_id,
+        delivery: null,
+        run_id: null,
+        message_id: null,
+      });
+    });
+    const unrelated: HumanAction = {
+      action: "add_label",
+      issue_id,
+      label: "Backlog",
+    };
+    for (const action of [unrelated, before, before])
+      await expect(client.submit(action)).rejects.toThrow("unconfirmed");
+    const key = (i: number) => calls[i].headers.get("idempotency-key");
+    expect(key(1)).toBe(key(2));
+    lose = false;
+    await client.submit(after);
+    expect(client.isRetry(unrelated)).toBe(true);
+    await client.submit(before);
+    expect.soft(key(4), before.action).not.toBe(key(1));
+  }
+});
