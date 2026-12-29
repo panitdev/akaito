@@ -21,70 +21,51 @@ async function openSample(
 ) {
   await scene.goto(screen);
   const main = page.getByRole("main");
-  if (screen === "home" || screen === "issue") {
-    // The transcript and workspace index arrive separately. Wait for the
-    // linked cards and resolved notice even when the chat is behind an issue.
-    await expect(main.locator(".home a.issue")).toHaveCount(4);
-    const notice = main.locator(".home a.issue").last();
-    await expect(notice).toContainText("Sorrel");
-    if (screen === "home" || width > 1180)
-      await expect(notice).toBeInViewport();
-  }
   switch (screen) {
     case "home":
       await expect(
-        main.getByPlaceholder(
-          ko ? "Backend님에게 메시지 보내기" : "Message Backend",
-        ),
+        main.getByPlaceholder(ko ? "Backend에게 메시지" : "Message Backend"),
       ).toBeVisible();
-      await expect(main.locator(".home .issue")).toContainText([
+      await expect(main.locator(".v-log a.v-issue")).toHaveCount(3);
+      await expect(main.locator(".v-log a.v-issue")).toContainText([
         ko ? "명령 실행 요청" : "Wants to run a command",
         ko ? "실행 자리가 나면 시작" : "Starts when a slot is free",
       ]);
-      if (width <= 820) {
-        await expect(
-          main.getByRole("link", { name: ko ? "이슈" : "Issues", exact: true }),
-        ).toBeVisible();
-        await expect(main.locator(".issues")).toBeHidden();
-      } else {
-        await expect(main.locator(".board a.issue")).toHaveCount(5);
-        await expect(
-          main.locator(".board").getByText(/Running tests/),
-        ).toBeVisible();
+      await expect(
+        main.locator(".v-log .v-said").filter({ hasText: "Sorrel" }),
+      ).toBeInViewport();
+      await expect(
+        main.getByRole("button", { name: ko ? /^이슈 [0-9]/ : /^Issues/ }),
+      ).toBeVisible();
+      if (width <= 1180) await expect(main.locator(".v-panel")).toBeHidden();
+      else {
+        await expect(main.locator(".v-panel a.v-issue")).toHaveCount(5);
+        await expect(main.locator(".v-panel")).toContainText(
+          ko ? "Tansy님이 일하는 중" : "Tansy is working",
+        );
       }
+      await expect(main).not.toContainText("Running tests");
       break;
     case "issue":
-      await expect(main.locator(".home .issue[aria-current]")).toContainText(
-        "Resume runs",
-      );
+      await expect(main.locator(".v-title")).toContainText("Resume runs");
+      await expect(main.locator(".v-change")).toHaveCount(2);
       await expect(
-        main
-          .locator(".issue-log .run-steps")
-          .getByText("cargo test -p daemon reconnect"),
-      ).toBeVisible();
-      await expect(
-        main.getByPlaceholder(
-          ko ? "댓글을 쓰거나 @로 멘션하세요" : "Comment, or @ someone",
-        ),
-      ).toHaveAccessibleDescription(
-        ko
-          ? "Tansy님에게 바로 전달할 수 있습니다."
-          : "Tansy can receive this right away.",
-      );
+        main.getByPlaceholder(ko ? "댓글 쓰기" : "Write a comment"),
+      ).toHaveAccessibleDescription(ko ? /알림 없이/ : /nobody is notified/);
       break;
     case "issues":
-      await expect(main.locator("h2")).toHaveText(
-        ko ? "모든 이슈" : "All issues",
-      );
-      await expect(main.locator(".issue-row-title")).toHaveCount(
+      await expect(
+        main.getByRole("heading", { name: ko ? "모든 이슈" : "All issues" }),
+      ).toBeVisible();
+      await expect(main.locator(".v-row")).toHaveCount(
         scene.data.issues.length,
       );
       break;
     case "inbox":
       await expect(
-        main.getByRole("button", { name: ko ? "한 번 허용" : "Allow once" }),
+        main.getByRole("button", { name: ko ? "이번만 허용" : "Allow once" }),
       ).toBeEnabled();
-      await expect(main.locator(".run-approval pre")).toHaveText(
+      await expect(main.locator(".v-ask pre")).toHaveText(
         scene.data.approvals[0].summary,
       );
       await expect(
@@ -118,53 +99,55 @@ async function openSample(
 }
 
 async function checkColumns(page: Page, screen: Screen, width: number) {
-  const side = width <= 820 ? 0 : 232;
-  const content = width - side;
-  const board = width > 1180 ? 320 : 280;
-  let columns = [content];
-  if (screen === "home" && width > 820) columns = [content - board, board];
-  if (screen === "issue" && width > 1180)
-    columns = [
-      Math.round(Math.max(380, content * 0.4)),
-      Math.round(Math.min(content - 380, content * 0.6)),
-    ];
-  const main = page.locator(".workspace-shell > main");
-  const frame = await main.evaluate((element) => {
-    const { left, width, top, bottom } = element.getBoundingClientRect();
+  const room = screen === "home";
+  const rail = width > 820 ? 76 : 0;
+  const rooms = room && rail ? (width > 1180 ? 304 : 264) : 0;
+  const content = width - rail - rooms;
+  const main = page.locator(".v-content > main");
+  const frame = await main.evaluate((el) => {
+    const { left, width, top, bottom } = el.getBoundingClientRect();
     return {
       left,
       width,
-      fullHeight: top === 0 && bottom === innerHeight,
-      columns: [...element.children]
+      top,
+      bottom,
+      height: innerHeight,
+      columns: [...el.children]
         .filter((child) => child.checkVisibility({ visibilityProperty: true }))
         .map((child) => Math.round(child.getBoundingClientRect().width)),
     };
   });
-  expect(frame).toEqual({
-    left: side,
-    width: content,
-    fullHeight: true,
-    columns,
+  expect(frame.left).toBe(rail + rooms);
+  expect(frame.width).toBe(content);
+  expect(frame.top).toBe(0);
+  const fullHeight = width > 820 || room || screen === "issue";
+  await expect(page.locator(".v-rail")).toBeVisible({
+    visible: width > 820 || !fullHeight,
   });
-  await expect(page.locator(".workspace-side")).toBeVisible({
-    visible: side > 0,
-  });
-  if (screen === "home" || screen === "issue") {
-    await expect(main.locator(".home")).toBeVisible({
-      visible: screen === "home" || width > 1180,
-    });
-    await expect(
-      main.locator(screen === "home" ? ".home .bar" : ".issue-bar"),
-    ).toHaveCSS("height", "52px");
-  } else {
+  if (fullHeight) expect(frame.bottom).toBe(frame.height);
+  else expect(frame.bottom).toBeLessThan(frame.height);
+  const side = width > 1180 ? (room ? 340 : screen === "issue" ? 320 : 0) : 0;
+  expect(frame.columns).toEqual(
+    side
+      ? [content - side, side]
+      : screen === "issues" || screen === "inbox"
+        ? [content, content]
+        : [content],
+  );
+  if (room || screen === "issue") {
+    await expect(main.locator(".v-main")).toBeVisible();
+    if (room || width > 820)
+      await expect(main.locator(".v-main > .v-bar")).toHaveCSS(
+        "height",
+        "64px",
+      );
+  } else if (screen === "issues" || screen === "inbox") {
+    await expect(main.locator(".v-column")).toHaveCSS("max-width", "1080px");
+  } else
     await expect(main.locator(".page")).toHaveCSS(
       "width",
-      Math.min(
-        screen === "issues" ? 880 : screen === "settings" ? 560 : 720,
-        content,
-      ) + "px",
+      Math.min(screen === "settings" ? 560 : 720, content) + "px",
     );
-  }
 }
 
 test.describe.configure({ mode: "parallel" });
@@ -196,11 +179,12 @@ for (const locale of ["en-US", "ko-KR"]) {
               expect(
                 await root.evaluate((html) => html.classList.contains("dark")),
               ).toBe(colorScheme === "dark");
-              await expect(
-                page.getByRole("button", {
-                  name: ko ? "탐색 메뉴 열기" : "Open navigation",
-                }),
-              ).toHaveCount(width <= 820 && screen !== "settings" ? 1 : 0);
+              if (screen === "home")
+                await expect(
+                  page.getByRole("link", {
+                    name: ko ? "모든 대화방" : "All rooms",
+                  }),
+                ).toHaveCount(width <= 820 ? 1 : 0);
               if (screen === "settings")
                 await expect(
                   page.getByRole("link", {
@@ -211,6 +195,45 @@ for (const locale of ["en-US", "ko-KR"]) {
               await checkColumns(page, screen, width);
               // Inspects motion, overflow and touch targets before capture.
               await compareLayout(page, screen);
+              if (screen === "issue") {
+                for (const view of ["log", "quick"] as const) {
+                  await scene.goto(view);
+                  await expect(
+                    page.getByPlaceholder(
+                      ko ? "Tansy에게 메시지" : "Message Tansy",
+                    ),
+                  ).toHaveAccessibleDescription(
+                    ko
+                      ? "Tansy님에게 바로 전달할 수 있습니다."
+                      : "Tansy can receive this right away.",
+                  );
+                  await expect(page.locator("main")).not.toContainText(
+                    "cargo test -p daemon reconnect",
+                  );
+                  if (view === "quick") {
+                    await expect(
+                      page.locator(".v-log .v-issue[aria-current]"),
+                    ).toContainText("Resume runs");
+                    await expect(page.locator(".v-quick")).toHaveCSS(
+                      "width",
+                      width <= 820 ? width + "px" : "420px",
+                    );
+                  }
+                  expect.soft(await inspectLayout(page)).toEqual([]);
+                  await page.screenshot({
+                    path:
+                      "../.akaito/runs/web-ux/" +
+                      view +
+                      "-" +
+                      width +
+                      "-" +
+                      locale +
+                      "-" +
+                      colorScheme +
+                      ".png",
+                  });
+                }
+              }
             });
           }
         });
@@ -229,7 +252,7 @@ test("chat, board and issue switch columns at 820px and 1180px", async ({
       await test.step(`${screen} at ${width}px`, async () => {
         await openSample(page, scene, screen, width, false);
         await checkColumns(page, screen, width);
-        expect(await inspectLayout(page)).toEqual([]);
+        expect.soft(await inspectLayout(page)).toEqual([]);
       });
     }
   }

@@ -1,3 +1,4 @@
+import { providerFailure } from "../src/product/labels";
 import { mkdirSync, writeFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { expect, ids, now, test, type Scene } from "./scene";
@@ -227,7 +228,8 @@ test("offline server chat, cancellation by request ID and wake outcomes", async 
     });
   };
   await scene.goto("home");
-  await expect(page.getByText("Server · " + config.model)).toBeVisible();
+  await expect(page.getByPlaceholder("Message Backend")).toBeVisible();
+  await expect(page.locator("main")).not.toContainText(config.model);
   await expect(page.getByText(/Will resume when desktop/)).toBeVisible();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(page.getByText(/Workers can start/)).toBeVisible();
@@ -249,7 +251,7 @@ test("offline server chat, cancellation by request ID and wake outcomes", async 
         {
           expired: /Wake-up expired/,
           revoked: /Wake-up canceled/,
-          fired: /started this turn/,
+          fired: /machine reconnected and work resumed/,
         }[outcome],
       ),
     ).toBeVisible();
@@ -278,15 +280,18 @@ for (const locale of ["ko-KR", "en-US"])
       })) {
         result.body = body;
         await scene.goto("home");
-        const line = page.locator('[data-failure="' + code + '"]');
+        const line = page.locator(".v-said").filter({
+          hasText: providerFailure(body, ko ? "ko" : "en")!.message,
+        });
         await expect(line).toBeVisible();
         await expect(line).toContainText(ko ? /[가-힣]/ : /[a-z]/);
         await expect(page.locator("main")).not.toContainText(body);
         if (code === "key_rejected" || code === "model_unavailable")
-          await expect(line.getByRole("link")).toHaveAttribute(
-            "href",
-            /settings/,
-          );
+          await expect(
+            line.getByRole("link", {
+              name: ko ? "부서 설정" : "Department settings",
+            }),
+          ).toHaveAttribute("href", /settings/);
       }
     });
     if (ko)
@@ -350,7 +355,9 @@ for (const locale of ["ko-KR", "en-US"])
               };
               scene.data.machines[0].status = "offline";
               await scene.goto("home");
-              await expect(page.locator(".wake")).toContainText("desktop");
+              await expect(
+                page.locator(".v-notice").filter({ hasText: "desktop" }),
+              ).toContainText("desktop");
               await shot("wake");
             },
           );

@@ -27,6 +27,24 @@ GPT the containers. A request for the other side's files is one line here.
 - For GPT: a result in an issue's own work log carries no `replies`. The same
   actions are above it. Approvals keep theirs.
 
+## Conversation UI · step 4, real data · 2026-12-30
+
+- The app uses the new screens: Codex wrote the containers and moved the browser
+  tests, Claude fixed what real data showed in the views. The old components and
+  their styles are gone.
+- Changed after the freeze: `commentsPartial` says that older comments are not
+  loaded, and the count shows `50+`.
+- Fixed in the views: text cut off at the right of a wide bubble, focus after a
+  confirm dialog and after closing an issue beside the open panel, quick view
+  controls that were replaced on every issue, rows, replies and new messages
+  that jumped, commands that scrolled sideways, and small links on phones.
+- With reduced motion nothing folds; buttons leave at once.
+- `bun run format:check`, `lint` and `build` pass. `bun run test`: 196 passed.
+  `bun run test:integration` with a server and daemon built here: 6 passed.
+- Two tests failed once each under load in an earlier full run (`approvals:13`,
+  `coordinator:54`) and passed alone and in the last full run.
+- Not verified: a screen reader, a production build in the image.
+
 ## Conversation UI · step 3, layout side · 2026-12-30
 
 - Built the quick view, the issue page with both tabs, the properties and the

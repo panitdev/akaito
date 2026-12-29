@@ -1,3 +1,4 @@
+mod calls;
 mod summaries;
 mod thread;
 
@@ -17,6 +18,13 @@ object_input! {
     #[serde(deny_unknown_fields)]
     pub struct DepartmentQuery {
         pub before: Option<Uuid>,
+    }
+}
+
+object_input! {
+    #[serde(deny_unknown_fields)]
+    pub struct CallQuery {
+        pub before: Option<String>,
     }
 }
 
@@ -175,6 +183,51 @@ pub struct MessageView {
     pub delivery: Delivery,
     pub delivery_run_id: Option<String>,
     pub mentions: Vec<MentionView>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub addressed_to: Vec<Recipient>,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(rename_all = "snake_case")]
+pub enum CallState {
+    Pending,
+    Delivered,
+    Missed,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CallActor {
+    pub id: String,
+    pub name: String,
+    pub kind: ActorKind,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Recipient {
+    pub actor: Option<CallActor>,
+    pub state: CallState,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CallIssue {
+    pub id: String,
+    pub number: i64,
+    pub title: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CallView {
+    pub id: String,
+    pub message_id: String,
+    pub exchange_id: String,
+    pub sender: CallActor,
+    pub target: Option<CallActor>,
+    pub issue: CallIssue,
+    pub body: String,
+    pub mentions: Vec<MentionView>,
+    pub state: CallState,
     pub created_at: i64,
 }
 
@@ -187,7 +240,7 @@ pub enum MentionKind {
     Worker,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct MentionView {
     pub start: i64,
     pub end: i64,

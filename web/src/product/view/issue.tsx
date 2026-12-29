@@ -17,9 +17,9 @@ import { Conditions, Conversation } from "./conversation";
 import { EditableText, PropertyList } from "./fields";
 import { Avatar, Faces, Replies, Segments, t } from "./parts";
 import type {
+  ComposerProps,
   IssuePageProps,
   LoadedIssuePageProps,
-  LoadedQuickIssueProps,
   QuickIssueProps,
   UnloadedIssueProps,
 } from "./types";
@@ -47,49 +47,17 @@ function Unloaded({ loading, problem, onRetry }: UnloadedIssueProps) {
   );
 }
 
-function Quick({
-  issue,
-  people,
-  actions,
-  onAction,
-  detailHref,
-  closeHref,
-  ...conversation
-}: LoadedQuickIssueProps) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  // Opening an issue moves the reader to it, and says its name.
-  useEffect(() => heading.current?.focus({ preventScroll: true }), []);
-  return (
-    <>
-      <header className="v-quick-head">
-        <div className="v-line">
-          <span className="v-quiet">
-            #{issue.number} · <bdi>{issue.departmentName}</bdi>
-          </span>
-          <Button variant="ghost" size="icon-sm" asChild>
-            <a
-              href={detailHref}
-              aria-label={t("Open the full issue", "이슈 전체 보기")}
-            >
-              <Maximize2 aria-hidden />
-            </a>
-          </Button>
-          <Close href={closeHref} />
-        </div>
-        <h2 ref={heading} tabIndex={-1}>
-          <bdi>{issue.title}</bdi>
-        </h2>
-        <div className="v-state">
-          <Faces people={people} size={26} />
-          <StatusGlyph status={issue.status} />
-          <span className="v-quiet">{issue.state}</span>
-        </div>
-        {!!actions.length && <Replies replies={actions} onReply={onAction} />}
-      </header>
-      <Conversation {...conversation} label={t("Work log", "작업 로그")} />
-    </>
-  );
-}
+// Stands in while an issue loads, so the field stays where it is.
+const nobody: ComposerProps = {
+  draft: "",
+  onDraft: () => {},
+  to: null,
+  recipients: [],
+  mentions: [],
+  onTo: () => {},
+  onSend: async () => false,
+  state: "blocked",
+};
 
 function Close({ href }: { href: string }) {
   return (
@@ -102,20 +70,66 @@ function Close({ href }: { href: string }) {
 }
 
 // An issue beside its room: the work log, with the state and actions on top.
+// Another issue changes what it shows, not its controls.
 export function QuickIssue(props: QuickIssueProps) {
+  const { issue, closeHref } = props;
+  const heading = useRef<HTMLHeadingElement>(null);
+  const id = issue?.id;
+  // Opening an issue moves the reader to it, and says its name.
+  useEffect(() => {
+    if (id) heading.current?.focus({ preventScroll: true });
+  }, [id]);
   return (
     <aside className="v-side v-quick" aria-label={t("Issue", "이슈")}>
-      {props.issue ? (
-        <Quick key={props.issue.id} {...props} />
-      ) : (
-        <>
-          <header className="v-bar">
-            <h2>{t("Issue", "이슈")}</h2>
-            <Close href={props.closeHref} />
-          </header>
-          <Unloaded {...props} />
-        </>
-      )}
+      <header className="v-quick-head">
+        <div className="v-line">
+          <span className="v-quiet">
+            {issue && (
+              <>
+                #{issue.number} · <bdi>{issue.departmentName}</bdi>
+              </>
+            )}
+          </span>
+          {issue && (
+            <Button variant="ghost" size="icon-sm" asChild>
+              <a
+                href={props.detailHref}
+                aria-label={t("Open the full issue", "이슈 전체 보기")}
+              >
+                <Maximize2 aria-hidden />
+              </a>
+            </Button>
+          )}
+          <Close href={closeHref} />
+        </div>
+        <h2 ref={heading} tabIndex={-1}>
+          <bdi key={id}>{issue ? issue.title : t("Issue", "이슈")}</bdi>
+        </h2>
+        {issue && (
+          <div key={id} className="v-state">
+            <Faces people={props.people} size={26} />
+            <StatusGlyph status={issue.status} />
+            <span className="v-quiet">{issue.state}</span>
+          </div>
+        )}
+        {issue && !!props.actions.length && (
+          <Replies key={id} replies={props.actions} onReply={props.onAction} />
+        )}
+      </header>
+      <Conversation
+        scope={id}
+        label={t("Work log", "작업 로그")}
+        items={issue ? props.items : []}
+        live={issue ? props.live : null}
+        composer={issue ? props.composer : nobody}
+        onReply={issue ? props.onReply : () => {}}
+        loading={props.loading}
+        problem={props.problem}
+        onRetry={props.onRetry}
+        earlier={props.earlier}
+        notices={props.notices}
+        onNotice={props.onNotice}
+      />
     </aside>
   );
 }
@@ -183,6 +197,7 @@ function Page({
   activityHref,
   logHref,
   comments,
+  commentsPartial,
   activity,
   log,
   actions,
@@ -223,7 +238,10 @@ function Page({
                   <>
                     {t("Comments", "댓글")}
                     {comments > 0 && (
-                      <span className="v-quiet">{comments}</span>
+                      <span className="v-quiet">
+                        {comments}
+                        {commentsPartial && "+"}
+                      </span>
                     )}
                   </>
                 ),

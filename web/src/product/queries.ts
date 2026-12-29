@@ -11,7 +11,7 @@ import type {
 } from "./model";
 
 // A long list must never prevent the owner from seeing another list.
-async function collect<T extends { id: string }>(
+export async function collect<T extends { id: string }>(
   load: (before?: string) => Promise<Page<T>>,
   limit = 20,
   first?: Page<T>,

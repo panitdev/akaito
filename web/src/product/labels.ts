@@ -13,27 +13,10 @@ import type {
   Runtime,
 } from "./model";
 
-const hues = [265, 165, 60, 305, 195, 235, 330, 130];
-
-export function departmentHue(id: string) {
-  return hues[Number.parseInt(id.slice(-8), 16) % hues.length];
-}
-
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 export function initial(name: string) {
   return graphemes.segment(name).containing(0)?.segment;
-}
-
-export function issueNumber(issue: Pick<Issue, "department_name" | "number">) {
-  const name = issue.department_name;
-  const short = /^\p{Script=Latin}{1,3}$/u.test(name);
-  const letters = Array.from(
-    graphemes.segment(name),
-    ({ segment }) => segment,
-  ).filter((char) => /[\p{L}\p{N}]/u.test(char));
-  const prefix = short ? name : letters.slice(0, 2).join("") || initial(name);
-  return `${prefix?.toUpperCase() ?? ""}-${issue.number}`;
 }
 
 export function roleLabel(

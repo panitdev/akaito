@@ -15,7 +15,7 @@ use uuid::Uuid;
 use super::{Connection, events::expire_pending};
 use crate::product::{
     ErrorCode,
-    runs::{Delivery, RunStatus, mark_running_in},
+    runs::{Delivery, RunStatus, mark_running_in, set_input_mode},
     scope::now_ms,
 };
 
@@ -135,18 +135,17 @@ async fn input(
 ) -> Result<Option<Job>, ErrorCode> {
     // Only a successful TurnFinished promotes a follow-up to prompt.
     // Steer requires both an open turn and a current capacity advertisement.
-    let pending: Option<(String, String, Delivery, String, Option<String>)> = sqlx::query_as(
-        "SELECT r.id, m.id, m.delivery, m.body,
+    let pending: Option<(String, String, Delivery, String, bool, Option<String>)> = sqlx::query_as(
+        "SELECT r.id, m.id, m.delivery, m.body, m.is_call,
                 CASE WHEN r.issue_id IS NULL THEN s.conversation_id END
          FROM run r INDEXED BY machine_run
          CROSS JOIN runtime_session s ON s.workspace_id = r.workspace_id AND s.id = r.session_id
-         CROSS JOIN message m INDEXED BY pending_input
+         CROSS JOIN pending_run_input m
            ON m.workspace_id = r.workspace_id AND m.conversation_id = s.conversation_id
           AND m.delivery_run_id = r.id
          WHERE r.workspace_id = ? AND r.daemon_id = ? AND r.status = 'running'
            AND r.ended_at IS NULL AND r.credential_hash IS NOT NULL
-           AND m.delivery IN ('prompt', 'queued', 'steer')
-           AND m.kind = 'comment' AND m.run_id IS NULL AND m.actor_id = r.initiated_by
+           AND m.initiated_by = r.initiated_by
            AND m.id IS NOT r.origin_message_id
            AND (m.delivery = 'prompt' OR (
                r.id IN (SELECT value FROM json_each(?))
@@ -163,19 +162,11 @@ async fn input(
     .bind(serde_json::to_string(can_steer).map_err(|_| ErrorCode::Internal)?)
     .fetch_optional(&mut *db)
     .await?;
-    let Some((run, message, delivery, body, home)) = pending else {
+    let Some((run, message, delivery, body, is_call, home)) = pending else {
         return Ok(None);
     };
     if delivery == Delivery::Queued {
-        sqlx::query(
-            "UPDATE message SET delivery = 'steer'
-             WHERE workspace_id = ? AND id = ? AND delivery_run_id = ?",
-        )
-        .bind(workspace)
-        .bind(&message)
-        .bind(&run)
-        .execute(&mut *db)
-        .await?;
+        set_input_mode(db, workspace, &run, &message, is_call, Delivery::Steer).await?;
     }
     let notices = match (delivery, home) {
         (Delivery::Prompt, Some(conversation)) => {
@@ -285,7 +276,7 @@ pub async fn input_ack(
     connection.check(&mut tx).await?;
     // Keep receipts replayable across stop and termination, but never
     // acknowledge a queued comment, initial prompt or a different thread.
-    sqlx::query(
+    let human = sqlx::query(
         "UPDATE message AS m SET delivery = 'delivered'
          WHERE m.workspace_id = ? AND m.delivery_run_id = ? AND m.id = ?
            AND m.delivery IN ('prompt', 'steer', 'delivered') AND m.kind = 'comment'
@@ -302,8 +293,34 @@ pub async fn input_ack(
     .bind(run_id.to_string())
     .bind(message_id.to_string())
     .bind(connection.daemon_id.to_string())
-    .fetch_one(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await?;
+    if human.is_none() {
+        // Accept a late receipt for an offered input after Stop without
+        // reviving a missed call or rewriting its completion time.
+        sqlx::query(
+            "UPDATE agent_call AS c
+             SET state = CASE WHEN state = 'pending' THEN 'delivered' ELSE state END,
+                 finished_at = coalesce(finished_at, ?)
+             WHERE c.workspace_id = ? AND c.target_run_id = ? AND c.message_id = ?
+               AND c.mode IN ('prompt', 'steer')
+               AND EXISTS (
+                   SELECT 1 FROM run r JOIN runtime_session s
+                     ON s.workspace_id = r.workspace_id AND s.id = r.session_id
+                   JOIN call_input m ON m.workspace_id = s.workspace_id AND m.conversation_id = s.conversation_id
+                     AND m.delivery_run_id = r.id
+                   WHERE r.workspace_id = c.workspace_id AND r.id = c.target_run_id
+                     AND r.daemon_id = ? AND m.id = c.message_id AND r.origin_message_id IS NOT m.id
+               ) RETURNING 1",
+        )
+        .bind(now_ms())
+        .bind(connection.workspace_id.to_string())
+        .bind(run_id.to_string())
+        .bind(message_id.to_string())
+        .bind(connection.daemon_id.to_string())
+        .fetch_one(&mut *tx)
+        .await?;
+    }
     tx.commit().await?;
     Ok(())
 }

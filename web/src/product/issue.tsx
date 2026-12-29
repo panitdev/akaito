@@ -1,508 +1,37 @@
-import { Button } from "@charlotte-ui/button";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogTitle,
-} from "@charlotte-ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@charlotte-ui/dropdown-menu";
-import { ArrowLeft, Ban, MonitorOff, Square, X } from "lucide-react";
-import {
-  useCallback,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import { Loading, Problem } from "../feedback";
-import { language, text } from "../text";
-import { useAction, useIssue, useRun, useWorkspace } from "./data";
-import { IssueComment } from "./issue-comment";
-import {
-  type approvalState,
-  deliveryLabel,
-  issueNumber,
-  issueState,
-  relativeTime,
-  roleLabel,
-  runState,
-  statusLabel,
-} from "./labels";
-import type {
-  Actor,
-  Department,
-  Issue,
-  IssueDetail,
-  Message,
-  Run,
-} from "./model";
-import { threadLimit } from "./queries";
-import { href } from "./routes";
-import { RunProgress } from "./run";
-import { ActorMark, MentionText, MenuButton, StatusGlyph } from "./shared";
-import { issueTimeline, statuses, type Change } from "./timeline";
-import "./issue.css";
+import { useLayoutEffect, useRef, useState } from "react";
+import { adaptIssue } from "./adapt";
+import { earlier, useConversationRun, useReplies } from "./conversation";
+import { useAction, useIssue, useWorkspace } from "./data";
+import { useIssueComposer } from "./issue-composer";
+import { statusLabel } from "./labels";
+import type { Issue, IssueStatus, HumanAction } from "./model";
+import { href, type Route } from "./routes";
+import { RunDetails } from "./run";
+import { IssuePage, QuickIssue } from "./view/issue";
 
-const ko = language === "ko";
-const t = (en: string, kr: string) => (ko ? kr : en);
-type Steering = {
-  runId: string;
-  canSteer: boolean | null;
-  approval: ReturnType<typeof approvalState>;
-};
+type Props = { route: Extract<Route, { kind: "issue" }>; from?: Route };
 
-function Fresh({
-  worker,
-  disabled,
-  start,
-  error,
-  clearError,
-}: {
-  worker: Actor;
-  disabled: boolean;
-  start: (workerId: string) => Promise<boolean>;
-  error: string | null;
-  clearError: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  // The menu item unmounts on selection. Restore to the worker chip
-  // when the controlled dialog (or its phone drawer) leaves the DOM.
-  const [title, setTitle] = useState<HTMLHeadingElement | null>(null);
-  const restore = useRef(false);
-  useLayoutEffect(() => {
-    if (open) restore.current = true;
-    else if (!title && restore.current) {
-      restore.current = false;
-      trigger.current?.focus({ preventScroll: true });
-    }
-  }, [open, title]);
-  const confirming = useRef(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const label = t("Start fresh", "새로 시작");
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button ref={trigger} className="chip" variant="outline">
-            <ActorMark actor={worker} small />
-            <bdi className="cut">{worker.name}</bdi>
-            <span className="sr-only">{roleLabel(worker.kind)}</span>
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          className="product"
-          onCloseAutoFocus={(e) => {
-            if (confirming.current) {
-              confirming.current = false;
-              e.preventDefault();
-              setOpen(true);
-            }
-          }}
-        >
-          <DropdownMenuItem
-            disabled={disabled}
-            onSelect={() => {
-              clearError();
-              confirming.current = true;
-            }}
-          >
-            {label}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <DialogContent className="product" showCloseButton={false}>
-        <DialogTitle ref={setTitle}>
-          {t("Start fresh?", "새로 시작할까요?")}
-        </DialogTitle>
-        <DialogDescription>
-          {ko ? (
-            <>
-              <bdi>{worker.name}</bdi>님의 배정을 종료하고 새 작업자를
-              배정합니다. 기존 작업 트리는 유지합니다.
-            </>
-          ) : (
-            <>
-              This retires <bdi>{worker.name}</bdi> and assigns a new worker.
-              The existing worktree stays in place.
-            </>
-          )}
-        </DialogDescription>
-        {error && <Problem>{error}</Problem>}
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button autoFocus variant="outline">
-              {t("Cancel", "취소")}
-            </Button>
-          </DialogClose>
-          <Button
-            disabled={disabled}
-            onClick={async () => {
-              if (await start(worker.id)) setOpen(false);
-            }}
-          >
-            {label}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function Entry({
-  actor,
-  initiated,
-  department,
-  time,
-  delivery,
-  confirmed,
-  children,
-}: {
-  actor: Actor;
-  initiated: Actor;
-  department: string;
-  time?: number;
-  delivery?: string | null;
-  confirmed?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <div className="issue-entry">
-      <ActorMark actor={actor} />
-      <div>
-        <div className="issue-who">
-          <b>
-            <bdi>{actor.name}</bdi>
-          </b>{" "}
-          <span className="mut sm">
-            <span className="sr-only">{roleLabel(actor.kind, department)}</span>
-            {actor.id !== initiated.id && (
-              <>
-                {" "}
-                {t("for ", "요청자 ")}
-                <bdi>{initiated.name}</bdi>
-              </>
-            )}
-            {time !== undefined && <> {relativeTime(time)}</>}
-            {delivery && (
-              <>
-                {" "}
-                <span className={confirmed ? "sr-only" : undefined}>
-                  {delivery}
-                </span>
-              </>
-            )}
-          </span>
-        </div>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-function Attempt({
-  run,
-  issueId,
-  onSteering,
-  result,
-  department,
-}: {
-  run: Run;
-  issueId: string;
-  onSteering?: (state: Steering) => void;
-  result?: Message;
-  department: string;
-}) {
-  // The query belongs to this keyed attempt. Continuing never replaces a
-  // previous attempt's progress, including history warnings and open tools.
-  const [loaded, setLoaded] = useState(!!onSteering);
-  const progress = useRun(loaded ? run : null);
-  const canSteer = progress.error ? null : progress.canSteer;
-  const report = useCallback(
-    (approval: Steering["approval"]) => {
-      onSteering?.({ runId: run.id, canSteer, approval });
-    },
-    [onSteering, run.id, canSteer],
-  );
-  return (
-    <Entry
-      actor={run.actor}
-      initiated={run.initiated_by}
-      department={department}
-      time={run.ended_at ?? undefined}
-    >
-      <RunProgress
-        run={run}
-        issueId={issueId}
-        progress={progress}
-        primary={!!onSteering}
-        onApprovalChange={report}
-        onOpenChange={(open) => {
-          if (open) {
-            setLoaded(true);
-            if (run.ended_at !== null && loaded) progress.refresh();
-          }
-        }}
-      />
-      {result?.body && (
-        <p className="issue-body" dir="auto">
-          <MentionText {...result} />
-        </p>
-      )}
-    </Entry>
-  );
-}
-
-function change({ activity, assigned, worker, status }: Change) {
-  const { actor, initiated_by, action, created_at } = activity;
-  let sentence: ReactNode;
-  const who = (
-    <b>
-      <bdi>{actor.name}</bdi>
-    </b>
-  );
-  switch (action) {
-    case "worker_assigned": {
-      const name = worker ? <bdi>{worker.name}</bdi> : t("a worker", "작업자");
-      sentence = ko ? (
-        <>
-          {who}님이 {name}님을 배정했습니다
-        </>
-      ) : (
-        <>
-          {who} assigned {name}
-        </>
-      );
-      break;
-    }
-    case "worker_retired": {
-      const name = worker ? (
-        <b>
-          <bdi>{worker.name}</bdi>
-        </b>
-      ) : (
-        t("the previous worker", "이전 작업자")
-      );
-      sentence = ko ? (
-        <>
-          {who}님이 {name}의 배정을 종료했습니다
-        </>
-      ) : (
-        <>
-          {who} retired {name}
-        </>
-      );
-      break;
-    }
-    case "run_queued": {
-      const name = worker ? (
-        <b>
-          <bdi>{worker.name}</bdi>
-        </b>
-      ) : (
-        t("a worker", "작업자")
-      );
-      if (assigned)
-        sentence = ko ? (
-          <>
-            {who}님이 작업을{" "}
-            {status === "queued" ? "대기열에 추가하고" : "시작하고"} {name}님을
-            배정했습니다
-          </>
-        ) : (
-          <>
-            {who} {status === "queued" ? "queued" : "started"} this and assigned{" "}
-            {name}
-          </>
-        );
-      else
-        sentence = ko ? (
-          <>
-            {who}님이 {name}님에게 작업을 요청했습니다
-          </>
-        ) : (
-          <>
-            {who} requested a run by {name}
-          </>
-        );
-      break;
-    }
-    case "status_changed": {
-      if (!status) return null;
-      sentence = ko ? (
-        <>
-          {who}님이 상태를 ‘{statusLabel(status)}’
-          {status === "done" ? "로" : "으로"} 변경했습니다
-        </>
-      ) : (
-        <>
-          {who} changed status to {statusLabel(status)}
-        </>
-      );
-      break;
-    }
-    case "run_stopping": {
-      const name = worker && <bdi>{worker.name}</bdi>;
-      sentence = ko ? (
-        <>
-          {who}님이 {name && <>{name}님의 작업 </>}중지를 요청했습니다
-        </>
-      ) : (
-        <>
-          {who} requested a stop{name && <> for {name}</>}
-        </>
-      );
-      break;
-    }
-    case "machine_revoked":
-      sentence = (
-        <>
-          {who}
-          {t(" revoked machine access", "님이 머신 연결을 해제했습니다")}
-        </>
-      );
-      break;
-    default:
-      return null;
-  }
-  return (
-    <div className="issue-change mut sm" key={activity.id}>
-      {status ? (
-        <StatusGlyph decorative status={status} />
-      ) : (
-        <ActorMark actor={actor} small />
-      )}
-      <span className="break-keep text-balance">
-        <span className="capitalize sr-only">{roleLabel(actor.kind)} · </span>{" "}
-        {sentence}
-        {initiated_by.id !== actor.id && (
-          <>
-            {" "}
-            · {t("for ", "요청자 ")}
-            <bdi>{initiated_by.name}</bdi>
-          </>
-        )}
-        {" · "}
-        {relativeTime(created_at)}
-      </span>
-    </div>
-  );
-}
-
-function Timeline({
-  detail,
-  issue,
-  canSteer,
-  onSteering,
-}: {
-  detail: IssueDetail;
-  issue: Issue;
-  canSteer: boolean | null;
-  onSteering: (state: Steering) => void;
-}) {
-  const { body, thread } = detail;
-  const { opened_by, initiated_by, department_name, latest_run } = issue;
-  function comment(message: Message) {
-    const delivered = deliveryLabel(message, latest_run, canSteer);
-    return (
-      <Entry
-        key={message.id}
-        actor={message.actor}
-        initiated={message.initiated_by}
-        department={department_name}
-        time={message.created_at}
-        delivery={delivered}
-        confirmed={
-          message.delivery === "delivered" || message.delivery === "included"
-        }
-      >
-        <p id={"comment-" + message.id} className="issue-body" dir="auto">
-          <MentionText {...message} />
-        </p>
-      </Entry>
-    );
-  }
-  function attempt(run: Run, result?: Message) {
-    return (
-      <Attempt
-        key={run.id}
-        issueId={issue.id}
-        department={department_name}
-        run={run}
-        result={result}
-        onSteering={latest_run?.id === run.id ? onSteering : undefined}
-      />
-    );
-  }
-
-  return (
-    <div className="issue-log">
-      <Entry
-        actor={opened_by}
-        initiated={initiated_by}
-        department={department_name}
-        time={issue.created_at}
-      >
-        <p className="issue-body" dir="auto">
-          {body}
-        </p>
-      </Entry>
-      {issueTimeline(issue, thread).map((row) => {
-        if (row.type === "message") return comment(row.message);
-        if (row.type === "attempt") return attempt(row.run, row.result);
-        return change(row);
-      })}
-    </div>
-  );
-}
-
-type Props = {
-  closing: boolean;
-  issueId: string;
-  departmentId: string;
-  department: Department | undefined;
-  onMenu: () => void;
-};
-
-export function IssuePane({
-  closing,
-  issueId,
-  departmentId,
-  department,
-  onMenu,
-}: Props) {
+export function IssuePane({ route, from }: Props) {
   const index = useWorkspace();
-  const { workspace, machines } = index;
-  const detail = useIssue(departmentId, issueId);
-  const { data, error, loading, refresh, older, loadingOlder } = detail;
-  const machine = machines.find(
-    (m) => m.id === data?.repository.daemon_id,
-  )?.status;
-  const revoked = machine === "revoked";
-  const action = useAction(issueId);
-  const [stopping, setStopping] = useState<string | null>(null);
-  // A replay can return an old start receipt. Wait only for a fresh read,
-  // since a newer attempt may have finished before we receive that receipt.
-  const [starting, setStarting] = useState<Issue | null>(null);
-  const snapshot = useRef<Issue | null>(null);
-  const posted = useRef<string | null>(null);
-  const summary =
-    data?.issue ??
-    (loading
-      ? index.issues.find(
-          (item) => item.id === issueId && item.department_id === departmentId,
-        )
-      : undefined);
-  const latest = summary?.latest_run ?? null;
+  const { issueId: issue_id, departmentId, view } = route;
+  const detail = useIssue(departmentId, issue_id, true, "log");
+  const comments = useIssue(
+    departmentId,
+    view === "quick" ? null : issue_id,
+    true,
+    "comments",
+  );
+  const data = detail.data;
+  const issue = data?.issue;
+  const latest = issue?.latest_run ?? null;
+  const [stopping, setStopping] = useState<string>();
+  const [checking, setChecking] = useState<Issue>();
+  const [opener, setOpener] = useState<HTMLElement | null>(null);
+  if (view !== "log" && opener) setOpener(null);
+  const snapshot = useRef(issue);
+  useLayoutEffect(() => {
+    snapshot.current = issue;
+  }, [issue]);
   const run =
     latest &&
     latest.id === stopping &&
@@ -510,308 +39,189 @@ export function IssuePane({
     latest.status !== "unknown"
       ? { ...latest, status: "canceling" as const }
       : latest;
-  const [steering, setSteering] = useState<Steering | null>(null);
-  const [previous, setPrevious] = useState(issueId);
-  if (previous !== issueId) {
-    setPrevious(issueId);
-    setStarting(null);
-    setStopping(null);
-    setSteering(null);
-  }
-  useLayoutEffect(() => {
-    posted.current = null;
-  }, [issueId]);
-  const current = steering?.runId === run?.id ? steering : null;
-  const canSteer = current?.canSteer ?? null;
-  const issue = summary && { ...summary, latest_run: run };
-  const workerState =
-    issue && run?.status === "waiting_approval"
-      ? (current?.approval ?? issueState(issue, index))
-      : run && runState(run.status);
-  const locked = run && run.ended_at === null;
-  const awaiting = starting === data?.issue;
-  const disabled = !data || action.busy || awaiting || revoked;
-
-  useLayoutEffect(() => {
-    snapshot.current = data?.issue ?? null;
-    if (!posted.current) return;
-    const node = document.getElementById("comment-" + posted.current);
-    if (node) {
-      node.scrollIntoView({ block: "nearest" });
-      posted.current = null;
-    }
-  }, [data]);
-
-  async function start(workerId?: string) {
-    const receipt = await action.submit(
-      workerId
-        ? {
-            action: "start_fresh",
-            issue_id: issueId,
-            expected_worker_id: workerId,
-          }
-        : { action: "start_issue", issue_id: issueId },
+  const current = issue && { ...issue, latest_run: run };
+  const progress = useConversationRun(
+    run,
+    issue_id,
+    issue?.worker?.id,
+    data?.thread.attempts.items,
+  );
+  const replies = useReplies(
+    [...progress.current.approvals, ...index.approvals],
+    issue_id,
+  );
+  const action = useAction(issue_id);
+  const machine = index.machines.find(
+    (m) => m.id === data?.repository.daemon_id,
+  )?.status;
+  const logComposer = useIssueComposer(
+    issue_id,
+    current,
+    "log",
+    machine,
+    progress.current.canSteer,
+  );
+  const activityComposer = useIssueComposer(
+    issue_id,
+    current,
+    "comments",
+    machine,
+    progress.current.canSteer,
+  );
+  if (!data || !issue || !current || !logComposer || !activityComposer) {
+    const props = {
+      issue: null,
+      closeHref: href(
+        index.workspace.id,
+        from ?? { kind: "home", departmentId },
+      ),
+      loading: detail.loading,
+      problem: detail.error ?? undefined,
+      onRetry: detail.refresh,
+    };
+    return view === "quick" ? (
+      <QuickIssue {...props} />
+    ) : (
+      <IssuePage {...props} />
     );
-    if (receipt) setStarting(snapshot.current);
-    return !!receipt;
   }
-  async function stop(target: string) {
-    if (await action.submit({ action: "stop_run", target_run_id: target }))
-      setStopping(target);
+  const { worker, status: issueStatus } = issue;
+  const { thread } = data;
+  const log = route.view === "log";
+  const page = adaptIssue(
+    index,
+    {
+      ...data,
+      issue: current,
+      thread: {
+        ...thread,
+        messages: {
+          ...thread.messages,
+          items: [
+            ...thread.messages.items,
+            ...(comments.data?.thread.messages.items ?? []),
+          ],
+        },
+      },
+    },
+    { ...progress.options, tab: log ? "log" : "activity", from },
+  );
+  if (progress.status) {
+    page.issue.state = statusLabel(progress.status);
+    page.issue.status = progress.status;
+    page.log.live = page.issue.state;
   }
-
+  for (const item of page.log.items)
+    if (item.type === "message") {
+      if (progress.problem) item.replies = undefined;
+      replies.bind(item, progress.current.loading);
+    }
+  const busy = action.busy || checking === issue;
+  for (const button of page.actions) {
+    if (button.id === "start_fresh") button.id = "start_fresh/" + worker?.id;
+    button.busy = busy;
+    if (button.confirm) button.confirm.problem = action.error ?? undefined;
+  }
+  async function submit(input: HumanAction) {
+    if (busy) return false;
+    const receipt = await action.submit(input);
+    if (!receipt) return false;
+    if (input.action === "stop_run") setStopping(input.target_run_id);
+    else setChecking(snapshot.current);
+    return true;
+  }
+  function status(value: IssueStatus) {
+    return submit(
+      value === "done" && issueStatus === "in_review"
+        ? { action: "mark_done", issue_id, reviewed_run_id: latest?.id ?? null }
+        : { action: "set_status", issue_id, status: value },
+    );
+  }
+  async function onAction(id: string) {
+    if (!page.actions.some((b) => b.id === id && !b.disabled)) return false;
+    if (id === "stop" && run)
+      return submit({ action: "stop_run", target_run_id: run.id });
+    if (id === "start") return submit({ action: "start_issue", issue_id });
+    if (worker && id === "start_fresh/" + worker.id)
+      return submit({
+        action: "start_fresh",
+        issue_id,
+        expected_worker_id: worker.id,
+      });
+    if (id === "mark_done") return status("done");
+    if (id === "reopen") return status("open");
+    return false;
+  }
+  function onReply(itemId: string, id: string) {
+    const item = page.log.items.find((i) => i.id === itemId);
+    if (item?.type === "message") void replies.reply(item, id);
+  }
+  const problem = detail.error ?? progress.problem ?? action.error ?? undefined;
+  const onRetry = () => {
+    detail.refresh();
+    progress.current.refresh();
+    comments.refresh();
+  };
+  const work = {
+    ...page.log,
+    earlier: [
+      ...(earlier(detail, thread, ["messages", "attempts", "activity"]) ?? []),
+      ...progress.pages,
+    ],
+    composer: logComposer,
+    onReply,
+    problem: problem ?? progress.historyError ?? undefined,
+    onRetry,
+  };
+  if (route.view === "quick")
+    return <QuickIssue {...page.quick} {...work} onAction={onAction} />;
+  const notices = [...work.notices];
+  if (run?.status === "unknown" || run?.status === "canceling")
+    notices.push({ id: "run", text: page.issue.state });
+  const runs = [...thread.attempts.items];
+  if (run && !runs.some((r) => r.id === run.id)) runs.push(run);
   return (
-    <section
-      className="pane detail"
-      inert={closing}
-      aria-label={
-        issue
-          ? t("Issue ", "이슈 ") +
-            issueNumber(issue) +
-            " · " +
-            issue.department_name
-          : t("Issue", "이슈")
-      }
-    >
-      <header className="bar issue-bar">
-        <Button variant="ghost" size="icon" className="issue-close" asChild>
-          <a
-            href={href(workspace.id, { kind: "home", departmentId })}
-            aria-label={t("Close issue", "이슈 닫기")}
-          >
-            <ArrowLeft className="only-small" aria-hidden />
-            <X className="only-wide" aria-hidden />
-          </a>
-        </Button>
-        <MenuButton onMenu={onMenu} />
-        {issue && (
-          <>
-            <bdi className="num mut cut" title={issueNumber(issue)}>
-              {issueNumber(issue)}
-            </bdi>
-            <span className="grow" />
-            {locked && run ? (
-              run.status !== "unknown" && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={!data || action.busy || run.status === "canceling"}
-                  onClick={() => void stop(run.id)}
-                >
-                  <Square aria-hidden />
-                  {run.status === "canceling"
-                    ? statusLabel("canceling")
-                    : t("Stop", "중지")}
-                </Button>
-              )
-            ) : (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={disabled}
-                onClick={() => void start()}
-              >
-                {awaiting
-                  ? statusLabel("starting")
-                  : issue.worker
-                    ? t("Continue", "계속")
-                    : t("Start", "시작")}
-              </Button>
-            )}
-          </>
-        )}
-      </header>
-      {action.error && (
-        <div className="issue-alert">
-          <Problem>{action.error}</Problem>
-        </div>
-      )}
-      <div className="scroll" key={issueId}>
-        <article className="col">
-          {issue && <h2 dir="auto">{issue.title}</h2>}
-          {loading && (
-            <Loading>{t("Loading issue…", "이슈 불러오는 중…")}</Loading>
-          )}
-          {error && (
-            <div className="row issue-feedback">
-              <Problem>{error}</Problem>
-              <Button size="sm" variant="outline" onClick={refresh}>
-                {text.retry}
-              </Button>
-            </div>
-          )}
-          {issue && data && (
-            <>
-              <div className="issue-facts mut sm">
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button className="chip" variant="outline" size="sm">
-                      <StatusGlyph
-                        decorative
-                        status={
-                          issue.status === "in_progress" &&
-                          run?.status === "running"
-                            ? "running"
-                            : issue.status
-                        }
-                      />
-                      {statusLabel(issue.status)}
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent
-                    className="product"
-                    align="start"
-                    aria-label={t("Issue status", "이슈 상태")}
-                  >
-                    <DropdownMenuRadioGroup value={issue.status}>
-                      {statuses.map((status) => (
-                        <DropdownMenuRadioItem
-                          value={status}
-                          key={status}
-                          disabled={action.busy}
-                          onSelect={() => {
-                            if (status !== issue.status)
-                              void action.submit(
-                                // Name the reviewed run so a newer result is refused.
-                                status === "done" &&
-                                  issue.status === "in_review"
-                                  ? {
-                                      action: "mark_done",
-                                      issue_id: issue.id,
-                                      reviewed_run_id:
-                                        issue.latest_run?.id ?? null,
-                                    }
-                                  : {
-                                      action: "set_status",
-                                      issue_id: issue.id,
-                                      status,
-                                    },
-                              );
-                          }}
-                        >
-                          <StatusGlyph status={status} decorative />
-                          {statusLabel(status)}
-                        </DropdownMenuRadioItem>
-                      ))}
-                    </DropdownMenuRadioGroup>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-
-                {issue.worker && !locked ? (
-                  <Fresh
-                    key={issue.worker.id}
-                    worker={issue.worker}
-                    disabled={disabled}
-                    start={start}
-                    error={action.error}
-                    clearError={action.clearError}
-                  />
-                ) : (
-                  <span className="chip">
-                    {issue.worker ? (
-                      <>
-                        <ActorMark actor={issue.worker} small />
-                        <bdi>{issue.worker.name}</bdi>{" "}
-                        <span className="sr-only">
-                          {roleLabel(issue.worker.kind)}
-                          {workerState && <> · {statusLabel(workerState)}</>}
-                        </span>
-                      </>
-                    ) : (
-                      t("No worker", "작업자 없음")
-                    )}
-                  </span>
-                )}
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button className="chip" variant="outline">
-                      <bdi className="cut">{data.repository.name}</bdi> ·{" "}
-                      <bdi className="cut">{data.repository.daemon_name}</bdi>
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent className="product">
-                    <DropdownMenuLabel>
-                      {data.repository.name} · {data.repository.daemon_name}
-                    </DropdownMenuLabel>
-                    {data.branch && (
-                      <DropdownMenuLabel>
-                        <code>{data.branch}</code>
-                      </DropdownMenuLabel>
-                    )}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
-              {(machine === "offline" || revoked) && (
-                <div className="row mut sm issue-machine">
-                  {revoked ? (
-                    <Ban size={16} aria-hidden />
-                  ) : (
-                    <MonitorOff size={16} aria-hidden />
-                  )}
-                  {revoked
-                    ? t(
-                        "Machine access revoked. New runs are unavailable.",
-                        "머신 연결이 해제되어 작업을 시작할 수 없습니다.",
-                      )
-                    : t(
-                        "Machine offline. Updates will sync when it reconnects.",
-                        "머신이 오프라인입니다. 다시 연결되면 동기화합니다.",
-                      )}
-                  <Button variant="outline" size="sm" asChild>
-                    <a href={href(workspace.id, { kind: "machines" })}>
-                      {t("Machines", "머신")}
-                    </a>
-                  </Button>
-                </div>
-              )}
-              <div className="row issue-older">
-                {(["messages", "attempts", "activity"] as const).map((key) => {
-                  const page = data.thread[key];
-                  if (!page.next_before) return null;
-                  const name = {
-                    messages: t("Older comments", "이전 댓글"),
-                    attempts: t("Older runs", "이전 실행"),
-                    activity: t("Older activity", "이전 활동"),
-                  }[key];
-                  return page.items.length >= threadLimit ? (
-                    <span key={key} className="mut sm">
-                      {name} · {t("Limit reached", "표시 한도 도달")}
-                    </span>
-                  ) : (
-                    <Button
-                      key={key}
-                      size="sm"
-                      variant="outline"
-                      disabled={!!loadingOlder}
-                      onClick={() => older(key)}
-                    >
-                      {name}
-                    </Button>
-                  );
-                })}
-              </div>
-              <Timeline
-                detail={data}
-                issue={issue}
-                canSteer={canSteer}
-                onSteering={setSteering}
-              />
-            </>
-          )}
-        </article>
-      </div>
-      {issue && (
-        <IssueComment
-          ready={!!data}
-          issue={issue}
-          department={department}
-          machine={machine}
-          canSteer={canSteer}
-          onPost={(id) => {
-            posted.current = id;
-          }}
+    <>
+      <IssuePage
+        {...page}
+        commentsPartial={!!comments.data?.thread.messages.next_before}
+        onAction={onAction}
+        properties={{
+          ...page.properties,
+          status: { value: issue.status, onChange: status },
+        }}
+        activity={{
+          ...page.activity,
+          composer: activityComposer,
+          onReply,
+          loading: comments.loading,
+          notices,
+          earlier: [
+            ...(comments.data
+              ? (earlier(comments, comments.data.thread, ["messages"], true) ??
+                [])
+              : []),
+            ...(earlier(detail, thread, ["attempts", "activity"]) ?? []),
+          ],
+          problem: comments.error ?? problem,
+          onRetry,
+        }}
+        log={{
+          ...work,
+          onRunDetails: runs.length
+            ? () => {
+                setOpener(document.activeElement as HTMLElement);
+              }
+            : undefined,
+        }}
+      />
+      {log && opener && (
+        <RunDetails
+          runs={runs}
+          onClose={() => setOpener(null)}
+          opener={opener}
         />
       )}
-    </section>
+    </>
   );
 }

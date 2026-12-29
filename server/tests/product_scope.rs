@@ -141,6 +141,10 @@ async fn owners_cannot_cross_workspace_boundaries_even_with_a_shared_identity() 
     for tool in [
         read(foreign.issue),
         comment(foreign.issue),
+        Tool::MessageWorker {
+            issue_id: foreign.issue,
+            body: "test".into(),
+        },
         Tool::StopRun {
             target_run_id: foreign.worker_run,
         },
@@ -175,6 +179,10 @@ async fn agent_permissions_depend_on_role_department_and_issue() {
             body: String::new(),
         },
         Tool::StartIssue { issue_id },
+        Tool::MessageWorker {
+            issue_id,
+            body: "test".into(),
+        },
         Tool::SetStatus {
             issue_id,
             status: IssueStatus::InReview,
@@ -194,6 +202,14 @@ async fn agent_permissions_depend_on_role_department_and_issue() {
             "{tool:?}"
         );
     }
+    let question = Tool::AskCoordinator {
+        body: "Which branch?".into(),
+    };
+    execute(Scope::agent(&pool, worker, key, &question).await);
+    assert_eq!(
+        Scope::agent(&pool, lead, key, &question).await.err(),
+        Some(Forbidden)
+    );
     let request = Tool::RequestReview { issue_id };
     execute(Scope::agent(&pool, worker, key, &request).await);
     assert_eq!(
@@ -215,6 +231,10 @@ async fn agent_permissions_depend_on_role_department_and_issue() {
     for tool in [
         read(other.issue),
         comment(other.issue),
+        Tool::MessageWorker {
+            issue_id: other.issue,
+            body: "test".into(),
+        },
         Tool::ListIssues {
             before: Some(other.issue),
         },

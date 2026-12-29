@@ -9,7 +9,9 @@ export type Account = {
 export type Page<T> = { items: T[]; next_before: string | null };
 export type PageQuery = { before?: string };
 export type IssueQuery = PageQuery & { department_id?: string };
+export type MessageStream = "comments" | "log";
 export type ThreadQuery = {
+  stream?: MessageStream;
   messages_before?: string;
   attempts_before?: string;
   activity_before?: string;
@@ -132,7 +134,7 @@ export type Message = {
   run_id: string | null;
   initiated_by: Actor;
   kind: MessageKind;
-  stream?: "comments" | "log";
+  stream?: MessageStream;
   body: string;
   linked_issue_id: string | null;
   source_run_id: string | null;
@@ -191,7 +193,12 @@ export type HumanAction =
       body: string;
       origin_message_id?: string | null;
     }
-  | { action: "comment" | "thread_comment"; issue_id: string; body: string }
+  | {
+      action: "comment" | "thread_comment";
+      issue_id: string;
+      body: string;
+      stream?: MessageStream;
+    }
   | { action: "start_issue"; issue_id: string }
   | { action: "start_fresh"; issue_id: string; expected_worker_id: string }
   | { action: "mark_done"; issue_id: string; reviewed_run_id: string | null }

@@ -26,32 +26,39 @@ for (const locale of ["en-US", "ko-KR"]) {
         created_at: now,
       });
       await scene.goto("issue");
-      await expect(page.locator(".issue-facts .chip")).toContainText([
-        ko ? "Tansy 작업자 · 중지 중" : "Tansy worker · Stopping",
-      ]);
-      await expect(
-        page.locator(".issue-facts").getByText("Tansy", { exact: true }),
-      ).toBeVisible();
-      await expect(page.locator(".issue-log summary")).toContainText(
+      await expect(page.locator(".v-folded")).toContainText("Tansy");
+      await expect(page.locator(".v-notice")).toContainText(
         ko ? "중지 중" : "Stopping",
       );
-      const opener = page.locator(".issue-who").first();
-      await expect(opener).toContainText(
-        ko ? "Backend 코디네이터 요청자 Mina" : "Backend coordinator for Mina",
-      );
-      await expect(opener.getByText("Backend")).toBeVisible();
-      await expect(opener.getByText("Mina")).toBeVisible();
-      await expect(page.locator(".issue-change")).toHaveText(
+      const changes = page.locator(".v-change");
+      await expect(changes).toContainText(
         ko
           ? [
-              "코디네이터 · Backend님이 작업을 시작하고 Tansy님을 배정했습니다 · 요청자 Mina · 14분 전",
-              "사용자 · Mina님이 Tansy님의 작업 중지를 요청했습니다 · 방금",
+              "코디네이터 · Backend님이 이슈를 만들었어요 · 요청자 Mina",
+              "코디네이터 · Backend님이 Tansy님에게 맡기고 시작했어요 · 요청자 Mina",
             ]
           : [
-              "Coordinator · Backend started this and assigned Tansy · for Mina · 14 min ago",
-              "Human · Mina requested a stop for Tansy · now",
+              "coordinator · Backend created this issue · for Mina",
+              "coordinator · Backend started this with Tansy · for Mina",
             ],
-        { useInnerText: true },
+      );
+      await expect(changes.first().locator("time")).toHaveAttribute(
+        "datetime",
+        new Date(issue.created_at).toISOString(),
+      );
+      await page
+        .getByRole("link", { name: ko ? /작업 로그/ : /Work log/ })
+        .click();
+      await expect(page.locator(".v-event").last()).toContainText(
+        ko
+          ? "사용자 · Mina님이 Tansy님의 작업 중지를 요청했어요"
+          : "human · Mina requested a stop for Tansy",
+      );
+      await expect(
+        page.locator(".v-event").last().locator("time"),
+      ).toHaveAttribute("datetime", new Date(now).toISOString());
+      await expect(page.locator(".v-live")).toContainText(
+        ko ? "중지 중" : "Stopping",
       );
     });
 
@@ -67,16 +74,19 @@ for (const locale of ["en-US", "ko-KR"]) {
         departmentId: ids.backend,
         issueId: issue.id,
       });
-      await expect(page.locator(".issue-who").first()).toContainText(
-        ko ? "Mina 사용자" : "Mina human",
-        { useInnerText: true },
-      );
-      await expect(page.locator(".issue-change").last()).toHaveText(
+      await expect(page.locator(".v-change").first()).toContainText(
         ko
-          ? "작업자 · Sorrel님이 상태를 ‘검토 중’으로 변경했습니다 · 요청자 Mina · 1시간 전"
-          : "Worker · Sorrel changed status to In review · for Mina · 1 h ago",
-        { useInnerText: true },
+          ? "사용자 · Mina님이 이슈를 만들었어요"
+          : "human · Mina created this issue",
       );
+      await expect(page.locator(".v-change").last()).toContainText(
+        ko
+          ? "작업자 · Sorrel님이 상태를 검토 중으로 바꿨어요 · 요청자 Mina"
+          : "worker · Sorrel moved this to In review · for Mina",
+      );
+      await expect(
+        page.locator(".v-change").last().locator("time"),
+      ).toHaveAttribute("datetime", new Date(issue.updated_at).toISOString());
     });
   });
 }

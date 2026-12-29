@@ -371,8 +371,8 @@ test("issue streams follow activity insertion order, count only comments and kee
     id: result.id,
     body: [result.body],
     to: [],
-    replies: [{ id: "mark_done" }, { id: "open" }],
   });
+  expect(reviewed.log.items.at(-1)).not.toHaveProperty("replies");
   expect(parseHash(reviewed.closeHref)?.route.kind).toBe("issues");
   expect(parseHash(reviewed.logHref)?.route).toMatchObject({
     kind: "issue",

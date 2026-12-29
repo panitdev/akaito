@@ -319,3 +319,22 @@ the previous turns in single frames at 38 and 65. Charlotte owns the chat
 layout and streaming. This is evidence of the desktop behavior only. Exact
 web timing and the release-build monitor metrics are unverified. While
 scrolled up, the visible lines stayed stationary on another arrival.
+||||||| 4e57470
+
+## Conversation UI · web wiring · 2026-12-30 (closed)
+
+Claude, who owns the views, fixed the gaps Codex listed: quick view controls
+stay mounted, focus returns to its opener, rows and replies move once, bubbles
+and commands wrap, phone links are 44 px. The comment count shows `50+` while
+older comments are not loaded. API keys stay in settings. No library changed.
+
+## Web · a reply above a waiting approval · 2026-12-30 (open, minor)
+
+A waiting approval stays at the end of a room, so a new reply opens above it.
+Charlotte's `useAgentChatFollow` (labs, `agent-chat.tsx`) watches only the last
+turn for growth. The log used to stop 32 px early here. Rows now have their full
+height when they arrive, so this no longer happens (`tests/arrive.spec.ts`).
+
+From reading the code, not seen in a test: a bubble that still grows after its
+last update, above an approval, may leave the end out of view until the next
+update. Watching every turn in Charlotte would close it. Should it?

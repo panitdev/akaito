@@ -6,6 +6,8 @@ import {
   decisionText,
   deliveryLabel,
   issueState,
+  issueCardState,
+  roleLabel,
   matchesRequest,
   matchesRun,
   mentionParts,
@@ -69,6 +71,8 @@ type Event = Extract<TimelineItem, { type: "event" }>;
 // The caller owns the clock and the independently loaded histories.
 type Options = {
   now: number;
+  receipts?: ReadonlyMap<string, Approval>;
+  history?: ReadonlyMap<string, Approval[]>;
   lang?: Lang;
   progress?: ReadonlyMap<
     string,
@@ -154,7 +158,7 @@ function issueItem(
   const departmentId = issue.department_id;
   const department = index.departments.find((d) => d.id === departmentId);
   const worker = issue.worker && person(issue.worker);
-  const status = issueState(issue, index);
+  const { status, hint } = issueCardState(issue, index, department, lang);
   return {
     id: issue.id,
     number: issue.number,
@@ -170,7 +174,13 @@ function issueItem(
     worker,
     status,
     group: groups[status],
-    state: stateText(status, worker, lang),
+    state:
+      (status === "queued" ||
+        status === "waiting_approval" ||
+        status === "open") &&
+      hint
+        ? hint
+        : stateText(status, worker, lang),
     openedBy: person(
       department?.coordinator.id === issue.opened_by.id
         ? department.coordinator
@@ -392,7 +402,7 @@ function approval(
 
 export function adaptWaiting(
   index: Index,
-  { now, lang = language, details, homes, progress }: Options,
+  { now, lang = language, details, homes, progress, receipts }: Options,
 ): Waiting[] {
   const waiting: Waiting[] = [];
   for (const request of index.approvals) {
@@ -448,7 +458,13 @@ export function adaptWaiting(
         );
       Object.assign(
         row,
-        approval(receipt ?? request, run, now, lang, !!index.error),
+        approval(
+          receipt ?? receipts?.get(request.id) ?? request,
+          run,
+          now,
+          lang,
+          !!index.error,
+        ),
       );
     }
     waiting.push(row);
@@ -490,8 +506,37 @@ export function adaptWaiting(
       (m) => m.id === detail?.repository.daemon_id && m.status === "revoked",
     );
     const buttons = replies(item, lang, revoked);
+    const department = index.departments.find(
+      (d) => d.id === issue.department_id,
+    );
+    const preview =
+      result && department
+        ? {
+            ...result,
+            mentions: result.mentions.map((m) =>
+              m.kind === "worker" || m.actor_id !== department.coordinator.id
+                ? m
+                : {
+                    ...m,
+                    name:
+                      m.kind === "department"
+                        ? department.name
+                        : department.coordinator.name,
+                  },
+            ),
+          }
+        : result;
+    if (!result && matches && run && detail.thread.messages.next_before)
+      buttons.unshift({
+        id: "older",
+        label: lang === "ko" ? "이전 결과 불러오기" : "Load earlier result",
+      });
     for (const button of buttons) {
-      if (button.id !== "open" && (!matches || index.error))
+      if (
+        button.id !== "open" &&
+        button.id !== "older" &&
+        (!matches || index.error)
+      )
         button.disabled = true;
     }
     waiting.push({
@@ -500,8 +545,14 @@ export function adaptWaiting(
       from: item.worker ?? undefined,
       href: item.href,
       at: item.updatedAt,
-      says: result && result.body ? body(result) : [item.state],
+      says: preview && preview.body ? body(preview) : [item.state],
       replies: buttons,
+      problem:
+        detail && !matches
+          ? lang === "ko"
+            ? "이슈가 변경되었습니다. 최신 상태를 확인하세요."
+            : "The issue changed. Check its current status."
+          : undefined,
     });
   }
   return waiting;
@@ -535,8 +586,12 @@ function runItems(
   const items: Bubble[] = [];
   // Run history includes decisions that have already left the pending index.
   const requests = new Map<string, Approval>();
-  for (const a of [...index.approvals, ...(progress?.approvals ?? [])])
-    if (matchesRun(run, issueId, a)) requests.set(a.id, a);
+  for (const a of [
+    ...index.approvals,
+    ...(progress?.approvals ?? options.history?.get(run.id) ?? []),
+  ])
+    if (matchesRun(run, issueId, a))
+      requests.set(a.id, a.decision ? a : (options.receipts?.get(a.id) ?? a));
   for (const request of requests.values()) {
     const { says, ...data } = approval(request, run, now, lang, !!index.error);
     items.push({
@@ -547,7 +602,8 @@ function runItems(
       initiatedBy: person(run.initiated_by),
     });
   }
-  const streaming = run.status === "running" && !result;
+  const streaming =
+    (run.status === "running" || run.status === "waiting_approval") && !result;
   const text = streaming && progress ? preview(progress.events) : undefined;
   const status = runState(run.status);
   const problem = ["unknown", "interrupted", "failed", "stopped"].includes(
@@ -565,6 +621,7 @@ function runItems(
           at: run.ended_at ?? run.started_at ?? run.created_at,
           body: text ? [text] : [],
         };
+    item.key = run.id;
     if (streaming) item.streaming = true;
     if (problem) item.feedback = stateText(status, item.from, lang);
     if (!issueId && run.status === "failed" && result?.kind === "result") {
@@ -710,10 +767,24 @@ export function adaptRoom(
   for (const row of requests) {
     if (!row.issue || !row.from || row.issue.departmentId !== departmentId)
       continue;
-    const source = issues.find((i) => i.id === row.issue?.id) ?? row.issue;
+    const source = issues.find((i) => i.id === row.issue?.id) ?? {
+      ...row.issue,
+      href: href(workspaceId, {
+        kind: "issue",
+        departmentId,
+        issueId: row.issue.id,
+        view: "quick",
+      }),
+    };
     // A completion notice stays an event unless the worker is asking
     // for review. Approval messages are keyed by the verified request.
-    if (row.id === source.id && source.status !== "in_review") continue;
+    if (
+      row.id === source.id &&
+      !["in_review", "failed", "interrupted", "unknown", "succeeded"].includes(
+        source.status,
+      )
+    )
+      continue;
     updates.set(row.id, {
       type: "message",
       id: row.id,
@@ -725,6 +796,7 @@ export function adaptRoom(
       code: row.code,
       feedback: row.feedback,
       replies: row.replies,
+      problem: row.problem,
     });
   }
   const items: TimelineItem[] = [];
@@ -742,6 +814,7 @@ export function adaptRoom(
         item.delivery = delivery(message, target, lang);
       if (row.issues) item.issues = row.issues.map(card);
       if (
+        !index.loading &&
         !index.partial.issues &&
         !index.error &&
         !own.some(
@@ -912,14 +985,15 @@ function event(
     case "run_stopping":
       item.kind = "stopped";
       item.text = ko
-        ? `${who}님이 작업 중지를 요청했어요`
-        : `${who} requested a stop`;
+        ? `${who}님이 ${worker ? name + "님의 " : ""}작업 중지를 요청했어요`
+        : `${who} requested a stop${worker ? " for " + name : ""}`;
       break;
     case "machine_revoked":
       item.text = ko
         ? `${who}님이 머신 연결을 해제했어요`
         : `${who} revoked machine access`;
   }
+  item.text = roleLabel(actor.kind, undefined, lang) + " · " + item.text;
   if (actor.id !== initiated_by.id)
     item.text += (ko ? " · 요청자 " : " · for ") + initiated_by.name;
   return item;
@@ -959,16 +1033,6 @@ export function adaptIssue(
         activity.push(change);
     } else if (row.type === "attempt") {
       const entries = runItems(index, options, row.run, issueId, row.result);
-      const resultId = row.result?.id;
-      if (
-        resultId &&
-        row.run.id === run?.id &&
-        row.run.actor.id === item.worker?.id &&
-        item.group === "needs_you"
-      ) {
-        const result = entries.find((e) => e.id === resultId);
-        if (result) result.replies = replies(item, lang, machine === "revoked");
-      }
       log.push(...entries);
     } else {
       const { message, target } = row;
@@ -1041,8 +1105,7 @@ export function adaptIssue(
     people,
     actions: page.actions,
     detailHref: item.href,
-    closeHref:
-      from?.kind === "board" ? page.closeHref : page.properties.room.href,
+    closeHref: page.closeHref,
   } satisfies Partial<LoadedQuickIssueProps>;
   return { ...page, activity: { items: activity }, log: workLog, quick };
 }

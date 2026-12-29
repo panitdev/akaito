@@ -7,7 +7,7 @@ use uuid::Uuid;
 use super::{Connection, api::RecordedDecision};
 use crate::product::{
     ErrorCode,
-    runs::{RunStatus, finish_run},
+    runs::{RunStatus, deliver_prompt, finish_run},
     scope::now_ms,
 };
 
@@ -143,7 +143,7 @@ impl Run {
                 if self.turn_open(tx).await? {
                     return Err(ErrorCode::InvalidInput);
                 }
-                self.turn_started(tx, native_ref.as_deref(), checkout.as_ref())
+                self.turn_started(tx, native_ref.as_deref(), checkout.as_ref(), now)
                     .await?;
             }
             RuntimeEvent::RequestPending {
@@ -303,6 +303,7 @@ impl Run {
         db: &mut SqliteConnection,
         native_ref: Option<&str>,
         checkout: Option<&Checkout>,
+        now: i64,
     ) -> Result<(), ErrorCode> {
         match (&self.worktree_id, checkout) {
             (None, None) => {}
@@ -340,20 +341,18 @@ impl Run {
             .execute(&mut *db)
             .await?;
 
-        // A coordinator's home message can be the origin of an issue run.
         // Follow-up prompts are confirmed separately by input_ack.
-        sqlx::query(
-            "UPDATE message SET delivery = 'delivered'
-             WHERE workspace_id = ? AND conversation_id = ? AND delivery_run_id = ?
-               AND id = ? AND delivery = 'prompt' AND kind = 'comment'
-               AND run_id IS NULL AND actor_id = initiated_by",
-        )
-        .bind(&self.workspace_id)
-        .bind(&self.conversation_id)
-        .bind(&self.id)
-        .bind(&self.origin_message_id)
-        .execute(db)
-        .await?;
+        if let Some(origin) = &self.origin_message_id {
+            deliver_prompt(
+                db,
+                &self.workspace_id,
+                &self.id,
+                &self.conversation_id,
+                origin,
+                now,
+            )
+            .await?;
+        }
         Ok(())
     }
 }

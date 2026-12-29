@@ -58,6 +58,8 @@ pub(super) async fn initial(
     // correction. Preserve it in history without modifying the old receipt.
     let rows = sqlx::query_as(&format!(
         "{HISTORY} AND m.id IS NOT ?4 AND m.delivery_run_id IS NOT ?5
+           AND NOT EXISTS (SELECT 1 FROM agent_call c WHERE c.workspace_id = m.workspace_id
+               AND c.message_id = m.id AND c.target_run_id = ?5)
            AND (m.kind = 'notice' OR m.body <> '')
          ORDER BY m.seq DESC LIMIT ?6",
     ))

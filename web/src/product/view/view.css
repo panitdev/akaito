@@ -419,36 +419,52 @@
 }
 .v-frame .v-mine .cui-chat-user-message {
   max-width: min(560px, 82%);
-  padding: 10px var(--s4);
   border-radius: var(--r3) var(--r3) 6px var(--r3);
   background: var(--you);
-  line-height: inherit;
+  line-height: 21px;
 }
-.v-frame .v-bubble {
-  width: fit-content;
+/* Charlotte sizes the bubble from its padded text and paints it with ::before,
+   so that it can draw its outline and fill. Set only its limit, corners and
+   color here. */
+.v-frame .v-bubble,
+.v-frame .v-bubble > div {
   max-width: min(560px, 100cqi);
 }
 .v-frame .v-bubble {
-  padding: 10px var(--s4);
   border-radius: 6px var(--r3) var(--r3) var(--r3);
-  background: var(--bubble);
-  line-height: inherit;
 }
-/* Charlotte pads the text inside the bubble as well. */
-.v-frame .v-bubble .cui-chat-prose,
-.v-frame .v-bubble.cui-chat-prose > div {
-  padding: 0;
-  border-radius: 0;
-  background: none;
-  line-height: inherit;
+.v-frame .v-bubble:not([data-phase="thinking"])::before {
+  background: var(--bubble);
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* What belongs to an answer follows it. */
+  .v-said > :is(.v-card, .v-answer) {
+    transition:
+      opacity 200ms 120ms,
+      translate 260ms 120ms cubic-bezier(0.2, 0.78, 0.24, 1);
+  }
+  .v-said:has(> .v-bubble:is([data-phase="thinking"], [data-phase="typing"]))
+    > :is(.v-card, .v-answer) {
+    opacity: 0;
+    translate: 0 6px;
+  }
+  .v-quick-head :is(h2 > bdi, .v-state) {
+    animation: v-arrive 200ms ease-out backwards;
+  }
+}
+@keyframes v-arrive {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
 }
 .v-code {
   max-width: min(560px, 100%);
-  overflow-x: auto;
+  overflow-wrap: anywhere;
   padding: 10px var(--s4);
   border: 1px solid var(--border);
   border-radius: var(--r2);
-  white-space: pre;
+  white-space: pre-wrap;
 }
 .v-card {
   width: min(440px, 100%);
@@ -608,7 +624,7 @@
   color: var(--foreground);
 }
 .v-frame .v-compose > .v-note {
-  min-height: 20px;
+  min-height: 22px;
   padding: 2px var(--s4) 0;
 }
 .v-frame .v-compose > .v-mentions {
@@ -985,7 +1001,7 @@
 .v-frame .v-ask [data-variant="outline"] {
   background: var(--background);
 }
-.v-group + .v-group {
+.v-row + h3 {
   margin-top: var(--s4);
 }
 .v-row {
@@ -1123,6 +1139,14 @@
   .v-frame .v-link,
   .v-frame .v-compose .v-mentions button {
     min-height: 44px;
+  }
+  /* A link in a line of text is easier to hit than it looks. */
+  :is(.v-said, .v-exchange, .v-ask) .v-quiet > a,
+  .v-ask .v-two > a {
+    display: inline-block;
+    min-width: 44px;
+    margin-block: -12px;
+    padding-block: 12px;
   }
   .v-frame .v-link {
     display: inline-flex;

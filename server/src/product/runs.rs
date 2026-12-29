@@ -57,6 +57,14 @@ impl Scope {
         {
             return Err(ErrorCode::NotFound);
         }
+        self.find_active_run(department_id, issue_id).await
+    }
+
+    async fn find_active_run(
+        &mut self,
+        department_id: &str,
+        issue_id: Option<&str>,
+    ) -> Result<Option<(String, RunStatus)>, ErrorCode> {
         Ok(sqlx::query_as(
             "SELECT id, status FROM run
              WHERE workspace_id = ? AND department_id = ? AND issue_id IS ?
@@ -105,6 +113,36 @@ impl Scope {
             }
         }
 
+        self.queue_idle(department_id, issue_id, origin_message_id)
+            .await
+    }
+
+    // Workers have no general access to home runs. This path takes only
+    // the question just posted to the worker's own issue.
+    pub(super) async fn question_target(
+        &mut self,
+        message: &str,
+    ) -> Result<(String, Option<Delivery>), ErrorCode> {
+        if self.kind != ActorKind::Worker {
+            return Err(ErrorCode::Forbidden);
+        }
+        let department = self.department_id.clone().ok_or(ErrorCode::Forbidden)?;
+        match self.find_active_run(&department, None).await? {
+            Some((id, RunStatus::Unknown | RunStatus::Canceling)) => Ok((id, None)),
+            Some((id, _)) => Ok((id, Some(Delivery::Queued))),
+            None => Ok((
+                self.queue_idle(&department, None, Some(message)).await?,
+                Some(Delivery::Prompt),
+            )),
+        }
+    }
+
+    async fn queue_idle(
+        &mut self,
+        department_id: &str,
+        issue_id: Option<&str>,
+        origin_message_id: Option<&str>,
+    ) -> Result<String, ErrorCode> {
         if issue_id.is_none()
             && let Some(id) = super::builtin::queue(
                 &mut self.tx,
@@ -116,8 +154,7 @@ impl Scope {
             )
             .await?
         {
-            self.activity(department_id, None, "run_queued", None, Some(&id))
-                .await?;
+            self.run_queued(department_id, None, &id).await?;
             return Ok(id);
         }
 
@@ -212,14 +249,15 @@ impl Scope {
         .bind(repository_id)
         .bind(worktree_id)
         .bind(&self.initiated_by)
-        .bind(&self.run_id)
+        // Home runs have no coordinator parent. The question's
+        // agent_call carries the worker run that initiated the start.
+        .bind(issue_id.and(self.run_id.as_deref()))
         .bind(origin_message_id)
         .bind(self.now)
         .execute(&mut *self.tx)
         .await?;
         self.command(&run_id, daemon_id, "start").await?;
-        self.activity(department_id, issue_id, "run_queued", None, Some(&run_id))
-            .await?;
+        self.run_queued(department_id, issue_id, &run_id).await?;
         Ok(run_id)
     }
 
@@ -302,6 +340,42 @@ impl Scope {
     }
 }
 
+// Consume a bound human or agent prompt in the TurnStarted transaction.
+// An origin used only for attribution has no matching delivery.
+pub(crate) async fn deliver_prompt(
+    db: &mut SqliteConnection,
+    workspace: &str,
+    run: &str,
+    conversation: &str,
+    message: &str,
+    now: i64,
+) -> Result<(), ErrorCode> {
+    sqlx::query(
+        "UPDATE message SET delivery = 'delivered'
+         WHERE workspace_id = ? AND conversation_id = ? AND delivery_run_id = ?
+           AND id = ? AND delivery = 'prompt' AND kind = 'comment'
+           AND run_id IS NULL AND actor_id = initiated_by",
+    )
+    .bind(workspace)
+    .bind(conversation)
+    .bind(run)
+    .bind(message)
+    .execute(&mut *db)
+    .await?;
+    sqlx::query(
+        "UPDATE agent_call SET state = 'delivered', finished_at = ?
+         WHERE workspace_id = ? AND target_run_id = ? AND message_id = ?
+           AND state = 'pending' AND mode = 'prompt'",
+    )
+    .bind(now)
+    .bind(workspace)
+    .bind(run)
+    .bind(message)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 pub(crate) async fn next_prompt(
     db: &mut SqliteConnection,
     workspace: &str,
@@ -310,11 +384,9 @@ pub(crate) async fn next_prompt(
 ) -> Result<bool, ErrorCode> {
     // Accept the next success only after input_ack confirms delivery
     // of the previous prompt. Leave the cursor unchanged for retry.
-    let next: Option<(i64, bool)> = sqlx::query_as(
-        "SELECT seq, delivery = 'prompt' AS outstanding FROM message
+    let next: Option<(String, bool, bool)> = sqlx::query_as(
+        "SELECT id, is_call, delivery = 'prompt' AS outstanding FROM pending_run_input
              WHERE workspace_id = ?1 AND delivery_run_id = ?2 AND conversation_id = ?3
-               AND delivery IN ('prompt', 'queued', 'steer')
-               AND kind = 'comment' AND run_id IS NULL AND actor_id = initiated_by
                AND NOT EXISTS (
                    SELECT 1 FROM approval WHERE workspace_id = ?1 AND run_id = ?2
                      AND responded_at IS NULL AND withdrawn_at IS NULL
@@ -326,16 +398,38 @@ pub(crate) async fn next_prompt(
     .bind(conversation)
     .fetch_optional(&mut *db)
     .await?;
-    let Some((seq, outstanding)) = next else {
+    let Some((message, is_call, outstanding)) = next else {
         return Ok(false);
     };
     if outstanding {
         return Err(ErrorCode::InvalidInput);
     }
-    sqlx::query("UPDATE message SET delivery = 'prompt' WHERE workspace_id = ? AND seq = ?")
-        .bind(workspace)
-        .bind(seq)
-        .execute(db)
-        .await?;
+    set_input_mode(db, workspace, run, &message, is_call, Delivery::Prompt).await?;
     Ok(true)
+}
+
+pub(crate) async fn set_input_mode(
+    db: &mut SqliteConnection,
+    workspace: &str,
+    run: &str,
+    message: &str,
+    is_call: bool,
+    mode: Delivery,
+) -> Result<(), ErrorCode> {
+    let sql = if is_call {
+        "UPDATE agent_call SET mode = ?
+         WHERE workspace_id = ? AND target_run_id = ? AND message_id = ? AND state = 'pending'
+         RETURNING 1"
+    } else {
+        "UPDATE message SET delivery = ?
+         WHERE workspace_id = ? AND delivery_run_id = ? AND id = ? RETURNING 1"
+    };
+    sqlx::query(sql)
+        .bind(mode)
+        .bind(workspace)
+        .bind(run)
+        .bind(message)
+        .fetch_one(db)
+        .await?;
+    Ok(())
 }

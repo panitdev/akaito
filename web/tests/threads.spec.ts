@@ -14,7 +14,7 @@ function receipt(message: Message, issue_id: string | null): Receipt {
   };
 }
 
-test("chat keeps an expanded run as older attempts and their replies arrive separately", async ({
+test("older attempts and replies arrive separately without showing steps in chat", async ({
   page,
   scene,
 }) => {
@@ -62,25 +62,24 @@ test("chat keeps an expanded run as older attempts and their replies arrive sepa
 
   await scene.goto("home");
   const log = page.getByRole("log");
-  const runs = log.locator("summary");
-  await expect(runs).toHaveCount(50);
-  await runs.first().press("Enter");
-  await expect(log.getByText("Step 4", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Earlier runs" }).click();
-  await expect(runs).toHaveCount(53);
+  const earlier = page.getByRole("button", { name: "Earlier runs" });
+  await expect(earlier).toBeVisible();
+  const request = page.waitForRequest(
+    (r) =>
+      new URL(r.url()).searchParams.get("attempts_before") ===
+      attempts.items[3].id,
+  );
+  await earlier.press("Enter");
+  await request;
+  await expect(earlier).toHaveCount(0);
   await expect(log.getByText("Reply 4", { exact: true })).toHaveCount(0);
-
   // The first 50 messages cover only 25 of the 53 attempts.
   const older = page.getByRole("button", { name: "Earlier messages" });
   await older.click();
   await expect(log.getByText("Reply 4", { exact: true })).toBeVisible();
   await older.click();
   await expect(older).toHaveCount(0);
-  await expect(runs).toHaveCount(53);
-  await expect(log.locator("details[open]")).toHaveCount(1);
-  await expect(
-    log.locator("details").nth(3).getByText("Step 4", { exact: true }),
-  ).toBeVisible();
+  await expect(log).not.toContainText("Step 4");
   await expect(log.getByText(/^Reply \d+$/)).toHaveText(
     Array.from({ length: 53 }, (_, i) => "Reply " + (i + 1)),
   );
@@ -119,7 +118,7 @@ for (const remount of [false, true]) {
         return route.fulfill({ json: receipt(sent, null) });
       };
       await scene.goto("home");
-      const chat = page.getByRole("region", { name: "Chat with Backend" });
+      const chat = page.getByRole("region", { name: "Backend" });
       const draft = chat.getByRole("textbox");
       const log = chat.getByRole("log");
       const bubble = log.getByText(sent.body, { exact: true });
@@ -140,7 +139,7 @@ for (const remount of [false, true]) {
         const newest = log.getByText("Update 51", { exact: true });
         await expect(newest).toBeVisible();
         await expect(bubble).toHaveCount(0);
-        await page.getByRole("link", { name: "All issues" }).click();
+        await page.getByRole("link", { name: /^Issues/ }).click();
         await expect(
           page.getByRole("heading", { name: "All issues" }),
         ).toBeVisible();
@@ -168,7 +167,7 @@ for (const remount of [false, true]) {
       }
       await expect(bubble).toHaveCount(1);
       await expect(
-        log.locator(".home-user").filter({ hasText: sent.body }),
+        log.locator(".v-mine").filter({ hasText: sent.body }),
       ).toContainText("Queued for delivery");
     },
   );
@@ -210,6 +209,7 @@ test("an IME commit leaves the mention menu open and a posted mention follows a 
   scene.onPost = async (_, route) => {
     expect(route.request().postDataJSON()).toEqual({
       action: "comment",
+      stream: "log",
       issue_id: issue.id,
       body: message.body,
     });
@@ -222,8 +222,8 @@ test("an IME commit leaves the mention menu open and a posted mention follows a 
     });
     return route.fulfill({ json: receipt(message, issue.id) });
   };
-  await scene.goto("issue");
-  const pane = page.getByRole("region", { name: /^Issue / });
+  await scene.goto("log");
+  const pane = page.locator(".v-page");
   const draft = pane.getByRole("textbox");
   await expect(
     pane.getByText(/previous session couldn’t resume/),
@@ -251,7 +251,8 @@ test("an IME commit leaves the mention menu open and a posted mention follows a 
   message.delivery = "delivered";
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(pane.getByText("🦉 @서연 검토")).toBeVisible();
-  await expect(pane.getByText("Delivered", { exact: true })).toHaveCount(2);
+  await expect(pane.getByText("Delivered", { exact: true })).toHaveCount(0);
+  await expect(pane.getByText("Queued for the next turn")).toHaveCount(0);
   expect(scene.posts).toHaveLength(1);
 });
 
@@ -279,8 +280,8 @@ test("unknown work stays locked and an interruption requires an explicit restart
     after: "unknown",
     created_at: now - 1,
   });
-  await scene.goto("issue");
-  const pane = page.getByRole("region", { name: /^Issue / });
+  await scene.goto("log");
+  const pane = page.locator(".v-page");
   await expect(pane.getByText(/Work may still be running/)).toBeVisible();
   await expect(pane.getByRole("textbox")).toHaveAccessibleDescription(
     /won’t start work.*Later runs/,
@@ -323,16 +324,19 @@ test("unknown work stays locked and an interruption requires an explicit restart
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(pane.getByRole("button", { name: "Continue" })).toBeEnabled();
   await expect(pane.getByText("Delivery unconfirmed")).toBeVisible();
-  const entries = pane.locator(".issue-entry");
+  const entries = pane.locator(".v-mine,.v-said");
   await expect(entries).toContainText([comment.body, result.body]);
   const worker = entries.filter({ hasText: result.body });
-  await expect(worker.locator("summary")).toContainText("Interrupted");
+  await expect(worker).toContainText("interrupted");
   await expect(worker).toContainText(run.actor.name);
-  await expect(worker).toContainText("worker in Backend");
-  await expect(worker).toContainText(run.initiated_by.name);
+  await expect(worker).toContainText("worker");
+  await expect(pane.locator(".v-event").first()).toContainText(
+    run.initiated_by.name,
+  );
+  await pane.getByRole("link", { name: "Back", exact: true }).click();
   await expect(
-    page.getByRole("link", { name: /system.*Tansy.*Interrupted/ }),
-  ).toContainText(issue.title);
+    page.locator(".v-log .v-said").filter({ hasText: "interrupted" }),
+  ).toContainText("Tansy");
   expect(scene.posts).toHaveLength(0);
 });
 
@@ -349,7 +353,7 @@ test("a comment submitted while stopping stays in the thread on retry after Stop
     ...thread.messages.items[0],
     id: randomUUID(),
     created_at: now,
-    body: "@Backend still here",
+    body: "@Tansy still here",
     delivery: "none",
     delivery_run_id: null,
   };
@@ -362,9 +366,9 @@ test("a comment submitted while stopping stays in the thread on retry after Stop
     return route.fulfill({ json: receipt(message, issue.id) });
   };
   await scene.goto("issue");
-  const pane = page.getByRole("region", { name: /^Issue / });
+  const pane = page.locator(".v-page");
   const draft = pane.getByRole("textbox");
-  await expect(pane.locator(".issue-facts")).toContainText("Stopping");
+  await expect(pane.locator(".v-notice")).toContainText("Stopping");
   await draft.fill(message.body);
   await page.screenshot({ path: info.outputPath("thread-comment.png") });
   await page.setViewportSize({ width: 390, height: 900 });
@@ -374,6 +378,7 @@ test("a comment submitted while stopping stays in the thread on retry after Stop
   await expect(pane.getByRole("button", { name: "Continue" })).toBeEnabled();
   const payload = {
     action: "thread_comment",
+    stream: "comments",
     issue_id: issue.id,
     body: message.body,
   };
@@ -385,10 +390,10 @@ test("a comment submitted while stopping stays in the thread on retry after Stop
   expect(scene.posts[1].headers()["idempotency-key"]).toBe(
     scene.posts[0].headers()["idempotency-key"],
   );
-  await expect(draft).toHaveAccessibleDescription(/Mention.*continue/);
+  await expect(draft).toHaveAccessibleDescription(/Mention.*notify/);
 });
 
-test.describe("reply that starts hidden", () => {
+test.describe("reply that starts streaming", () => {
   test.use({ reducedMotion: "no-preference" });
   test("a finished turn shows its answer at full width", async ({
     page,
@@ -401,9 +406,8 @@ test.describe("reply that starts hidden", () => {
     messages.items = messages.items.filter((m) => m !== reply);
     Object.assign(run, { status: "running", ended_at: null });
     await scene.goto("home");
-    const answer = page.locator('[data-slot="agent-reply"]').last();
-    // The open activity list stands in for the answer while the turn runs.
-    await expect(answer).toHaveAttribute("data-fresh", "true");
+    const answer = page.locator('[data-item="' + reply.id + '"] .v-bubble');
+    await expect(page.locator(".v-live")).toContainText("Backend is working");
     await expect(answer).toBeHidden();
 
     reply.body = "The answer needs enough words to fill more than one line. "
@@ -412,12 +416,20 @@ test.describe("reply that starts hidden", () => {
     Object.assign(run, done);
     messages.items.push(reply);
     await expect(answer).toContainText(reply.body, { timeout: 10_000 });
-    const size = () =>
-      answer.evaluate((e: HTMLElement) => ({
-        w: e.offsetWidth,
-        h: e.offsetHeight,
-      }));
-    await expect.poll(async () => (await size()).w).toBeGreaterThan(300);
-    expect((await size()).h).toBeLessThan(80);
+    // The bubble fills the space it has, and its padded text fits inside it.
+    await expect
+      .poll(() =>
+        answer.evaluate((e: HTMLElement) => {
+          const text = e.firstElementChild as HTMLElement;
+          return {
+            full: e.offsetWidth === Math.min(560, e.parentElement!.clientWidth),
+            fits:
+              e.offsetWidth === text.offsetWidth &&
+              e.offsetHeight === text.offsetHeight &&
+              text.scrollHeight <= text.clientHeight,
+          };
+        }),
+      )
+      .toEqual({ full: true, fits: true });
   });
 });

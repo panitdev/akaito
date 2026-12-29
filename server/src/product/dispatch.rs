@@ -125,13 +125,29 @@ pub async fn agent(
         }
     };
     let deadline = super::scope::now_ms() + 10_000;
-    let mut scope = loop {
+    let (mut scope, limited) = loop {
         let mut scope = match Scope::agent(pool, credential, request_id, &tool).await? {
             Authorized::Execute(scope) => scope,
             Authorized::Replay(receipt) => return Ok(reply(receipt)),
         };
+        let limited = matches!(
+            tool,
+            Tool::MessageWorker { .. } | Tool::AskCoordinator { .. }
+        ) && scope.call_limit_reached().await?;
+        // Follow-ups use the existing run's queue even during a disconnect.
+        let start = match tool {
+            Tool::StartIssue { issue_id } => Some(issue_id),
+            Tool::MessageWorker { issue_id, .. } if credential.is_builtin() && !limited => {
+                let department = scope.department_id.clone().ok_or(ErrorCode::Forbidden)?;
+                let active = scope
+                    .active_run(&department, Some(&issue_id.to_string()))
+                    .await?;
+                active.is_none().then_some(issue_id)
+            }
+            _ => None,
+        };
         if credential.is_builtin()
-            && let Tool::StartIssue { issue_id } = tool
+            && let Some(issue_id) = start
         {
             let machine = scope.target_machine(Some(issue_id)).await?;
             if !machine.online {
@@ -153,7 +169,7 @@ pub async fn agent(
                 continue;
             }
         }
-        break scope;
+        break (scope, limited);
     };
     let receipt = match tool {
         Tool::NotifyWhenOnline { note, issue_id } => {
@@ -185,6 +201,10 @@ pub async fn agent(
         }
         Tool::CreateIssue { title, body } => scope.create_issue(None, &title, &body).await?,
         Tool::StartIssue { issue_id } => scope.start_issue(issue_id, false).await?,
+        Tool::MessageWorker { issue_id, body } => {
+            scope.agent_call(Some(issue_id), &body, limited).await?
+        }
+        Tool::AskCoordinator { body } => scope.agent_call(None, &body, limited).await?,
         Tool::Comment { issue_id, body } => {
             scope
                 .comment(issue_id, &body, Some(MessageStream::Comments), true)

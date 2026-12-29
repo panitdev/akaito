@@ -69,15 +69,15 @@ test("chat stays available through worker approval, stop, continuation and revie
   await page.getByLabel("Issues running at once").fill("1");
   await page.getByRole("button", { name: "Create department" }).click();
 
-  const chat = page.getByRole("region", { name: "Chat with Backend" });
-  const pane = page.getByRole("region", { name: /^Issue / });
+  const chat = page.getByRole("region", { name: "Backend" });
+  const pane = page.locator(".v-quick");
   const button = (name: string) =>
     pane.getByRole("button", { name, exact: true });
   await submit(page, "Message Backend", "Check the reconnect code.");
   await expect(chat.getByText(opened)).toBeVisible();
   await chat.getByRole("link", { name: title }).click();
   await expect(pane.getByRole("heading", { name: title })).toBeVisible();
-  const approval = pane.getByRole("group", { name: /requested approval/ });
+  const approval = pane.locator(".v-said").filter({ hasText: question });
   await expect(approval).toContainText(question);
   const pending: Approval = (await api("approvals")).items[0];
   expect(pending).toMatchObject({
@@ -95,27 +95,34 @@ test("chat stays available through worker approval, stop, continuation and revie
   });
   expect(worker).toMatchObject({ kind: "worker", id: pending.actor_id });
   await expect(pane).toContainText(
-    `Backend started this and assigned ${worker.name}`,
-  );
-  await expect(pane).toContainText(
-    `worker in Backend for ${owner.account.name}`,
+    `Backend started this with ${worker.name} · for ${owner.account.name}`,
   );
   await expect(approval).toContainText(worker.name);
-
-  const progress = pane.getByText("Replay case identified");
-  const summary = pane.locator("summary");
+  await expect(approval).toContainText("worker");
+  const expand = pane.getByRole("link", { name: "Open the full issue" });
+  await expect(pane).not.toContainText("Replay case identified");
+  await expand.click();
+  const full = page.locator(".v-page");
+  await expect(full.locator(".v-change").first()).toContainText(
+    `Backend created this issue · for ${owner.account.name}`,
+  );
+  await full.getByRole("link", { name: /Work log/ }).click();
+  const details = full.getByRole("button", { name: "Run details" });
+  await details.click();
+  const progress = page.getByRole("dialog").getByText("Replay case identified");
   await expect(progress).toBeVisible();
-  await summary.press("Enter");
+  await page.keyboard.press("Escape");
   await expect(progress).toBeHidden();
-  await expect(button("Allow once")).toBeEnabled();
-  await summary.press("Enter");
+  await expect(full.getByRole("button", { name: "Allow once" })).toBeEnabled();
+  await details.click();
   await expect(progress).toBeVisible();
-
+  await page.keyboard.press("Escape");
+  await full.getByRole("link", { name: "Back", exact: true }).click();
   await expect(
-    pane.getByText("Comments queue until work resumes."),
+    pane.getByText("Messages queue until work resumes."),
   ).toBeVisible();
   const comment = "Reproduce with two tabs.";
-  await submit(page, "Comment, or @ someone", comment);
+  await submit(page, "Message " + worker.name, comment);
   await expect(pane.getByText(comment)).toBeVisible();
   await expect(pane.getByText("Queued for the next turn")).toBeVisible();
   const waiting = await detail();
@@ -127,6 +134,7 @@ test("chat stays available through worker approval, stop, continuation and revie
     {
       actor: human,
       body: comment,
+      stream: "log",
       delivery: "queued",
       delivery_run_id: pending.run_id,
     },
@@ -134,7 +142,7 @@ test("chat stays available through worker approval, stop, continuation and revie
   await page.screenshot({ path: info.outputPath("approval.png") });
 
   await button("Allow once").click();
-  await expect(pane.locator("details").getByText(stream)).toBeVisible();
+  await expect(pane.getByText(stream)).toBeVisible();
   await expect(approval).toContainText(
     "You allowed this once. The machine allowed it.",
   );
@@ -178,7 +186,7 @@ test("chat stays available through worker approval, stop, continuation and revie
     ended_at: null,
   });
   await expect(button("Continue")).toBeEnabled();
-  await expect(summary).toContainText("Stopped");
+  await expect(pane.locator(".v-state")).toContainText("Stopped");
   await expect(
     pane.getByText("Not delivered. Continue the work to pass it on."),
   ).toBeVisible();
@@ -189,13 +197,18 @@ test("chat stays available through worker approval, stop, continuation and revie
   await button("Continue").press("Enter");
   await expect(pane.getByText(result)).toBeVisible();
   await expect(historyLoss).toBeVisible();
-  await expect(pane.getByText("Passed on with the next run")).toBeVisible();
-  await expect(button("In review")).toBeVisible();
-  await expect(pane).toContainText(
-    `${worker.name} changed status to In review`,
+  await expect(pane.getByText("Not delivered.", { exact: false })).toHaveCount(
+    0,
   );
+  await expect(button("Mark done")).toBeEnabled();
+  await expand.click();
+  await expect(full).toContainText(`${worker.name} moved this to In review`);
+  await full.getByRole("link", { name: "Back", exact: true }).click();
   const reviewed = await detail();
   expect(reviewed.issue.worker).toEqual(worker);
+  expect(
+    reviewed.thread.messages.items.find((m) => m.body === comment),
+  ).toMatchObject({ stream: "log", delivery: "included" });
   expect(reviewed.thread.attempts.items).toMatchObject([
     {
       id: pending.run_id,
@@ -215,24 +228,27 @@ test("chat stays available through worker approval, stop, continuation and revie
   });
 
   await pane.getByRole("link", { name: "Close issue" }).click();
-  await expect(chat.locator("a.issue")).toHaveCount(1);
-  await expect(chat.locator(".home-notice")).toContainText([
-    `#1 · ${worker.name} · Stopped`,
-    `#1 · ${worker.name} · Succeeded`,
+  await expect(chat.locator("a.v-issue")).toHaveCount(1);
+  await expect(chat.locator(".v-event")).toContainText([
+    `${worker.name} · Stopped`,
   ]);
-  const notice = chat.getByRole("link", { name: /Succeeded/ });
-  await expect(notice).toContainText(worker.name);
-  await expect(notice).toContainText(title);
+  const review = chat.locator(".v-said").filter({ hasText: result });
+  await expect(review).toContainText(worker.name);
+  const notice = review.getByRole("link", { name: "in #1" });
+  await expect(notice).toHaveAttribute("title", title);
   await notice.click();
   const target = href(workspace.id, {
     kind: "issue",
     departmentId,
     issueId: issue.id,
+    view: "quick",
   });
   await expect(page).toHaveURL(new URL(target, page.url()).href);
   await expect(pane.getByText(result)).toBeVisible();
   await expect(historyLoss).toBeVisible();
-  await expect(pane.getByText("Passed on with the next run")).toBeVisible();
+  await expect(pane.getByText("Not delivered.", { exact: false })).toHaveCount(
+    0,
+  );
   await page.screenshot({ path: info.outputPath("review.png") });
 
   const { thread } = await home();

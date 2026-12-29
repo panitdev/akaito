@@ -8,6 +8,7 @@ const issue = {
   kind: "issue",
   departmentId: ids.backend,
   issueId: ids.reconnect,
+  view: "quick",
 } as const;
 
 for (const width of [1181, 1180, 821, 820]) {
@@ -24,12 +25,14 @@ for (const width of [1181, 1180, 821, 820]) {
     reply.body = (reply.body + "\n").repeat(24);
     await page.setViewportSize({ width, height: 720 });
     await scene.goto("home");
-    const chat = page.getByRole("region", { name: "Chat with Backend" });
+    const chat = page.getByRole("region", { name: "Backend" });
     const draft = chat.getByRole("textbox");
     const card = chat.getByRole("link", { name: title });
     const anchor = chat.getByText(prompt.body, { exact: true });
     const jump = chat.getByRole("button", { name: "Jump to latest" });
-    const list = page.getByRole("complementary", { name: "Backend issues" });
+    const list = page.getByRole("complementary", {
+      name: "Issues in this room",
+    });
     await expect(card).toBeVisible();
     await draft.fill("Check the reconnect path");
     // Scroll only the chat, leaving the prompt at the top.
@@ -53,13 +56,11 @@ for (const width of [1181, 1180, 821, 820]) {
         .toBeLessThanOrEqual(1);
     }
 
-    if (width <= 820) {
+    if (width <= 1180) {
       await expect(list).toBeHidden();
-      await chat
-        .getByRole("link", { name: "Issues", exact: true })
-        .press("Enter");
+      await chat.getByRole("button", { name: /^Issues/ }).press("Enter");
       await expect(page).toHaveURL("/" + href(id, board));
-      await expect(chat).toBeHidden();
+      await expect(chat).toBeVisible({ visible: width > 820 });
     }
     const open = list.getByRole("link", { name: title });
     await expect(open).toHaveAttribute("href", href(id, issue));
@@ -67,20 +68,20 @@ for (const width of [1181, 1180, 821, 820]) {
     await expect(page).toHaveURL("/" + href(id, issue));
     await expect(page.getByRole("heading", { name: title })).toBeVisible();
     await expect(list).toBeHidden();
-    if (width > 1180) {
+    if (width > 820) {
       await expect(card).toHaveAttribute("aria-current", "true");
       await checkChat();
-    } else await expect(chat).toBeHidden();
+    } else await expect(chat).toBeVisible({ visible: width > 820 });
 
-    if (width <= 820) {
+    if (width <= 1180) {
       await page.goBack();
       await expect(page).toHaveURL("/" + href(id, board));
-      await list.getByRole("link", { name: "Back to chat" }).press("Enter");
+      await list.getByRole("button", { name: "Close issues" }).press("Enter");
     } else {
       await page.getByRole("link", { name: "Close issue" }).press("Enter");
     }
     await expect(page).toHaveURL("/" + href(id, home));
-    await expect(list).toBeVisible({ visible: width > 820 });
+    await expect(list).toBeVisible({ visible: width > 1180 });
     await checkChat();
   });
 }
@@ -95,27 +96,29 @@ test("a department link keeps focus and its mark through a rename, run count cha
   await scene.goto({ kind: "open" });
   const hash = href(scene.workspace.id, home);
   await expect(page).toHaveURL("/" + hash);
-  const nav = page.getByRole("navigation", { name: "Departments" });
+  const nav = page.getByRole("complementary", { name: "Rooms" });
   const link = nav.locator(`a[href="${hash}"]`);
   await expect(link).toHaveAttribute("aria-current", "page");
   await link.focus();
   const mark = link.locator(".mark.coordinator");
   const original = await mark.evaluateHandle((node) => ({
     mark: node,
+    hue: getComputedStyle(node).getPropertyValue("--h"),
     link: node.closest("a"),
   }));
   async function checkRow(initial: string) {
     const label = link.getByText(department.name, { exact: true });
     await expect(label).toBeVisible();
-    await expect(
-      link.getByText(String(department.active_runs), { exact: true }),
-    ).toBeVisible();
+    await expect(link.locator(".v-count")).toContainText("2");
     await expect(link).toBeFocused();
     await expect(mark).toHaveText(initial);
     expect(
       await mark.evaluate(
         (node, previous) =>
-          node === previous.mark && node.closest("a") === previous.link,
+          node === previous.mark &&
+          node.closest("a") === previous.link &&
+          !!previous.hue &&
+          previous.hue === getComputedStyle(node).getPropertyValue("--h"),
         original,
       ),
     ).toBe(true);
@@ -137,116 +140,68 @@ test("a department link keeps focus and its mark through a rename, run count cha
 
 test.describe("Korean mobile navigation", () => {
   test.use({ locale: "ko-KR", viewport: { width: 390, height: 844 } });
-  test("Escape closes one layer at a time and keyboard navigation closes the drawer", async ({
+  test("Escape closes the account menu and keyboard navigation switches tabs", async ({
     page,
     scene,
   }) => {
     await scene.goto("home");
-    const opener = page.getByRole("button", { name: "탐색 메뉴 열기" });
-    const drawer = page.getByRole("dialog", { name: "탐색 메뉴" });
-    const workspace = drawer.getByRole("button", {
-      name: scene.workspace.name,
-    });
-    await opener.press("Enter");
-    await expect(workspace).toBeFocused();
-    await page.keyboard.press("Enter");
+    await page.getByRole("link", { name: "모든 대화방" }).press("Enter");
+    const account = page.getByRole("button", { name: /계정/ });
+    await account.press("Enter");
+    await expect(page.getByRole("menuitem", { name: "머신" })).toBeFocused();
+    await page.keyboard.press("ArrowDown");
     await expect(
       page.getByRole("menuitem", { name: scene.workspace.name }),
     ).toBeFocused();
-    await page.keyboard.press("ArrowDown");
-    await expect(
-      page.getByRole("menuitem", { name: "계정 및 워크스페이스" }),
-    ).toBeFocused();
     await page.keyboard.press("Escape");
-    await expect(workspace).toBeFocused();
-    await page.keyboard.press("Escape");
-    await expect(drawer).toBeHidden();
-    await expect(opener).toBeFocused();
-
-    await page.keyboard.press("Enter");
-    await expect(workspace).toBeFocused();
-    await page.keyboard.press("Tab");
-    await expect(
-      drawer.getByRole("button", { name: "탐색 메뉴 닫기" }),
-    ).toBeFocused();
-    await page.keyboard.press("Tab");
-    await expect(drawer.getByRole("link", { name: /확인 필요/ })).toBeFocused();
-    await page.keyboard.press("Enter");
-    await expect(drawer).toBeHidden();
+    await expect(account).toBeFocused();
+    await page
+      .getByRole("navigation")
+      .getByRole("link", { name: /이슈/ })
+      .press("Enter");
     await expect(page).toHaveURL(
-      "/" + href(scene.workspace.id, { kind: "inbox" }),
+      "/" + href(scene.workspace.id, { kind: "issues" }),
     );
     await expect(
-      page.getByRole("heading", { name: "확인 필요" }),
+      page.getByRole("heading", { name: "확인 필요", exact: true }),
     ).toBeVisible();
-    // If navigation replaced the old opener, Tab must reach the new one.
-    if (await page.evaluate(() => document.activeElement === document.body))
-      await page.keyboard.press("Tab");
-    await expect(opener).toBeFocused();
-    await page.keyboard.press("Enter");
-    await expect(workspace).toBeFocused();
     await page.goBack();
+    await expect(account).toBeVisible();
+    await page.locator(".v-roomlink").first().press("Enter");
     await expect(page).toHaveURL("/" + href(scene.workspace.id, home));
-    await expect(drawer).toBeHidden();
-    await expect(opener).toBeFocused();
+    await expect(page.locator(".v-panel")).toBeHidden();
   });
 });
 
 for (const rapid of [false, true]) {
-  test(`New issue receives focus after ${rapid ? "rapid" : "keyboard"} department filtering`, async ({
+  test(`New issue receives focus after ${rapid ? "rapid" : "keyboard"} grouping by room`, async ({
     page,
     scene,
   }) => {
     if (rapid) await page.emulateMedia({ reducedMotion: "no-preference" });
     await scene.goto("issues");
-    const filter = page.getByRole("button", { name: "All departments" });
-    // The closing filter still marks its siblings aria-hidden during the exit animation.
-    const trigger = page.getByRole("button", {
-      name: "New issue",
-      includeHidden: rapid,
-    });
-    const menu = page.getByRole("menu", { includeHidden: true });
-    const all = page.getByRole("menuitemradio", { name: "All departments" });
-    const web = page.getByRole("menuitemradio", { name: "Web", exact: true });
+    const group = page.getByRole("button", { name: "Room", exact: true });
+    const trigger = page.getByRole("button", { name: "New issue" });
+    await group.press("Enter");
+    if (!rapid) {
+      await expect(group).toBeFocused();
+      await expect(group).toHaveAttribute("aria-pressed", "true");
+      await expect(page.locator(".v-groups h3")).toContainText([
+        "Backend",
+        "Web",
+      ]);
+    }
+    await trigger.press("Enter");
     const dialog = page.getByRole("dialog", { name: "New issue" });
     const title = dialog.getByRole("textbox", { name: "Title" });
-    await filter.press("Enter");
-    await expect(all).toBeFocused();
-    if (rapid) {
-      // Hold the exit animation until focus has moved into the new dialog.
-      const pause = await page.addStyleTag({
-        content:
-          '.issue-filters[data-state="closed"] { animation-play-state: paused !important; }',
-      });
-      await web.press("Enter");
-      await trigger.press("Enter");
-      await expect(title).toBeFocused();
-      await expect(menu).toHaveAttribute("data-state", "closed");
-      await pause.evaluate((style) => style.parentNode!.removeChild(style));
-    } else {
-      await page.keyboard.press("Escape");
-      await expect(filter).toBeFocused();
-      await page.keyboard.press("Enter");
-      await expect(all).toBeFocused();
-      await page.keyboard.press("ArrowDown");
-      await expect(
-        page.getByRole("menuitemradio", { name: "Backend" }),
-      ).toBeFocused();
-      await page.keyboard.press("ArrowDown");
-      await expect(web).toBeFocused();
-      await page.keyboard.press("Enter");
-      await expect(
-        page.getByRole("button", { name: "Web", exact: true }),
-      ).toBeFocused();
-      await page.keyboard.press("Tab");
-      await expect(trigger).toBeFocused();
-      await page.keyboard.press("Enter");
-    }
-    await expect(dialog.getByRole("combobox")).toHaveText("Web");
-    await expect(menu).toHaveCount(0);
     await expect(title).toBeFocused();
     await page.keyboard.type("Follow up");
     await expect(title).toHaveValue("Follow up");
+    const department = dialog.getByRole("combobox");
+    await department.press("Enter");
+    await page.getByRole("option", { name: "Web", exact: true }).press("Enter");
+    await expect(department).toHaveText("Web");
+    await expect(department).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(trigger).toBeFocused();
     expect(scene.posts).toHaveLength(0);
@@ -262,9 +217,7 @@ for (const pending of [false, true]) {
     await scene.goto("home");
     const composer = page.getByRole("textbox", { name: "Message Backend" });
     await composer.fill("Keep this draft");
-    await page
-      .getByRole("link", { name: "Issues", exact: true })
-      .press("Enter");
+    await page.getByRole("button", { name: /^Issues/ }).press("Enter");
     await expect(page).toHaveURL("/" + href(scene.workspace.id, board));
     await page.getByRole("button", { name: "New issue" }).press("Enter");
     const dialog = page.getByRole("dialog", { name: "New issue" });
@@ -329,42 +282,45 @@ test("a clipped notice label and Tab to an offscreen issue scroll only their pan
   messages.push({
     ...messages.at(-1)!,
     id: crypto.randomUUID(),
+    source_run_id: crypto.randomUUID(),
     source_status: "canceled",
     source_worker_name: "Juniper",
   });
   await scene.goto("home");
   const log = page.getByRole("log");
-  const notice = log.locator(".home-notice");
+  const notice = log.locator(".v-event").last();
   await expect(notice).toBeInViewport();
-  await expect(notice).toContainText("#9 · Juniper · Stopped");
+  await expect(notice).toContainText("Juniper · Stopped · #9");
   const frame = () =>
     page.getByRole("main").evaluate((main) => ({
       document: document.scrollingElement!.scrollTop,
       main: main.scrollTop,
-      panes: [...main.querySelectorAll(".pane")].map((pane) => pane.scrollTop),
-      headers: [...main.querySelectorAll(".bar")].map(
+      panes: [...main.querySelectorAll(".v-main")].map(
+        (pane) => pane.scrollTop,
+      ),
+      headers: [...main.querySelectorAll(".v-main > .v-bar")].map(
         (header) => header.getBoundingClientRect().top,
       ),
       composer: main.querySelector("textarea")!.getBoundingClientRect().top,
     }));
   const initial = await frame();
-  expect(initial).toMatchObject({ document: 0, main: 0, panes: [0, 0] });
+  expect(initial).toMatchObject({ document: 0, main: 0, panes: [0] });
   await log.evaluate((node) => (node.scrollTop = 0));
   await expect(
     log.getByRole("button", { name: "Jump to latest" }),
   ).toBeVisible();
   await expect(log).toHaveJSProperty("scrollTop", 0);
   await notice
-    .locator(".sr-only")
+    .locator("a")
     .last()
     .evaluate((label) => label.scrollIntoView());
   expect(await frame()).toEqual(initial);
   expect(await log.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
 
-  await page.getByRole("link", { name: "Issues", exact: true }).press("Enter");
+  await page.getByRole("button", { name: /^Issues/ }).press("Enter");
   const list = page
-    .getByRole("complementary", { name: "Backend issues" })
-    .locator(".scroll");
+    .getByRole("complementary", { name: "Issues in this room" })
+    .locator(".v-panel");
   const cards = list.getByRole("link");
   await cards.nth(-2).evaluate((node) => node.focus({ preventScroll: true }));
   await expect(list).toHaveJSProperty("scrollTop", 0);

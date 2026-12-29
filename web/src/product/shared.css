@@ -1,24 +1,11 @@
 .product {
   overflow-wrap: anywhere;
 }
-.product
-  :where(
-    main,
-    section,
-    aside,
-    article,
-    header,
-    .row > *,
-    .li > *,
-    .bar > *,
-    .meta > *
-  ) {
+.product :where(main, section, aside, article, header, .row > *) {
   min-width: 0;
 }
 .product h1,
-.product .field label,
-.product .workspace-head button:first-child,
-.issue-who b {
+.product .field label {
   font: var(--strong);
 }
 .product h2,
@@ -31,8 +18,7 @@
   font: var(--tiny);
   color: var(--muted-foreground);
 }
-.product :is(.row, .bar, .head),
-.workspace-head {
+.product :is(.row, .head) {
   display: flex;
   align-items: center;
   gap: var(--s2);
@@ -44,8 +30,7 @@
   color: var(--muted-foreground);
 }
 .product .sm,
-.hint,
-.product .meta {
+.hint {
   font: var(--quiet);
 }
 .product .num {
@@ -53,33 +38,16 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.product :is(.cut, .issue-title, .assignee, .meta .cut) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.product main,
-.product .pane {
+.product main {
   height: 100%;
   overflow: hidden;
 }
 .product main {
   display: grid;
 }
-.product .pane {
-  display: flex;
-  flex-direction: column;
-  background: var(--background);
-}
-.product .pane + .pane {
-  border-left: 1px solid var(--border);
-}
-.product :is(.bar, .head, .workspace-head) {
+.product :is(.head) {
   flex: none;
   height: var(--header);
-}
-.product .bar {
-  padding-inline: var(--s4);
 }
 .product .scroll {
   position: relative;
@@ -87,7 +55,7 @@
   overflow-y: auto;
   scrollbar-width: thin;
 }
-.product :is(.col, .page, .compose) {
+.product :is(.page, .compose) {
   width: 100%;
   margin-inline: auto;
   max-width: 720px;
@@ -95,9 +63,6 @@
 }
 .product .page {
   padding-block: 0 var(--s6);
-}
-.product .page:has(.issue-filter) {
-  max-width: 880px;
 }
 .product .head {
   margin-bottom: var(--s2);
@@ -112,82 +77,8 @@
   display: grid;
   gap: var(--s2);
 }
-.product :is(.board, .page) h3 {
+.product :is(.page) h3 {
   padding: var(--s4) var(--s3) var(--s1);
-}
-.product :is(.li, .board .issue) {
-  background: var(--background);
-}
-.product :is(.li, .issue) {
-  display: grid;
-  position: relative;
-  align-items: center;
-  min-height: 44px;
-  padding: var(--s2) var(--s3);
-  column-gap: var(--s3);
-  border-radius: var(--r1);
-  transition: background var(--fast);
-}
-.product .li {
-  grid-template-columns: 16px 56px minmax(0, 1fr) 120px 64px;
-}
-.product .li .k {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.product .li > :last-child {
-  text-align: right;
-}
-.product .issue {
-  grid-template-columns: 16px minmax(0, 1fr) auto;
-}
-.issue-title {
-  font-weight: 500;
-}
-.product .meta {
-  display: flex;
-  color: var(--muted-foreground);
-  min-width: 0;
-  gap: var(--s1);
-}
-.board .issue {
-  grid-template-columns: 16px minmax(0, 1fr);
-}
-.board .meta {
-  grid-column: 2;
-}
-.board .assignee {
-  flex: none;
-  max-width: 50%;
-}
-.answer-group {
-  border: 1px solid var(--border);
-  border-radius: var(--r2);
-  overflow: hidden;
-}
-.product .answer-group .issue {
-  border-radius: 0;
-}
-.answer-group .issue + .issue:before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto 40px;
-  border-top: 1px solid var(--border);
-}
-.product :is(.li, .issue, .inbox-link):hover,
-.issue[aria-current] {
-  background: var(--muted);
-}
-.issue[aria-current]:after {
-  content: "";
-  position: absolute;
-  inset: var(--s3) auto var(--s3) 0;
-  width: 3px;
-  border-radius: var(--pill);
-  background: var(--thread);
-}
-.product .mention {
-  font-weight: 600;
 }
 .product .sect {
   display: grid;
@@ -199,32 +90,12 @@
   gap: var(--s2);
   max-width: 440px;
 }
-.product :is(.li, .issue):focus-visible {
-  outline-offset: -2px;
-}
-.product .chip,
-.product button.chip[data-size] {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s2);
-  min-height: 28px;
-  height: auto;
-  max-width: 100%;
-  padding: 0 var(--s3);
-  border-radius: var(--pill);
-  border: 1px solid var(--border);
-  background: var(--background);
-  font: var(--quiet);
-}
-.product button.chip[data-size]:hover {
-  background: var(--muted);
-}
 .product .compose {
   flex: none;
   position: relative;
   padding-top: var(--s2);
 }
-.compose > :not(form, .issue-mentions) {
+.compose > :not(form) {
   flex-wrap: wrap;
   margin-bottom: var(--s2);
   padding-inline: var(--s4);
@@ -258,9 +129,7 @@
   color: var(--background);
 }
 .product .compose button[type="button"],
-.product .compose button:is(:disabled, [aria-disabled="true"]),
-.product .split .home-compose button[type="submit"],
-.product .pane:has(.run-approval[data-pending]) .compose button[type="submit"] {
+.product .compose button:is(:disabled, [aria-disabled="true"]) {
   background: var(--muted);
   color: var(--muted-foreground);
   opacity: 1;
@@ -321,10 +190,6 @@
   line-height: 1;
 }
 
-.chip .mark.small {
-  --size: 16px;
-}
-
 .product .mark.coordinator {
   background: var(--ink);
   color: white;
@@ -376,26 +241,7 @@
   stroke: var(--destructive);
 }
 
-@media (min-width: 821px) {
-  .product .only-small {
-    display: none;
-  }
-}
-
 @media (max-width: 820px) {
-  .product .only-wide,
-  .product .li :is(.k, .d) {
-    display: none;
-  }
-
-  .product .li {
-    grid-template-columns: 16px minmax(0, 1fr) auto;
-  }
-
-  .product .bar {
-    padding-inline: var(--s2);
-  }
-
   .product
     :is(
       button,
@@ -426,10 +272,7 @@
   }
 }
 @media (max-width: 820px) {
-  .product :is(.issue, .li) {
-    min-height: 52px;
-  }
-  .product :is(button.chip[data-size], .chip, .compose textarea) {
+  .product :is(.compose textarea) {
     min-height: 44px;
   }
   .product .compose textarea {
@@ -441,13 +284,4 @@
   .product .head [data-size]:not([data-size^="icon"]) {
     padding-inline: var(--s2);
   }
-}
-.home .meta .cut {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  clip-path: inset(50%);
-}
-.home .meta {
-  max-width: 120px;
 }
