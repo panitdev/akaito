@@ -21,6 +21,14 @@ test("each screen round-trips through its canonical workspace link", () => {
       { kind: "issue", departmentId, issueId },
       `issue/${departmentId}/${issueId}`,
     ],
+    [
+      { kind: "issue", departmentId, issueId, view: "quick" },
+      `home/${departmentId}/issue/${issueId}`,
+    ],
+    [
+      { kind: "issue", departmentId, issueId, view: "log" },
+      `issue/${departmentId}/${issueId}/log`,
+    ],
   ];
   for (const [route, path] of cases) {
     const hash = href(workspaceId, route);
@@ -46,6 +54,11 @@ test("empty, sample and malformed links fall back to account entry", () => {
     `${root}/settings`,
     `${root}/board//${departmentId}`,
     `${root}/home/${departmentId}/${issueId}`,
+    `${root}/home/${departmentId}/issue/${issueId}/extra`,
+    `${root}/home/${departmentId}/issue/bad`,
+    `${root}/issue/${departmentId}/${issueId}/log/extra`,
+    `${root}/issue/${departmentId}/${issueId}/more`,
+    `${root}/issue/${departmentId}/bad/log`,
     `${root}/issue/${departmentId}`,
     `${root}/issue/${departmentId}/${issueId}/more/segments`,
     `${root}/machines?next=/open`,

@@ -19,6 +19,8 @@ import { language, text } from "../text";
 import { useAction, useWorkspace, type useRun } from "./data";
 import {
   approvalState,
+  countdown,
+  decisionText,
   awaitingResponse,
   matchesRun,
   runState,
@@ -38,46 +40,6 @@ function Problem({ children }: { children: ReactNode }) {
   );
 }
 
-function decisionText(request: Approval, remaining: number) {
-  if (request.decision === null) {
-    if (remaining <= 0)
-      return ko
-        ? "승인 기한이 지났습니다. 기록된 결정을 확인해 주세요."
-        : "The approval deadline passed. Check the recorded decision.";
-    return ko
-      ? "현재 이 요청에 응답할 수 없습니다."
-      : "This request isn’t available for a decision.";
-  }
-  const choice = {
-    allow_once: ko ? "한 번 허용하셨습니다." : "You allowed this once.",
-    deny: ko ? "거부하셨습니다." : "You denied this request.",
-    expired: ko
-      ? "요청이 만료되어 자동으로 거부되었습니다."
-      : "The request expired and was denied automatically.",
-    canceled: ko ? "요청이 취소되었습니다." : "The request was canceled.",
-  }[request.decision];
-  let result: string;
-  if (request.withdrawn_at !== null) {
-    result = ko
-      ? "런타임에서 요청을 철회했습니다."
-      : "The runtime withdrew the request.";
-    if (request.decision === "canceled") return result;
-  } else if (request.responded_at === null) {
-    result = ko
-      ? "머신의 응답이 아직 없습니다."
-      : "No response from the machine yet.";
-  } else if (request.allowed === null) {
-    result = ko
-      ? "머신이 응답했지만 결과는 알 수 없습니다."
-      : "The machine responded without reporting the outcome.";
-  } else if (request.allowed) {
-    result = ko ? "머신에서 허용했습니다." : "The machine allowed it.";
-  } else {
-    result = ko ? "머신에서 거부했습니다." : "The machine denied it.";
-  }
-  return choice + " " + result;
-}
-
 function useClock(until: number | null) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -93,14 +55,6 @@ function useClock(until: number | null) {
     return () => window.clearTimeout(timer);
   }, [until]);
   return now;
-}
-
-function countdown(ms: number) {
-  const minutes = ms >= 60_000;
-  const n = Math.ceil(ms / (minutes ? 60_000 : 1000));
-  return ko
-    ? `${n}${minutes ? "분" : "초"} 후 자동 거부`
-    : `Denied automatically in ${n} ${minutes ? "min" : "sec"}`;
 }
 
 type ApprovalProps = {

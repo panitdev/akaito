@@ -255,6 +255,7 @@ function message(m: Message, departmentId: string, owner: string) {
     !optionalId(m.run_id) ||
     !text(m.body) ||
     !["comment", "result", "notice"].includes(m.kind) ||
+    (m.stream !== undefined && m.stream !== "log" && m.stream !== "comments") ||
     !optionalId(m.linked_issue_id) ||
     !optionalId(m.source_run_id) ||
     (m.source_status != null && !runStates.includes(m.source_status)) ||

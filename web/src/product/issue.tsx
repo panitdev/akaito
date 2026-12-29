@@ -27,24 +27,22 @@ import {
 import { Loading, Problem } from "../feedback";
 import { language, text } from "../text";
 import { useAction, useIssue, useRun, useWorkspace } from "./data";
-import { deliveryLabel, IssueComment } from "./issue-comment";
+import { IssueComment } from "./issue-comment";
 import {
   type approvalState,
+  deliveryLabel,
   issueNumber,
   issueState,
   relativeTime,
   roleLabel,
   runState,
   statusLabel,
-  type Status,
 } from "./labels";
 import type {
-  Activity,
   Actor,
   Department,
   Issue,
   IssueDetail,
-  IssueStatus,
   Message,
   Run,
 } from "./model";
@@ -52,17 +50,11 @@ import { threadLimit } from "./queries";
 import { href } from "./routes";
 import { RunProgress } from "./run";
 import { ActorMark, MentionText, MenuButton, StatusGlyph } from "./shared";
+import { issueTimeline, statuses, type Change } from "./timeline";
 import "./issue.css";
 
 const ko = language === "ko";
 const t = (en: string, kr: string) => (ko ? kr : en);
-const statuses: IssueStatus[] = [
-  "open",
-  "in_progress",
-  "in_review",
-  "done",
-  "canceled",
-];
 type Steering = {
   runId: string;
   canSteer: boolean | null;
@@ -270,19 +262,8 @@ function Attempt({
   );
 }
 
-function change(
-  activity: Activity,
-  previous: Activity | undefined,
-  next: Activity | undefined,
-  runs: Map<string, Run>,
-  names: Map<string, Actor>,
-) {
-  const { actor, initiated_by, action, after, before, created_at } = activity;
-  const related = (row: Activity | undefined) =>
-    row?.actor.id === actor.id &&
-    row.run_id === activity.run_id &&
-    row.created_at === created_at;
-  let status: Status | undefined;
+function change({ activity, assigned, worker, status }: Change) {
+  const { actor, initiated_by, action, created_at } = activity;
   let sentence: ReactNode;
   const who = (
     <b>
@@ -291,8 +272,6 @@ function change(
   );
   switch (action) {
     case "worker_assigned": {
-      if (next?.action === "run_queued" && related(next)) return null;
-      const worker = names.get(after ?? "");
       const name = worker ? <bdi>{worker.name}</bdi> : t("a worker", "작업자");
       sentence = ko ? (
         <>
@@ -306,7 +285,6 @@ function change(
       break;
     }
     case "worker_retired": {
-      const worker = names.get(before ?? "");
       const name = worker ? (
         <b>
           <bdi>{worker.name}</bdi>
@@ -326,11 +304,6 @@ function change(
       break;
     }
     case "run_queued": {
-      const run = runs.get(after ?? "");
-      const assigned =
-        previous?.action === "worker_assigned" && related(previous);
-      const worker =
-        run?.actor ?? (assigned && names.get(previous.after ?? ""));
       const name = worker ? (
         <b>
           <bdi>{worker.name}</bdi>
@@ -338,12 +311,6 @@ function change(
       ) : (
         t("a worker", "작업자")
       );
-      status =
-        run?.status === "running"
-          ? "running"
-          : run?.started_at != null
-            ? "starting"
-            : "queued";
       if (assigned)
         sentence = ko ? (
           <>
@@ -370,14 +337,6 @@ function change(
       break;
     }
     case "status_changed": {
-      // Starting an attempt also changes the status in the same transaction.
-      if (
-        after === "in_progress" &&
-        previous?.action === "run_queued" &&
-        related(previous)
-      )
-        return null;
-      status = statuses.find((s) => s === after);
       if (!status) return null;
       sentence = ko ? (
         <>
@@ -392,9 +351,7 @@ function change(
       break;
     }
     case "run_stopping": {
-      const worker = runs.get(after ?? "")?.actor;
       const name = worker && <bdi>{worker.name}</bdi>;
-      status = "canceling";
       sentence = ko ? (
         <>
           {who}님이 {name && <>{name}님의 작업 </>}중지를 요청했습니다
@@ -453,29 +410,7 @@ function Timeline({
   onSteering: (state: Steering) => void;
 }) {
   const { body, thread } = detail;
-  const { opened_by, worker, initiated_by, department_name, latest_run } =
-    issue;
-  const runs = new Map(thread.attempts.items.map((run) => [run.id, run]));
-  if (latest_run) runs.set(latest_run.id, latest_run);
-  const names = new Map(
-    thread.attempts.items.map(({ actor }) => [actor.id, actor]),
-  );
-  if (worker) names.set(worker.id, worker);
-  for (const { actor } of thread.activity.items)
-    if (actor.kind === "worker") names.set(actor.id, actor);
-  const results = new Map<string, Message>();
-  const messages = new Map<string, Message>();
-  for (const message of thread.messages.items) {
-    if (message.actor.kind === "worker")
-      names.set(message.actor.id, message.actor);
-    messages.set(message.id, message);
-    if (message.kind === "result" && message.run_id) {
-      const run = runs.get(message.run_id);
-      if (!run || run.actor.id === message.actor.id)
-        results.set(message.run_id, message);
-    }
-  }
-
+  const { opened_by, initiated_by, department_name, latest_run } = issue;
   function comment(message: Message) {
     const delivered = deliveryLabel(message, latest_run, canSteer);
     return (
@@ -496,54 +431,18 @@ function Timeline({
       </Entry>
     );
   }
-  function attempt(run: Run) {
+  function attempt(run: Run, result?: Message) {
     return (
       <Attempt
         key={run.id}
         issueId={issue.id}
         department={department_name}
         run={run}
-        result={results.get(run.id)}
+        result={result}
         onSteering={latest_run?.id === run.id ? onSteering : undefined}
       />
     );
   }
-
-  // Activity gives insertion order even when two operations share a timestamp.
-  // The text and progress themselves live in independently paged streams.
-  const rows = thread.activity.items.map((event, index, all) => {
-    if (event.action === "message_posted" && event.after) {
-      const message = messages.get(event.after);
-      messages.delete(event.after);
-      return message ? comment(message) : null;
-    }
-    if (event.action === "run_finished" && event.run_id) {
-      const run = runs.get(event.run_id);
-      const result = results.get(event.run_id);
-      runs.delete(event.run_id);
-      if (result) messages.delete(result.id);
-      return run ? attempt(run) : result ? comment(result) : null;
-    }
-    return change(event, all[index - 1], all[index + 1], runs, names);
-  });
-
-  // Before the activity window, each finished run's result anchors it in
-  // the message stream. Missing results precede the loaded messages. Walk
-  // both streams in insertion order even if the server clock went backwards.
-  const earlier: ReactNode[] = [];
-  const remaining = Array.from(messages.values());
-  let cursor = 0;
-  for (const run of runs.values()) {
-    if (run.ended_at === null) continue;
-    const result = results.get(run.id);
-    const index = result ? remaining.indexOf(result, cursor) : -1;
-    if (index >= 0) {
-      earlier.push(...remaining.slice(cursor, index).map(comment));
-      cursor = index + 1;
-    }
-    earlier.push(attempt(run));
-  }
-  earlier.push(...remaining.slice(cursor).map(comment));
 
   return (
     <div className="issue-log">
@@ -557,11 +456,11 @@ function Timeline({
           {body}
         </p>
       </Entry>
-      {[
-        ...earlier,
-        ...rows,
-        latest_run && latest_run.ended_at === null && attempt(latest_run),
-      ]}
+      {issueTimeline(issue, thread).map((row) => {
+        if (row.type === "message") return comment(row.message);
+        if (row.type === "attempt") return attempt(row.run, row.result);
+        return change(row);
+      })}
     </div>
   );
 }

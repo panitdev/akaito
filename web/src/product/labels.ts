@@ -7,6 +7,7 @@ import type {
   Issue,
   IssueStatus,
   Mention,
+  Message,
   Run,
   RunStatus,
   Runtime,
@@ -299,4 +300,131 @@ export function mentionParts(body: string, mentions: Mention[]) {
   }
   if (cursor < chars.length) parts.push(chars.slice(cursor).join(""));
   return parts;
+}
+
+// Owner run views omit native_stop_reason. Match only the exact terminal
+// results written by builtin/turn.rs, never arbitrary assistant prose.
+export function providerFailure(body: string, lang = language) {
+  const ko = lang === "ko";
+  switch (body) {
+    case "API key rejected. API 키가 거부되었습니다.":
+      return {
+        code: "key_rejected",
+        message: ko
+          ? "제공업체가 API 키를 거부했습니다. 설정에서 키를 교체하세요."
+          : "The provider rejected the API key. Replace it in settings.",
+        settings: true,
+      };
+    case "Limit reached. 사용 한도에 도달했습니다.":
+      return {
+        code: "limit_reached",
+        message: ko
+          ? "사용 한도에 도달했습니다. 잠시 후 더 짧은 요청으로 다시 시도하세요."
+          : "The usage limit was reached. Wait a bit and try a shorter request.",
+        settings: false,
+      };
+    case "Model unavailable. 모델을 사용할 수 없습니다.":
+      return {
+        code: "model_unavailable",
+        message: ko
+          ? "이 모델을 사용할 수 없습니다. 설정에서 다른 모델을 선택하세요."
+          : "This model is unavailable. Choose another model in settings.",
+        settings: true,
+      };
+    case "Provider unreachable. 제공업체에 연결할 수 없습니다.":
+      return {
+        code: "provider_unreachable",
+        message: ko
+          ? "제공업체에 연결할 수 없습니다. 잠시 후 다시 시도하세요."
+          : "Couldn’t reach the provider. Try again in a few minutes.",
+        settings: false,
+      };
+  }
+}
+
+export function deliveryLabel(
+  message: Message,
+  current: Run | null,
+  canSteer: boolean | null,
+  lang = language,
+) {
+  const t = (en: string, ko: string) => (lang === "ko" ? ko : en);
+  if (message.actor.kind !== "human") return null;
+  if (message.delivery === "none") return t("Comment only", "댓글로만 저장됨");
+  if (message.delivery === "included" || message.delivery === "missed")
+    return endedDelivery(message.delivery, lang);
+  if (message.delivery === "delivered") return t("Delivered", "전달됨");
+  if (
+    !current ||
+    current.id !== message.delivery_run_id ||
+    current.ended_at !== null ||
+    current.status === "unknown" ||
+    current.status === "canceling"
+  ) {
+    return t("Delivery unconfirmed", "전달 여부 미확인");
+  }
+  switch (message.delivery) {
+    case "steer":
+      return t("Sending now · unconfirmed", "지금 전달 중 · 미확인");
+    case "prompt":
+      return t("Prompt · unconfirmed", "요청 · 전달 미확인");
+    case "queued":
+      return canSteer === false
+        ? t("Queued for the next turn", "다음 턴에 전달 대기 중")
+        : t("Queued for delivery", "전달 대기 중");
+  }
+}
+
+export function decisionText(
+  request: Approval,
+  remaining: number,
+  lang = language,
+) {
+  const ko = lang === "ko";
+  if (request.decision === null) {
+    if (remaining <= 0)
+      return ko
+        ? "승인 기한이 지났습니다. 기록된 결정을 확인해 주세요."
+        : "The approval deadline passed. Check the recorded decision.";
+    return ko
+      ? "현재 이 요청에 응답할 수 없습니다."
+      : "This request isn’t available for a decision.";
+  }
+  const choice = {
+    allow_once: ko ? "한 번 허용하셨습니다." : "You allowed this once.",
+    deny: ko ? "거부하셨습니다." : "You denied this request.",
+    expired: ko
+      ? "요청이 만료되어 자동으로 거부되었습니다."
+      : "The request expired and was denied automatically.",
+    canceled: ko ? "요청이 취소되었습니다." : "The request was canceled.",
+  }[request.decision];
+  let result: string;
+  if (request.withdrawn_at !== null) {
+    result = ko
+      ? "런타임에서 요청을 철회했습니다."
+      : "The runtime withdrew the request.";
+    if (request.decision === "canceled") return result;
+  } else if (request.responded_at === null) {
+    result = ko
+      ? "머신의 응답이 아직 없습니다."
+      : "No response from the machine yet.";
+  } else if (request.allowed === null) {
+    result = ko
+      ? "머신이 응답했지만 결과는 알 수 없습니다."
+      : "The machine responded without reporting the outcome.";
+  } else if (request.allowed) {
+    result = ko ? "머신에서 허용했습니다." : "The machine allowed it.";
+  } else {
+    result = ko ? "머신에서 거부했습니다." : "The machine denied it.";
+  }
+  return choice + " " + result;
+}
+
+export function countdown(ms: number, lang = language) {
+  const ko = lang === "ko";
+  const minutes = ms >= 60_000;
+  const n = Math.ceil(ms / (minutes ? 60_000 : 1000));
+  return ko
+    ? `${n}${minutes ? "분" : "초"} 후 자동 거부`
+    : `Denied automatically in ${n} ${minutes ? "min" : "sec"}`;
 }
