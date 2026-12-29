@@ -255,30 +255,27 @@ Record each row in `PROGRESS.md` as pass, fail or not verified.
 
 ## Desktop
 
-Set on 2026-12-27. The GPUI app uses `charlotte-gpui` for its theme, controls,
-menus, dialogs, sidebar, chat, run steps and streaming text, including `labs`.
-It keeps the layout in `layout.html` and the rules above. Akaito's own parts are
-the ones listed under "Components". Do not rebuild a part that Charlotte has. If
-one falls short, record the gap for that repository instead of copying it here.
+The owner resumed the desktop port on 2026-12-30. The Web section and the
+web product views define the desktop layout, content, interaction and motion
+at each width. Use the same spacing, fonts, theme tokens and English and
+Korean text. Retain native sign-in, secure storage and local machine setup.
 
-Where Charlotte defines a motion, use it. The values in "Native motion" cover
-only Akaito's own parts. A row below passes only with the evidence under
-"Android motion acceptance": a test that steps time through intermediate frames,
-and consecutive frames judged by someone who did not write the code. A fade or a
-snap in place of required movement is a fail.
+Use the pinned `charlotte-gpui` controls for Charlotte parts, including Labs.
+Only Akaito-owned web parts can use Akaito GPUI elements. Record differences
+in `QUESTIONS.md` when the pinned component cannot provide the web behavior.
 
-| Interaction | Required | Fails if |
-|---|---|---|
-| Work in progress | Shown inside the control or message it belongs to | A row appears and pushes the window |
-| Open and close an issue | Panes resize continuously; the card's title travels from the card itself, by mouse or keyboard | Widths snap, the whole body fades, or the title starts at the pointer |
-| New message | The sent text leaves the composer and the log moves up once; reading history stays still | List jumps |
-| Streaming | Text appears steadily between network updates, each part fading once | Lumps of text, or finished text dims |
-| Expand and collapse | Follows the measured content height | A fixed height is assumed; a jump at the end |
-| Approval card | Arrives, is decided and settles as one movement | Neighbors jump |
-| Menus and dialogs | Open from their control and close back; focus returns | Appear or vanish at once |
-| Hover, press, selection | Selection stays visible while hovered or pressed | Hover removes the selected background |
-| Interruption | Reversing continues from the shown position | Restart from an end value |
-| Reduced motion | State changes at once | Anything travels |
+The Web motion acceptance table applies to the desktop port. Use the spring
+sampled in `desktop/reference/motion.json` for Akaito travel, reverse from
+the visible frame and settle immediately with reduced motion. Check actual
+intermediate frames as well as the sampled curve. Charlotte controls own
+their built-in motion.
+
+Run `scripts/desktop-reference OUT` from the repository root. It builds the
+specimen offline, runs `--reference OUT` on a private X11 display, then
+calls `python3 desktop/reference/compare.py OUT`. The gate requires
+200 of 200 scenes, followed by independent review of each
+pair in `OUT/diff`. The references and tolerances are fixed. Missing
+measurements stay missing until the control exposes the real element.
 
 **Numbers**, in the owner's window, active, at the monitor's own rate, release
 build: at most 5% of frames later than 1.5 refresh intervals during each row

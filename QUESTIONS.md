@@ -198,3 +198,124 @@ works around them.
 
 May these change in charlotte-gpui, followed by a new pin here? Otherwise
 both stay as they are.
+
+## Desktop · web port · 2026-12-30 (open)
+
+The owner lifted the desktop hold. The gate remains 200/200 using the
+unmodified reference. The following gaps need an owner decision. The pin
+is still charlotte-gpui 06f4962. Each scene name below includes both
+languages and appearances and all captured widths except as noted.
+
+- **Chat and editor.** In `room`, `room-first`, `room-offline`,
+  `room+fold`, `room+mention`, `room+to`, `room+panel-closed` (1000
+  and 1440), `quick` and `issue-log`, Charlotte's AgentChat owns the
+  scroll area, user turn, gradient, send flight, tail following and editor.
+  Its stream.rs (1325–1339, 2062–2489) caps rows at 736 px with 14 px
+  gutters, fixes the prompt tint, 24 px corners and 86% width, and handles
+  turn spacing. The web's 760 px log, bubble shape, wrapping, selectable
+  user text and position after expanding a group differ. ComposerView is
+  private (composer.rs 14, 79–139). Its form has its own insets, 14/20
+  editor and 14 px corners. There is no slot for live state and notices
+  between scroll and form, or for the recipient in the editor. The native
+  control puts those rows below the form. This also affects the comments
+  editor height and visible area in `issue`, `issue+properties`,
+  `issue+status` and `issue+confirm`. The disabled send button also
+  multiplies opacity by 0.5. Wrapped editor height and the caret after
+  mention insertion need public editor APIs (see earlier question).
+- **Buttons.** All `issues`, `issues+by-room`, issue views and rooms with
+  action buttons. Web styles.css 69–84 removes the outline border and
+  changes padding on small screens. Charlotte button.rs 63–80, 344–388
+  and 482–499 requires a 1 px outline and has fixed size-dependent
+  padding. For instance the 44 px button uses 24 px horizontal padding.
+  Buttons and adjacent text get different widths. This includes the new
+  issue button, review and approval actions and the room panel trigger.
+- **Menus and dialogs.** `rooms+account` and `room+to` use DropdownMenu.
+  Charlotte menu.rs 72–125, 389–416 supports text entries without a
+  custom trigger, avatars, label, radio rows or current-item check.
+  Select (420–497) uses a fixed bordered trigger, value and triangle,
+  with no status glyph, custom text or accessible label slot. Affects
+  all `issue+properties` and `issue+status`, plus 1440 px `issue`,
+  `issue-log` and `issue+confirm`. The labels picker also needs custom
+  rows. In `issue+confirm` the pinned dialog has different heading,
+  line wrapping, controls, placement and phone height. Dialog::confirm
+  dismisses before the callback (dialog.rs 97–121). The footer cannot
+  remain open on an action error or disable dismissal while saving.
+  This also blocks the web's new issue modal (outside the 200 scenes).
+  The existing form host still handles creation. Input's minimum height
+  and Textarea's 64 px minimum differ from lists.css. The same modal
+  constraints affect key management.
+- **Measurement.** Charlotte exposes no real layout or style hooks for
+  the internal prompt, editor, send control, overlay surfaces, select
+  values and menu items. These are visible in the PNG but missing from
+  the dump. This also shifts subsequent ordinal keys for icons, buttons
+  and avatar elements. The probes do not substitute web bounds.
+- **Text layout.** GPUI 0.3 StyledText uses Unicode break opportunities
+  without the web's word-break keep-all (view.css 11). At 1000 and 1440
+  in Korean `quick`, 주 and 세요. split, as do 방 and 식과. In 700 px
+  Korean `issues` and `issues+by-room` the second waiting card breaks
+  inside 주실래요? In Korean `issue+confirm` the dialog can leave 다.
+  on its own line. English wrapping also differs on the 1000 px waiting
+  card. Inline mentions report the shaped 22 px line, while the web
+  measures an 18 px inline box. English day labels paint an uppercase
+  first letter via CSS in the web, whose text measurement stays lowercase.
+
+May Charlotte add the missing composition, typography, layout, accessibility
+and measurement APIs, followed by a new pin here? For Korean wrapping, may
+the GPUI dependency add a keep-all mode? The other option is to keep the
+current pins and leave these gaps and the visual gate open. No reference,
+threshold or dependency source was changed.
+
+### Motion and setup evidence from the desktop run
+
+The 2026-12-30 isolated 1380 × 880, 30 fps specimen recording contains
+90 consecutive frames. At frames 17–18, closing the room panel clips the
+left edge of both agent avatars, editor and footer. The header changes
+width under the outgoing panel. On reopening at frame 35, it takes the
+new width before the panel arrives. The desktop uses the half-width
+shift and unshifted header from web useSide. Matching browser frames
+would be needed to judge the clipping against that motion.
+
+Frames 59–60 go directly from draft to prompt in the active-run case.
+The live turn stays after the new prompt as in the room adapter. The
+pinned AgentChat starts a flight only when the submitted text appears
+after its previous tail (stream.rs 1429–1448 and 2190–2205). It has no
+public API to capture and land that prompt by message ID. In every
+`room+fold` scene the first question stays in view now, but the native
+Jump to latest button appears over the lower conversation when detached.
+May Charlotte expose the flight target, jump affordance and log insets,
+or should the current motion differences stay open?
+
+Outside the reference scenes, the machine pairing dialog cannot scroll
+the active control to the center through Charlotte's public API. Revoke
+uses the pinned confirm behavior described above, so a server failure
+appears on the page after the dialog closes. A controlled modal with
+scroll-to-focus would address both issues.
+
+### Desktop live agent-call verification on 2026-12-30
+
+The updated web container reads `GET /departments/{id}/calls` within a
+workspace. It treats a first-read 404 as an older server without agent
+calls. This checkout's `server/src/product/api.rs` registers the department
+detail route but lacks that calls route. Desktop implements the web client
+contract, including the older-server case. Loopback tests cover opaque
+cursors, paging, refresh boundaries, duplicates and 404s. Successful live
+delivery, the changing delivery state and history across polls cannot be
+verified against this server. Should that verification wait for the server
+change, or will the owner supply a local build with the route? No server
+changes were made.
+
+### Keyboard and log evidence from the desktop run
+
+In a private X11 specimen, typing `Hi @` in issue comments and accepting
+Backend with Tab or Enter now chooses the name. In both cases typing
+`ready` immediately afterwards submits `readyHi @Backend `. Escape
+dismisses the suggestion and leaves the original caret in place.
+This reproduces the open multi-line caret issue above.
+
+In a second 30 fps specimen capture (105 consecutive frames), a 46-character
+stream delta appears at frame 14 and the added text continues fading through
+frame 20. Existing text stays dark. Approval insertion and decision reflow
+the previous turns in single frames at 38 and 65. Charlotte owns the chat
+layout and streaming. This is evidence of the desktop behavior only. Exact
+web timing and the release-build monitor metrics are unverified. While
+scrolled up, the visible lines stayed stationary on another arrival.

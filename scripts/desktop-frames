@@ -24,14 +24,16 @@ if "AKAITO_XVFB_FRAMES" not in os.environ:
     print(out, flush=True)
     env = dict(os.environ, AKAITO_XVFB_FRAMES=out, LANG="C.UTF-8", LP_NUM_THREADS="4", XDG_SESSION_TYPE="x11")
     env.pop("WAYLAND_DISPLAY", None)
+    env.pop("DBUS_SESSION_BUS_ADDRESS", None)
+    env.update(HOME=out, XDG_CONFIG_HOME=out, XDG_CACHE_HOME=out,
+               XDG_DATA_HOME=out, XDG_RUNTIME_DIR=out)
     mesa = "/usr/share/glvnd/egl_vendor.d/50_mesa.json"
     if Path(mesa).exists():
         env["__EGL_VENDOR_LIBRARY_FILENAMES"] = mesa
     command = []
     if hangul:
         command = ["dbus-run-session", "--"]
-        env.update(HOME=out, XDG_CONFIG_HOME=out, XDG_CACHE_HOME=out, XDG_DATA_HOME=out,
-                   XDG_RUNTIME_DIR=out, LANG="ko_KR.UTF-8", LC_ALL="ko_KR.UTF-8", XMODIFIERS="@im=fcitx")
+        env.update(LANG="ko_KR.UTF-8", LC_ALL="ko_KR.UTF-8", XMODIFIERS="@im=fcitx")
         Path(out, "fcitx5").mkdir()
         Path(out, "fcitx5/profile").write_text("""[Groups/0]
 Name=Default
@@ -319,7 +321,8 @@ for login in ((False,) if hangul else (False, True)):
         if login:
             password()
         else:
-            x("mousemove", 430, 840, "click", 1)
+            # The room now has recipient and delivery rows below the field.
+            x("mousemove", 636, 783, "click", 1)
             sleep(0.3)
             if hangul:
                 compose()

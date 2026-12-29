@@ -29,7 +29,31 @@ pub struct Repository {
     pub daemon_name: String,
 }
 #[derive(Clone, Deserialize, PartialEq)]
+pub struct Selection {
+    pub provider: String,
+    pub model: String,
+}
+#[derive(Clone, Deserialize, PartialEq)]
+pub struct Wakeup {
+    pub request_id: Uuid,
+    pub daemon_id: Uuid,
+    pub ended_at: Option<i64>,
+    pub outcome: Option<String>,
+    pub run_id: Option<Uuid>,
+}
+#[derive(Clone, Deserialize, PartialEq)]
+pub struct Providers {
+    pub available: bool,
+    pub openai: ProviderConfig,
+    pub anthropic: ProviderConfig,
+}
+#[derive(Clone, Deserialize, PartialEq)]
+pub struct ProviderConfig {
+    pub configured: bool,
+}
+#[derive(Clone, Deserialize, PartialEq)]
 pub struct Department {
+    pub coordinator_config: Option<Selection>,
     pub id: Uuid,
     pub name: String,
     pub coordinator: Actor,
@@ -41,6 +65,9 @@ pub struct Department {
 }
 #[derive(Clone, Deserialize, PartialEq)]
 pub struct Issue {
+    pub run_id: Option<Uuid>,
+    #[serde(default)]
+    pub updated_at: i64,
     pub id: Uuid,
     pub department_id: Uuid,
     pub department_name: String,
@@ -55,6 +82,9 @@ pub struct Issue {
 }
 #[derive(Clone, Deserialize, PartialEq)]
 pub struct Run {
+    pub origin_message_id: Option<Uuid>,
+    pub started_at: Option<i64>,
+    pub ended_at: Option<i64>,
     pub id: Uuid,
     pub actor: Actor,
     pub initiated_by: Actor,
@@ -69,8 +99,150 @@ impl Run {
         )
     }
 }
+#[derive(Clone, Deserialize, Debug, PartialEq)]
+pub struct CallActor {
+    pub id: Uuid,
+    pub kind: String,
+    pub name: String,
+}
+
+impl CallActor {
+    fn valid(&self, owner: Uuid) -> bool {
+        self.id != owner
+            && !self.name.trim().is_empty()
+            && matches!(self.kind.as_str(), "worker" | "coordinator")
+    }
+}
+
+#[derive(Clone, Copy, Deserialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum CallState {
+    Pending,
+    Delivered,
+    Missed,
+}
+
+impl CallState {
+    fn valid_recipient(self, actor: Option<&CallActor>, owner: Uuid) -> bool {
+        match actor {
+            Some(a) => a.valid(owner),
+            None => self == Self::Missed,
+        }
+    }
+}
+
+#[derive(Clone, Deserialize, Debug, PartialEq)]
+pub struct Recipient {
+    pub actor: Option<CallActor>,
+    pub state: CallState,
+}
+
+#[derive(Clone, Deserialize, Debug, PartialEq)]
+pub struct CallIssue {
+    pub id: Uuid,
+    pub number: i64,
+    pub title: String,
+}
+
+#[derive(Clone, Deserialize, Debug, PartialEq)]
+pub struct AgentCall {
+    // Call IDs are opaque delivery cursors.
+    pub id: String,
+    pub message_id: Uuid,
+    pub exchange_id: Uuid,
+    pub sender: CallActor,
+    pub target: Option<CallActor>,
+    pub issue: CallIssue,
+    pub body: String,
+    pub mentions: Vec<Mention>,
+    pub state: CallState,
+    pub created_at: i64,
+}
+
+impl AgentCall {
+    pub fn valid(&self, owner: Uuid) -> bool {
+        const MAX_SAFE: i64 = (1 << 53) - 1;
+        if self.id.trim().is_empty()
+            || !self.sender.valid(owner)
+            || !self.state.valid_recipient(self.target.as_ref(), owner)
+            || !(1..=MAX_SAFE).contains(&self.issue.number)
+            || self.issue.title.trim().is_empty()
+            || !(0..=MAX_SAFE).contains(&self.created_at)
+            || self.body.encode_utf16().count() > 32768
+            || self.mentions.len() > 64
+        {
+            return false;
+        }
+        match &self.target {
+            None if self.sender.kind != "coordinator" => return false,
+            Some(to) if to.id == self.sender.id || to.kind == self.sender.kind => return false,
+            _ => {}
+        }
+        if self.mentions.is_empty() {
+            return true;
+        }
+        let body: Vec<_> = self.body.chars().collect();
+        let mut end = 0;
+        for m in &self.mentions {
+            if m.start < end
+                || m.start >= m.end
+                || m.end > body.len()
+                || body[m.start] != '@'
+                || !matches!(m.kind.as_str(), "worker" | "coordinator" | "department")
+                || m.name.trim().is_empty()
+            {
+                return false;
+            }
+            end = m.end;
+        }
+        true
+    }
+}
+
+#[derive(Clone, Deserialize, Debug, Default, PartialEq)]
+pub struct CallHistory {
+    pub items: Vec<AgentCall>,
+    pub next_before: Option<String>,
+    #[serde(skip)]
+    pub oldest: Option<String>,
+}
+
+impl CallHistory {
+    /// Validate a single server page before joining it to earlier pages.
+    pub fn valid(&self, owner: Uuid, before: Option<&str>) -> bool {
+        let mut seen = std::collections::HashSet::new();
+        self.items.len() <= 50
+            && self
+                .items
+                .iter()
+                .all(|c| Some(c.id.as_str()) != before && seen.insert(&c.id) && c.valid(owner))
+            && self
+                .next_before
+                .as_ref()
+                .is_none_or(|cursor| self.items.last().is_some_and(|last| last.id == *cursor))
+    }
+}
+
+impl Thread {
+    pub fn valid_recipients(&self, owner: Uuid) -> bool {
+        self.messages
+            .items
+            .iter()
+            .flat_map(|m| &m.addressed_to)
+            .all(|r| r.state.valid_recipient(r.actor.as_ref(), owner))
+    }
+}
 #[derive(Clone, Deserialize, PartialEq)]
 pub struct Message {
+    #[serde(default)]
+    pub addressed_to: Vec<Recipient>,
+    pub initiated_by: Option<Actor>,
+    pub run_id: Option<Uuid>,
+    pub source_run_id: Option<Uuid>,
+    pub delivery_run_id: Option<Uuid>,
+    #[serde(default)]
+    pub kind: String,
+    pub stream: Option<String>,
     pub id: Uuid,
     pub actor: Actor,
     pub body: String,
@@ -82,32 +254,19 @@ pub struct Message {
     pub source_worker_name: Option<String>,
     pub source_status: Option<String>,
 }
-#[derive(Clone, Deserialize, PartialEq)]
+#[derive(Clone, Deserialize, Debug, PartialEq)]
 pub struct Mention {
+    pub actor_id: Uuid,
+    pub kind: String,
     pub start: usize,
     pub end: usize,
     pub name: String,
 }
-impl Message {
-    pub fn text(&self) -> String {
-        let chars: Vec<char> = self.body.chars().collect();
-        let mut start = 0;
-        let mut text = String::new();
-        for m in &self.mentions {
-            if m.start < start || m.start >= m.end || m.end > chars.len() {
-                return self.body.clone();
-            }
-            text.extend(&chars[start..m.start]);
-            text.push('@');
-            text.push_str(&m.name);
-            start = m.end;
-        }
-        text.extend(&chars[start..]);
-        text
-    }
-}
 #[derive(Clone, Deserialize, PartialEq)]
 pub struct Activity {
+    pub initiated_by: Actor,
+    pub run_id: Option<Uuid>,
+    pub before: Option<String>,
     pub id: Uuid,
     pub action: String,
     pub actor: Actor,
@@ -116,6 +275,9 @@ pub struct Activity {
 }
 #[derive(Clone, Deserialize, PartialEq)]
 pub struct Approval {
+    pub created_at: i64,
+    pub responded_at: Option<i64>,
+    pub withdrawn_at: Option<i64>,
     pub id: Uuid,
     pub run_id: Uuid,
     pub actor_id: Uuid,
@@ -130,6 +292,7 @@ pub struct Approval {
 }
 #[derive(Clone, Deserialize, PartialEq)]
 pub struct Machine {
+    pub last_seen_at: Option<i64>,
     pub id: Uuid,
     pub name: String,
     pub status: String,
@@ -139,6 +302,7 @@ pub struct Machine {
 }
 #[derive(Clone, Deserialize, PartialEq)]
 pub struct Repo {
+    pub default_branch: Option<String>,
     pub id: Uuid,
     pub name: String,
 }
@@ -155,6 +319,8 @@ pub struct Thread {
 }
 #[derive(Clone, Deserialize, PartialEq)]
 pub struct Home {
+    pub pending_wakeup: Option<Wakeup>,
+    pub last_wakeup: Option<Wakeup>,
     pub department: Department,
     pub thread: Thread,
 }
@@ -228,6 +394,7 @@ fn count<'de, D: serde::Deserializer<'de>>(input: D) -> Result<u64, D::Error> {
 }
 #[derive(Deserialize)]
 pub struct Receipt {
+    pub delivery: Option<String>,
     pub issue_id: Option<Uuid>,
     pub department_id: Uuid,
     pub run_id: Option<Uuid>,
@@ -237,4 +404,67 @@ pub struct Receipt {
 pub struct Pairing {
     pub code: String,
     pub expires_at: i64,
+}
+
+pub const THREAD_LIMIT: usize = 300;
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Stream {
+    Comments,
+    Log,
+}
+impl Stream {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Comments => "comments",
+            Self::Log => "log",
+        }
+    }
+    pub(crate) fn accepts(self, thread: &Thread) -> bool {
+        thread
+            .messages
+            .items
+            .iter()
+            .all(|m| m.stream.as_deref().unwrap_or("log") == self.key())
+    }
+}
+
+impl Detail {
+    /// Only the log supplies activity and attempt order. Keep paging cursors
+    /// separate and attach both message pages for the timeline walk.
+    pub fn with_comments(&self, comments: &Self) -> crate::Result<Self> {
+        if self.issue.id != comments.issue.id
+            || self.issue.department_id != comments.issue.department_id
+            || !Stream::Log.accepts(&self.thread)
+            || !Stream::Comments.accepts(&comments.thread)
+        {
+            return Err(crate::Error::Invalid);
+        }
+        let mut merged = self.clone();
+        merged
+            .thread
+            .messages
+            .items
+            .extend_from_slice(&comments.thread.messages.items);
+        Ok(merged)
+    }
+}
+impl Approval {
+    pub fn awaiting_response(&self) -> bool {
+        self.responded_at.is_none() && self.withdrawn_at.is_none()
+    }
+    pub fn matches_run(&self, run: &Run, issue: Option<Uuid>) -> bool {
+        run.id == self.run_id
+            && run.actor.id == self.actor_id
+            && run.actor.department_id == Some(self.department_id)
+            && issue == self.issue_id
+    }
+    pub fn matches_issue(&self, issue: &Issue) -> bool {
+        self.department_id == issue.department_id
+            && issue.worker.as_ref().is_some_and(|w| w.id == self.actor_id)
+            && issue.latest_run.as_ref().is_some_and(|r| {
+                self.matches_run(r, Some(issue.id))
+                    && r.status == "waiting_approval"
+                    && r.ended_at.is_none()
+            })
+    }
 }

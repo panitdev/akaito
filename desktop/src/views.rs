@@ -1,10 +1,10 @@
-mod machines;
+mod create;
+pub(super) mod machines;
+pub(super) mod settings;
 mod threads;
 
 use super::*;
-use charlotte_gpui::{
-    AlertDialog, Button, ButtonSize, ButtonVariant, DropdownMenu, Select, labs::*,
-};
+use charlotte_gpui::{Button, ButtonSize, ButtonVariant, DropdownMenu, Select, labs::*};
 use charlotte_gpui::{Input, LabelKey, TextEvent};
 use std::panic::Location;
 
@@ -52,38 +52,7 @@ fn tint(id: Uuid) -> Rgba {
     rgb([0x4564b4, 0x067a68, 0x59679b, 0x784ead, 0x367197][id.as_bytes()[15] as usize % 5])
 }
 
-#[derive(Clone, Copy)]
-struct Colors {
-    bg: Rgba,
-    ink: Rgba,
-    sub: Rgba,
-    muted: Rgba,
-    line: Rgba,
-    side: Rgba,
-    card: Rgba,
-    action: Rgba,
-    attention: Rgba,
-    thread: Rgba,
-    done: Rgba,
-}
-impl Colors {
-    fn new(dark: bool) -> Self {
-        let pick = |a, b| rgb(if dark { b } else { a });
-        Self {
-            bg: pick(0xfefdfd, 0x151112),
-            ink: pick(0x1e1717, 0xf2eeee),
-            sub: pick(0x6d6262, 0xb2a8a8),
-            muted: pick(0xf5f2f2, 0x292323),
-            line: pick(0xe7e1e1, 0x393031),
-            side: pick(0xfaf6f6, 0x0f0b0c),
-            card: pick(0xffffff, 0x201a1b),
-            action: pick(0x261d1d, 0xeee9e9),
-            attention: pick(0x925700, 0xf4c65d),
-            thread: pick(0xe12635, 0xfa686e),
-            done: pick(0x087545, 0x66cb93),
-        }
-    }
-}
+use akaito_desktop::tokens::{Palette as Colors, TEXT, Typography};
 impl Desktop {
     pub(super) fn theme(&self) -> Theme {
         let c = self.c();
@@ -95,22 +64,22 @@ impl Desktop {
         base.customize(|t| {
             t.background = c.bg.into();
             t.foreground = c.ink.into();
-            t.primary = c.action.into();
-            t.primary_foreground = c.bg.into();
+            t.primary = c.primary.into();
+            t.primary_foreground = c.inverse.into();
             t.card = c.card.into();
             t.card_foreground = c.ink.into();
-            t.border = c.line.into();
+            t.border = c.border.into();
             t.muted = c.muted.into();
             t.muted_foreground = c.sub.into();
             t.sidebar = c.side.into();
-            t.sidebar_accent = c.line.into();
-            t.sidebar_border = c.line.into();
+            t.sidebar_accent = c.border.into();
+            t.sidebar_border = c.border.into();
         })
     }
     fn c(&self) -> Colors {
         Colors::new(self.dark)
     }
-    fn tr(&self, en: &'static str, ko: &'static str) -> &'static str {
+    pub(crate) fn tr(&self, en: &'static str, ko: &'static str) -> &'static str {
         if self.ko { ko } else { en }
     }
     fn small(&self, text: impl Into<String>) -> Div {
@@ -127,76 +96,6 @@ impl Desktop {
             .px(px(16.))
             .border_b_1()
             .border_color(self.c().line)
-    }
-    fn box_card(&self) -> Div {
-        col()
-            .gap(px(8.))
-            .p(px(14.))
-            .rounded(px(14.))
-            .border_1()
-            .bg(self.c().card)
-            .border_color(self.c().line)
-            .flex_shrink_0()
-    }
-    fn hit(
-        &self,
-        view: Div,
-        id: String,
-        cx: &Cx,
-        click: impl Fn(&mut Self, &ClickEvent, &mut Window, &mut Cx) + 'static,
-    ) -> Stateful<Div> {
-        let c = self.c();
-        let m = &self.view.motion;
-        let hover = m.toggle(
-            &format!("hover-{id}"),
-            m.hover.as_ref() == Some(&id),
-            90.,
-            false,
-        );
-        let press = m.toggle(
-            &format!("press-{id}"),
-            m.pressed.as_ref() == Some(&id),
-            90.,
-            false,
-        );
-        let key = id.clone();
-        let down = id.clone();
-        view.id(SharedString::from(id))
-            .focusable()
-            .tab_stop(true)
-            .cursor_pointer()
-            .when(hover > 0., |d| {
-                d.border_color(c.line.blend(c.ink.opacity(0.22 * hover)))
-            })
-            .opacity(1. - 0.25 * press)
-            .focus_visible(move |s| s.border_2().border_color(c.ink))
-            .on_hover(cx.listener(move |app, on, _, cx| {
-                let m = &mut app.view.motion;
-                if *on {
-                    m.hover = Some(key.clone())
-                } else {
-                    if m.hover.as_ref() == Some(&key) {
-                        m.hover = None;
-                    }
-                    if m.pressed.as_ref() == Some(&key) {
-                        m.pressed = None;
-                    }
-                }
-                cx.notify();
-            }))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |app, _, _, cx| {
-                    app.view.motion.pressed = Some(down.clone());
-                    cx.notify();
-                }),
-            )
-            .on_click(cx.listener(move |app, event, w, cx| {
-                app.view.motion.pressed = None;
-                click(app, event, w, cx);
-                cx.stop_propagation();
-                cx.notify();
-            }))
     }
     #[track_caller]
     fn button(
@@ -249,6 +148,7 @@ impl Desktop {
                     .default_value(initial.to_owned())
                     .build(w, cx)
             });
+            cx.observe(&input, |_, _, cx| cx.notify()).detach();
             if password {
                 cx.subscribe(&input, |app, _, event: &TextEvent, cx| {
                     if matches!(event, TextEvent::Submit(_)) && app.auth.session.is_none() {
@@ -267,7 +167,7 @@ impl Desktop {
                 .disabled(password && self.busy),
         )
     }
-    fn action(
+    pub(crate) fn action(
         cx: &Cx,
         f: impl Fn(&mut Self, &mut Window, &mut Cx) + 'static,
     ) -> impl Fn(&mut Window, &mut App) + 'static {
@@ -277,7 +177,7 @@ impl Desktop {
         });
         move |w, cx| handle(&(), w, cx)
     }
-    fn message(&self, error: Error) -> &'static str {
+    pub(crate) fn message(&self, error: Error) -> &'static str {
         match error {
             Error::Origin => self.tr(
                 "Use a bare HTTPS origin or HTTP on localhost.",
@@ -369,10 +269,7 @@ impl Desktop {
                     a.ko = !a.ko;
                     Self::set_language(a.ko, cx);
                     // Placeholders are set at construction. Keep any draft in progress.
-                    a.view.drafts.retain(|_, draft| {
-                        let field = draft.read(cx);
-                        field.is_composing(cx) || !field.value(cx).is_empty()
-                    });
+                    a.view.product.search = None;
                 }),
             )
             .item(
@@ -407,10 +304,9 @@ impl Desktop {
     fn account(&mut self, w: &mut Window, cx: &mut Cx) -> Div {
         let mut form = col()
             .w_full()
-            .max_w(px(410.))
+            .max_w(px(488.))
             .p(px(24.))
-            .gap(px(18.))
-            .my_auto()
+            .gap(px(16.))
             .mx_auto()
             .flex_shrink_0();
         if let Some(session) = self.auth.session.clone() {
@@ -479,259 +375,40 @@ impl Desktop {
                 .child(form.child(self.preferences(self.tr("Preferences", "환경 설정"), cx))),
         )
     }
-    fn navigation(&self, cx: &Cx) -> Div {
-        let c = self.c();
-        let view = &self.view;
-        let ws = view
-            .client
-            .as_ref()
-            .map_or("Specimen", |o| o.workspace().name.as_str());
-        let menu = self
-            .preferences(ws, cx)
-            .item(
-                self.tr("Switch workspace", "워크스페이스 전환"),
-                Self::action(cx, |a, _, _| a.reset()),
-            )
-            .item(
-                self.tr("Sign out", "로그아웃"),
-                Self::action(cx, |a, _, cx| a.sign_out(cx)),
-            );
-        let count = view.data.index.approvals.len()
-            + view
-                .data
-                .index
-                .issues
-                .iter()
-                .filter(|i| i.status == "in_review")
-                .count();
-        let pages = [
-            ("inbox", Page::Inbox, self.tr("Needs you", "확인 필요")),
-            ("all", Page::All, self.tr("All issues", "전체 이슈")),
-            ("machines", Page::Machines, self.tr("Machines", "기기")),
-        ];
-        let main = SidebarSection::new(
-            "pages",
-            pages
-                .map(|(key, page, label)| {
-                    let mut item = SidebarItem::new(key, label).active(view.route.page == page);
-                    if page == Page::Inbox && count > 0 {
-                        item.badge = Some(
-                            self.small(count.to_string())
-                                .text_color(c.attention)
-                                .into_any_element(),
-                        );
-                    }
-                    item
-                })
-                .into(),
-        );
-        let mut departments = SidebarSection::new(
-            "departments",
-            view.data
-                .index
-                .departments
-                .iter()
-                .map(|d| {
-                    let mut item = SidebarItem::new(d.id.to_string(), d.name.clone())
-                        .icon(self.mark(&d.coordinator))
-                        .active(view.route.department == Some(d.id));
-                    if d.active_runs > 0 {
-                        item.badge = Some(
-                            row()
-                                .child(self.status_icon("running"))
-                                .child(self.small(d.active_runs.to_string()))
-                                .into_any_element(),
-                        );
-                    }
-                    item
-                })
-                .collect(),
-        );
-        departments.label = Some(self.tr("Departments", "부서").into());
-        let nav = Sidebar::new("sidebar", vec![main, departments])
-            .width(247.)
-            .collapsible(false)
-            .theme(self.theme())
-            .on_select(cx.listener(move |a, key: &SharedString, _, cx| {
-                let mut route = Route::default();
-                if let Some((_, page, _)) = pages.iter().find(|p| p.0 == key.as_ref()) {
-                    route.page = *page;
-                } else {
-                    route.department = Uuid::parse_str(key).ok();
-                }
-                a.navigate(route);
-                cx.notify();
-            }))
-            .new_action(
-                self.tr("New department", "새 부서"),
-                cx.listener(|a, _, _, cx| {
-                    a.edit(false);
-                    cx.notify();
-                }),
-            );
-        col()
-            .h_full()
-            .bg(c.side)
-            .border_r_1()
-            .border_color(c.line)
-            .child(self.bar().child(menu))
-            .child(pane().child(nav))
+    pub(crate) fn setup_view(&mut self, w: &mut Window, cx: &mut Cx) -> Div {
+        match self.view.route.page {
+            Page::Edit | Page::Department | Page::NewIssue => self.form(w, cx),
+            _ => self.machines(w, cx),
+        }
     }
     fn workspace(&mut self, w: &mut Window, cx: &mut Cx) -> Div {
-        let width = f32::from(w.viewport_size().width);
-        let narrow = width <= 820.;
-        let expanded = !narrow || self.drawer;
-        let side = self.view.motion.toggle("sidebar", expanded, 240., !narrow);
-        let mut root = row().size_full().gap_0().overflow_hidden().relative();
-        if side > 0. && !narrow {
-            root = root.child(
-                self.navigation(cx)
-                    .w(px(248. * side))
-                    .overflow_hidden()
-                    .flex_shrink_0(),
-            )
+        if !self.view.ready {
+            return self.loading();
         }
-        let r = self.view.route;
-
-        let body = if !self.view.ready {
-            self.loading()
-        } else {
-            match r.page {
-                Page::Machines => self.machines(w, cx),
-                Page::NewIssue | Page::Edit | Page::Department => self.form(w, cx),
-                Page::All | Page::Inbox => self.board(true, cx),
-                Page::Home | Page::Board => {
-                    let p = self.view.motion.position;
-                    let available = width - if narrow { 0. } else { 248. * side };
-                    let wide = width > 1180.;
-                    let closed = if narrow {
-                        available
-                    } else if wide {
-                        340.
-                    } else {
-                        290.
-                    };
-                    let open = if wide { available * 0.6 } else { available };
-                    let mut split = row().gap_0().size_full().overflow_hidden();
-                    if !narrow || (r.page == Page::Home && r.issue.is_none()) {
-                        split = split.child(self.chat(w, cx));
-                    }
-                    if !narrow || r.page == Page::Board || r.issue.is_some() {
-                        let content = if r.issue.is_some() {
-                            self.issue(w, cx)
-                        } else {
-                            self.board(false, cx)
-                        };
-                        split = split.child(
-                            content
-                                .border_l_1()
-                                .border_color(self.c().line)
-                                .flex_none()
-                                .w(px(closed + (open - closed) * p)),
-                        );
-                    }
-                    split
-                }
-            }
-        };
-        let mut main = pane();
-        if narrow {
-            main = main.child(
-                row()
-                    .px_2()
-                    .py_1()
-                    .child(self.button("☰", cx, |a, _, _| a.drawer = true))
-                    .child(title(
-                        self.view
-                            .client
-                            .as_ref()
-                            .map_or("Specimen", |o| o.workspace().name.as_str()),
-                    ))
-                    .child(space())
-                    .when(r.department.is_some() && r.issue.is_none(), |v| {
-                        v.child(self.button(
-                            if r.page == Page::Board {
-                                self.tr("Chat", "대화")
-                            } else {
-                                self.tr("Issues", "이슈")
-                            },
-                            cx,
-                            |a, _, _| {
-                                a.navigate(Route {
-                                    page: if a.view.route.page == Page::Board {
-                                        Page::Home
-                                    } else {
-                                        Page::Board
-                                    },
-                                    ..a.view.route
-                                })
-                            },
-                        ))
-                    }),
-            );
+        let screen = self
+            .view
+            .product
+            .screen
+            .clone()
+            .unwrap_or_else(|| self.live_screen(w, cx));
+        let mut body = self.frame(&screen, w, cx);
+        if self.view.product.details {
+            body = body.child(self.run_details(cx));
         }
-        root = root.child(main.child(body));
-        let m = &self.view.motion;
-        if m.moving
-            && let Some(id) = &m.card
-            && let Some(issue) = self.view.data.index.issues.iter().find(|i| i.id == *id)
-        {
-            let t = m.position;
-            let available = if narrow { width } else { width - 248. };
-            let panel = if width > 1180. {
-                available * 0.6
-            } else {
-                available
-            };
-            let x = width - panel + 1. + ((panel - 1. - 740.) * 0.5).max(0.) + 20.;
-            let y = if narrow { 120. } else { 80. };
-            root = root.child(
-                self.headline(issue, t)
-                    .absolute()
-                    .left(px(m.card_x + (x - m.card_x) * t))
-                    .top(px(m.card_y + (y - m.card_y) * t))
-                    .w(px((panel - 41.).min(700.))),
-            );
-        }
-        if narrow && side > 0. {
-            root = root
-                .child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .bg(gpui::black().opacity(0.25 * side))
-                        .occlude()
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|a, _, _, cx| {
-                                a.drawer = false;
-                                cx.notify()
-                            }),
-                        ),
-                )
-                .child(
-                    self.navigation(cx)
-                        .absolute()
-                        .left(px((side - 1.) * 248.))
-                        .w(px(248.))
-                        .occlude(),
-                );
-        }
-        root
+        body
     }
 }
 impl Render for Desktop {
     fn render(&mut self, w: &mut Window, cx: &mut Cx) -> impl IntoElement {
         self.view.motion.reduced = cx.reduce_motion();
         self.view.motion.repaint.set(false);
-        self.view.motion.advance(Instant::now());
+        self.view.product.phone = w.viewport_size().width <= px(820.);
         let c = self.c();
         let mut root = col()
             .size_full()
             .bg(c.bg)
             .text_color(c.ink)
-            .text_size(px(14.))
-            .line_height(px(21.))
+            .ty(TEXT)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|a, e: &KeyDownEvent, w, cx| {
                 #[cfg(feature = "specimen")]
@@ -758,7 +435,11 @@ impl Render for Desktop {
         let error = if retry {
             None
         } else {
-            self.error.or(self.poll_error)
+            if self.view.route.page == Page::NewIssue {
+                self.poll_error
+            } else {
+                self.error.or(self.poll_error)
+            }
         };
         // Storage can fail before or during sign-in. Say so only once it is
         // true that the person is signed in.

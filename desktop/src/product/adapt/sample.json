@@ -1,0 +1,1995 @@
+{
+ "workspace": "2530ad24-122e-4712-a431-4b1601d2ef3e",
+ "now": 1789128000000,
+ "ids": {
+  "backend": "79938bf2-3280-4cdb-a342-bac300000000",
+  "web": "79938bf2-3280-4cdb-a342-bac300000001",
+  "infrastructure": "79938bf2-3280-4cdb-a342-bac300000002",
+  "reconnect": "79938bf2-3280-4cdb-a342-bac300000012"
+ },
+ "departments": [
+  {
+   "department": {
+    "id": "79938bf2-3280-4cdb-a342-bac300000000",
+    "name": "Backend",
+    "active_runs": 2,
+    "coordinator": {
+     "id": "79938bf2-3280-4cdb-a342-bac300000104",
+     "name": "Backend",
+     "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+     "kind": "coordinator"
+    },
+    "name_overridden": false,
+    "repository": {
+     "id": "79938bf2-3280-4cdb-a342-bac300000101",
+     "name": "orders-api",
+     "daemon_id": "79938bf2-3280-4cdb-a342-bac300000102",
+     "daemon_name": "desktop"
+    },
+    "runtime": "codex",
+    "run_limit": 2,
+    "coordinator_config": null
+   },
+   "thread": {
+    "messages": {
+     "items": [
+      {
+       "id": "79938bf2-3280-4cdb-a342-bac300000109",
+       "body": "Runs get lost when my laptop sleeps. Also two people can claim the same issue. Can you sort both out?",
+       "created_at": 1789127100000,
+       "actor": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": null,
+       "kind": "comment",
+       "delivery": "delivered",
+       "delivery_run_id": "79938bf2-3280-4cdb-a342-bac300000107",
+       "linked_issue_id": null,
+       "source_run_id": null,
+       "mentions": []
+      },
+      {
+       "id": "79938bf2-3280-4cdb-a342-bac300000111",
+       "body": "Those are separate problems, so I opened an issue for each and started them. The claim fix is small. The reconnect work needs tests with a real disconnect, so it will take longer.",
+       "created_at": 1789127220000,
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000104",
+        "name": "Backend",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+        "kind": "coordinator"
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": "79938bf2-3280-4cdb-a342-bac300000107",
+       "kind": "result",
+       "delivery": "none",
+       "delivery_run_id": null,
+       "linked_issue_id": null,
+       "source_run_id": null,
+       "mentions": []
+      },
+      {
+       "id": "79938bf2-3280-4cdb-a342-bac300000110",
+       "body": "Good. Make sure lookups by issue stay fast too.",
+       "created_at": 1789127880000,
+       "actor": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": null,
+       "kind": "comment",
+       "delivery": "delivered",
+       "delivery_run_id": "79938bf2-3280-4cdb-a342-bac300000108",
+       "linked_issue_id": null,
+       "source_run_id": null,
+       "mentions": []
+      },
+      {
+       "id": "79938bf2-3280-4cdb-a342-bac300000112",
+       "body": "Added. Backend works on two issues at once, so this one starts when either of the others finishes.",
+       "created_at": 1789127940000,
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000104",
+        "name": "Backend",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+        "kind": "coordinator"
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": "79938bf2-3280-4cdb-a342-bac300000108",
+       "kind": "result",
+       "delivery": "none",
+       "delivery_run_id": null,
+       "linked_issue_id": null,
+       "source_run_id": null,
+       "mentions": []
+      },
+      {
+       "id": "79938bf2-3280-4cdb-a342-bac300000140",
+       "body": "",
+       "created_at": 1789124400000,
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000141",
+        "name": "Akaito",
+        "kind": "system",
+        "department_id": null
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": null,
+       "kind": "notice",
+       "delivery": "none",
+       "delivery_run_id": null,
+       "linked_issue_id": "79938bf2-3280-4cdb-a342-bac300000009",
+       "source_run_id": "79938bf2-3280-4cdb-a342-bac300000131",
+       "mentions": []
+      }
+     ],
+     "next_before": null
+    },
+    "attempts": {
+     "items": [
+      {
+       "id": "79938bf2-3280-4cdb-a342-bac300000107",
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000104",
+        "name": "Backend",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+        "kind": "coordinator"
+       },
+       "status": "succeeded",
+       "created_at": 1789127100000,
+       "ended_at": 1789127220000,
+       "started_at": 1789127100000,
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "parent_run_id": null,
+       "origin_message_id": "79938bf2-3280-4cdb-a342-bac300000109"
+      },
+      {
+       "id": "79938bf2-3280-4cdb-a342-bac300000108",
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000104",
+        "name": "Backend",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+        "kind": "coordinator"
+       },
+       "status": "succeeded",
+       "created_at": 1789127880000,
+       "ended_at": 1789127940000,
+       "started_at": 1789127880000,
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "parent_run_id": null,
+       "origin_message_id": "79938bf2-3280-4cdb-a342-bac300000110"
+      }
+     ],
+     "next_before": null
+    },
+    "activity": {
+     "items": [],
+     "next_before": null
+    }
+   }
+  },
+  {
+   "department": {
+    "id": "79938bf2-3280-4cdb-a342-bac300000001",
+    "name": "Web",
+    "active_runs": 1,
+    "coordinator": {
+     "id": "79938bf2-3280-4cdb-a342-bac300000105",
+     "name": "Web",
+     "department_id": "79938bf2-3280-4cdb-a342-bac300000001",
+     "kind": "coordinator"
+    },
+    "name_overridden": false,
+    "repository": {
+     "id": "79938bf2-3280-4cdb-a342-bac300000100",
+     "name": "storefront",
+     "daemon_id": "79938bf2-3280-4cdb-a342-bac300000102",
+     "daemon_name": "desktop"
+    },
+    "runtime": "codex",
+    "run_limit": 2,
+    "coordinator_config": null
+   },
+   "thread": {
+    "messages": {
+     "items": [],
+     "next_before": null
+    },
+    "attempts": {
+     "items": [],
+     "next_before": null
+    },
+    "activity": {
+     "items": [],
+     "next_before": null
+    }
+   }
+  },
+  {
+   "department": {
+    "id": "79938bf2-3280-4cdb-a342-bac300000002",
+    "name": "Infrastructure",
+    "active_runs": 0,
+    "coordinator": {
+     "id": "79938bf2-3280-4cdb-a342-bac300000106",
+     "name": "Atlas",
+     "department_id": "79938bf2-3280-4cdb-a342-bac300000002",
+     "kind": "coordinator"
+    },
+    "name_overridden": true,
+    "repository": {
+     "id": "79938bf2-3280-4cdb-a342-bac300000101",
+     "name": "orders-api",
+     "daemon_id": "79938bf2-3280-4cdb-a342-bac300000102",
+     "daemon_name": "desktop"
+    },
+    "runtime": "codex",
+    "run_limit": 2,
+    "coordinator_config": null
+   },
+   "thread": {
+    "messages": {
+     "items": [],
+     "next_before": null
+    },
+    "attempts": {
+     "items": [],
+     "next_before": null
+    },
+    "activity": {
+     "items": [],
+     "next_before": null
+    }
+   }
+  }
+ ],
+ "issues": [
+  {
+   "issue": {
+    "id": "79938bf2-3280-4cdb-a342-bac300000015",
+    "number": 15,
+    "title": "Index run events by issue",
+    "status": "in_progress",
+    "created_at": 1789127940000,
+    "updated_at": 1789127940000,
+    "opened_by": {
+     "id": "79938bf2-3280-4cdb-a342-bac300000104",
+     "name": "Backend",
+     "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+     "kind": "coordinator"
+    },
+    "worker": {
+     "id": "79938bf2-3280-4cdb-a342-bac300000159",
+     "name": "Alder",
+     "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+     "kind": "worker"
+    },
+    "latest_run": {
+     "id": "79938bf2-3280-4cdb-a342-bac300000160",
+     "actor": {
+      "id": "79938bf2-3280-4cdb-a342-bac300000159",
+      "name": "Alder",
+      "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+      "kind": "worker"
+     },
+     "status": "queued",
+     "created_at": 1789127940000,
+     "ended_at": null,
+     "started_at": null,
+     "initiated_by": {
+      "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+      "kind": "human",
+      "name": "Mina",
+      "department_id": null
+     },
+     "parent_run_id": "79938bf2-3280-4cdb-a342-bac300000108",
+     "origin_message_id": "79938bf2-3280-4cdb-a342-bac300000110"
+    },
+    "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+    "department_name": "Backend",
+    "initiated_by": {
+     "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+     "kind": "human",
+     "name": "Mina",
+     "department_id": null
+    },
+    "origin_message_id": "79938bf2-3280-4cdb-a342-bac300000110",
+    "run_id": "79938bf2-3280-4cdb-a342-bac300000108"
+   },
+   "repository": {
+    "id": "79938bf2-3280-4cdb-a342-bac300000101",
+    "name": "orders-api",
+    "daemon_id": "79938bf2-3280-4cdb-a342-bac300000102",
+    "daemon_name": "desktop"
+   },
+   "body": "",
+   "branch": null,
+   "thread": {
+    "messages": {
+     "items": [],
+     "next_before": null
+    },
+    "attempts": {
+     "items": [
+      {
+       "id": "79938bf2-3280-4cdb-a342-bac300000160",
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000159",
+        "name": "Alder",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+        "kind": "worker"
+       },
+       "status": "queued",
+       "created_at": 1789127940000,
+       "ended_at": null,
+       "started_at": null,
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "parent_run_id": "79938bf2-3280-4cdb-a342-bac300000108",
+       "origin_message_id": "79938bf2-3280-4cdb-a342-bac300000110"
+      }
+     ],
+     "next_before": null
+    },
+    "activity": {
+     "items": [
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000015",
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000104",
+        "name": "Backend",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+        "kind": "coordinator"
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": "79938bf2-3280-4cdb-a342-bac300000108",
+       "created_at": 1789127940000,
+       "before": null,
+       "id": "79938bf2-3280-4cdb-a342-bac300000161",
+       "action": "issue_opened",
+       "after": "Index run events by issue"
+      },
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000015",
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000104",
+        "name": "Backend",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+        "kind": "coordinator"
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": "79938bf2-3280-4cdb-a342-bac300000108",
+       "created_at": 1789127940000,
+       "before": null,
+       "id": "79938bf2-3280-4cdb-a342-bac300000162",
+       "action": "worker_assigned",
+       "after": "79938bf2-3280-4cdb-a342-bac300000159"
+      },
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000015",
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000104",
+        "name": "Backend",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+        "kind": "coordinator"
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": "79938bf2-3280-4cdb-a342-bac300000108",
+       "created_at": 1789127940000,
+       "before": null,
+       "id": "79938bf2-3280-4cdb-a342-bac300000163",
+       "action": "run_queued",
+       "after": "79938bf2-3280-4cdb-a342-bac300000160"
+      },
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000015",
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000104",
+        "name": "Backend",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+        "kind": "coordinator"
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": "79938bf2-3280-4cdb-a342-bac300000108",
+       "created_at": 1789127940000,
+       "before": "open",
+       "id": "79938bf2-3280-4cdb-a342-bac300000164",
+       "action": "status_changed",
+       "after": "in_progress"
+      }
+     ],
+     "next_before": null
+    }
+   }
+  },
+  {
+   "issue": {
+    "id": "79938bf2-3280-4cdb-a342-bac300000014",
+    "number": 14,
+    "title": "Return 409 when an issue is already claimed",
+    "status": "in_progress",
+    "created_at": 1789127160000,
+    "updated_at": 1789127160000,
+    "opened_by": {
+     "id": "79938bf2-3280-4cdb-a342-bac300000104",
+     "name": "Backend",
+     "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+     "kind": "coordinator"
+    },
+    "worker": {
+     "id": "79938bf2-3280-4cdb-a342-bac300000122",
+     "name": "Juniper",
+     "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+     "kind": "worker"
+    },
+    "latest_run": {
+     "id": "79938bf2-3280-4cdb-a342-bac300000123",
+     "actor": {
+      "id": "79938bf2-3280-4cdb-a342-bac300000122",
+      "name": "Juniper",
+      "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+      "kind": "worker"
+     },
+     "status": "waiting_approval",
+     "created_at": 1789127160000,
+     "ended_at": null,
+     "started_at": 1789127160000,
+     "initiated_by": {
+      "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+      "kind": "human",
+      "name": "Mina",
+      "department_id": null
+     },
+     "parent_run_id": "79938bf2-3280-4cdb-a342-bac300000107",
+     "origin_message_id": "79938bf2-3280-4cdb-a342-bac300000109"
+    },
+    "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+    "department_name": "Backend",
+    "initiated_by": {
+     "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+     "kind": "human",
+     "name": "Mina",
+     "department_id": null
+    },
+    "origin_message_id": "79938bf2-3280-4cdb-a342-bac300000109",
+    "run_id": "79938bf2-3280-4cdb-a342-bac300000107"
+   },
+   "repository": {
+    "id": "79938bf2-3280-4cdb-a342-bac300000101",
+    "name": "orders-api",
+    "daemon_id": "79938bf2-3280-4cdb-a342-bac300000102",
+    "daemon_name": "desktop"
+   },
+   "body": "",
+   "branch": "akaito/be-14",
+   "thread": {
+    "messages": {
+     "items": [],
+     "next_before": null
+    },
+    "attempts": {
+     "items": [
+      {
+       "id": "79938bf2-3280-4cdb-a342-bac300000123",
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000122",
+        "name": "Juniper",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+        "kind": "worker"
+       },
+       "status": "waiting_approval",
+       "created_at": 1789127160000,
+       "ended_at": null,
+       "started_at": 1789127160000,
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "parent_run_id": "79938bf2-3280-4cdb-a342-bac300000107",
+       "origin_message_id": "79938bf2-3280-4cdb-a342-bac300000109"
+      }
+     ],
+     "next_before": null
+    },
+    "activity": {
+     "items": [
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000014",
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000104",
+        "name": "Backend",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+        "kind": "coordinator"
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": "79938bf2-3280-4cdb-a342-bac300000107",
+       "created_at": 1789127160000,
+       "before": null,
+       "id": "79938bf2-3280-4cdb-a342-bac300000124",
+       "action": "issue_opened",
+       "after": "Return 409 when an issue is already claimed"
+      },
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000014",
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000104",
+        "name": "Backend",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+        "kind": "coordinator"
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": "79938bf2-3280-4cdb-a342-bac300000107",
+       "created_at": 1789127160000,
+       "before": null,
+       "id": "79938bf2-3280-4cdb-a342-bac300000125",
+       "action": "worker_assigned",
+       "after": "79938bf2-3280-4cdb-a342-bac300000122"
+      },
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000014",
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000104",
+        "name": "Backend",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+        "kind": "coordinator"
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": "79938bf2-3280-4cdb-a342-bac300000107",
+       "created_at": 1789127160000,
+       "before": null,
+       "id": "79938bf2-3280-4cdb-a342-bac300000126",
+       "action": "run_queued",
+       "after": "79938bf2-3280-4cdb-a342-bac300000123"
+      },
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000014",
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000104",
+        "name": "Backend",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+        "kind": "coordinator"
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": "79938bf2-3280-4cdb-a342-bac300000107",
+       "created_at": 1789127160000,
+       "before": "open",
+       "id": "79938bf2-3280-4cdb-a342-bac300000127",
+       "action": "status_changed",
+       "after": "in_progress"
+      },
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000014",
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000122",
+        "name": "Juniper",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+        "kind": "worker"
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": "79938bf2-3280-4cdb-a342-bac300000123",
+       "created_at": 1789127160000,
+       "before": "starting",
+       "id": "79938bf2-3280-4cdb-a342-bac300000128",
+       "action": "run_started",
+       "after": "running"
+      }
+     ],
+     "next_before": null
+    }
+   }
+  },
+  {
+   "issue": {
+    "id": "79938bf2-3280-4cdb-a342-bac300000012",
+    "number": 12,
+    "title": "Resume runs after the daemon reconnects",
+    "status": "in_progress",
+    "created_at": 1789127160000,
+    "updated_at": 1789127160000,
+    "opened_by": {
+     "id": "79938bf2-3280-4cdb-a342-bac300000104",
+     "name": "Backend",
+     "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+     "kind": "coordinator"
+    },
+    "worker": {
+     "id": "79938bf2-3280-4cdb-a342-bac300000113",
+     "name": "Tansy",
+     "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+     "kind": "worker"
+    },
+    "latest_run": {
+     "id": "79938bf2-3280-4cdb-a342-bac300000114",
+     "actor": {
+      "id": "79938bf2-3280-4cdb-a342-bac300000113",
+      "name": "Tansy",
+      "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+      "kind": "worker"
+     },
+     "status": "running",
+     "created_at": 1789127160000,
+     "ended_at": null,
+     "started_at": 1789127160000,
+     "initiated_by": {
+      "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+      "kind": "human",
+      "name": "Mina",
+      "department_id": null
+     },
+     "parent_run_id": "79938bf2-3280-4cdb-a342-bac300000107",
+     "origin_message_id": "79938bf2-3280-4cdb-a342-bac300000109"
+    },
+    "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+    "department_name": "Backend",
+    "initiated_by": {
+     "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+     "kind": "human",
+     "name": "Mina",
+     "department_id": null
+    },
+    "origin_message_id": "79938bf2-3280-4cdb-a342-bac300000109",
+    "run_id": "79938bf2-3280-4cdb-a342-bac300000107"
+   },
+   "repository": {
+    "id": "79938bf2-3280-4cdb-a342-bac300000101",
+    "name": "orders-api",
+    "daemon_id": "79938bf2-3280-4cdb-a342-bac300000102",
+    "daemon_name": "desktop"
+   },
+   "body": "When the connection drops mid-run, the server marks the run as failed even though the agent is still working. Replay the missed events after reconnecting, and don't start the run a second time.",
+   "branch": "akaito/be-12",
+   "thread": {
+    "messages": {
+     "items": [
+      {
+       "id": "79938bf2-3280-4cdb-a342-bac300000120",
+       "body": "Test it with the network cut, not only a clean shutdown.",
+       "created_at": 1789127520000,
+       "actor": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": null,
+       "kind": "comment",
+       "delivery": "delivered",
+       "delivery_run_id": "79938bf2-3280-4cdb-a342-bac300000114",
+       "linked_issue_id": null,
+       "source_run_id": null,
+       "mentions": []
+      }
+     ],
+     "next_before": null
+    },
+    "attempts": {
+     "items": [
+      {
+       "id": "79938bf2-3280-4cdb-a342-bac300000114",
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000113",
+        "name": "Tansy",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+        "kind": "worker"
+       },
+       "status": "running",
+       "created_at": 1789127160000,
+       "ended_at": null,
+       "started_at": 1789127160000,
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "parent_run_id": "79938bf2-3280-4cdb-a342-bac300000107",
+       "origin_message_id": "79938bf2-3280-4cdb-a342-bac300000109"
+      }
+     ],
+     "next_before": null
+    },
+    "activity": {
+     "items": [
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000012",
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000104",
+        "name": "Backend",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+        "kind": "coordinator"
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": "79938bf2-3280-4cdb-a342-bac300000107",
+       "created_at": 1789127160000,
+       "before": null,
+       "id": "79938bf2-3280-4cdb-a342-bac300000115",
+       "action": "issue_opened",
+       "after": "Resume runs after the daemon reconnects"
+      },
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000012",
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000104",
+        "name": "Backend",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+        "kind": "coordinator"
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": "79938bf2-3280-4cdb-a342-bac300000107",
+       "created_at": 1789127160000,
+       "before": null,
+       "id": "79938bf2-3280-4cdb-a342-bac300000116",
+       "action": "worker_assigned",
+       "after": "79938bf2-3280-4cdb-a342-bac300000113"
+      },
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000012",
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000104",
+        "name": "Backend",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+        "kind": "coordinator"
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": "79938bf2-3280-4cdb-a342-bac300000107",
+       "created_at": 1789127160000,
+       "before": null,
+       "id": "79938bf2-3280-4cdb-a342-bac300000117",
+       "action": "run_queued",
+       "after": "79938bf2-3280-4cdb-a342-bac300000114"
+      },
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000012",
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000104",
+        "name": "Backend",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+        "kind": "coordinator"
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": "79938bf2-3280-4cdb-a342-bac300000107",
+       "created_at": 1789127160000,
+       "before": "open",
+       "id": "79938bf2-3280-4cdb-a342-bac300000118",
+       "action": "status_changed",
+       "after": "in_progress"
+      },
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000012",
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000113",
+        "name": "Tansy",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+        "kind": "worker"
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": "79938bf2-3280-4cdb-a342-bac300000114",
+       "created_at": 1789127160000,
+       "before": "starting",
+       "id": "79938bf2-3280-4cdb-a342-bac300000119",
+       "action": "run_started",
+       "after": "running"
+      },
+      {
+       "id": "79938bf2-3280-4cdb-a342-bac300000121",
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000012",
+       "actor": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": null,
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "action": "message_posted",
+       "before": null,
+       "after": "79938bf2-3280-4cdb-a342-bac300000120",
+       "created_at": 1789127520000
+      }
+     ],
+     "next_before": null
+    }
+   }
+  },
+  {
+   "issue": {
+    "id": "79938bf2-3280-4cdb-a342-bac300000006",
+    "number": 6,
+    "title": "Keep the reading position while messages arrive",
+    "status": "in_progress",
+    "created_at": 1789126800000,
+    "updated_at": 1789126800000,
+    "opened_by": {
+     "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+     "kind": "human",
+     "name": "Mina",
+     "department_id": null
+    },
+    "worker": {
+     "id": "79938bf2-3280-4cdb-a342-bac300000152",
+     "name": "Clover",
+     "department_id": "79938bf2-3280-4cdb-a342-bac300000001",
+     "kind": "worker"
+    },
+    "latest_run": {
+     "id": "79938bf2-3280-4cdb-a342-bac300000153",
+     "actor": {
+      "id": "79938bf2-3280-4cdb-a342-bac300000152",
+      "name": "Clover",
+      "department_id": "79938bf2-3280-4cdb-a342-bac300000001",
+      "kind": "worker"
+     },
+     "status": "running",
+     "created_at": 1789126800000,
+     "ended_at": null,
+     "started_at": 1789126800000,
+     "initiated_by": {
+      "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+      "kind": "human",
+      "name": "Mina",
+      "department_id": null
+     },
+     "parent_run_id": null,
+     "origin_message_id": null
+    },
+    "department_id": "79938bf2-3280-4cdb-a342-bac300000001",
+    "department_name": "Web",
+    "initiated_by": {
+     "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+     "kind": "human",
+     "name": "Mina",
+     "department_id": null
+    },
+    "origin_message_id": null,
+    "run_id": null
+   },
+   "repository": {
+    "id": "79938bf2-3280-4cdb-a342-bac300000100",
+    "name": "storefront",
+    "daemon_id": "79938bf2-3280-4cdb-a342-bac300000102",
+    "daemon_name": "desktop"
+   },
+   "body": "",
+   "branch": "akaito/web-6",
+   "thread": {
+    "messages": {
+     "items": [],
+     "next_before": null
+    },
+    "attempts": {
+     "items": [
+      {
+       "id": "79938bf2-3280-4cdb-a342-bac300000153",
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000152",
+        "name": "Clover",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000001",
+        "kind": "worker"
+       },
+       "status": "running",
+       "created_at": 1789126800000,
+       "ended_at": null,
+       "started_at": 1789126800000,
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "parent_run_id": null,
+       "origin_message_id": null
+      }
+     ],
+     "next_before": null
+    },
+    "activity": {
+     "items": [
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000006",
+       "actor": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": null,
+       "created_at": 1789126800000,
+       "before": null,
+       "id": "79938bf2-3280-4cdb-a342-bac300000154",
+       "action": "issue_opened",
+       "after": "Keep the reading position while messages arrive"
+      },
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000006",
+       "actor": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": null,
+       "created_at": 1789126800000,
+       "before": null,
+       "id": "79938bf2-3280-4cdb-a342-bac300000155",
+       "action": "worker_assigned",
+       "after": "79938bf2-3280-4cdb-a342-bac300000152"
+      },
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000006",
+       "actor": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": null,
+       "created_at": 1789126800000,
+       "before": null,
+       "id": "79938bf2-3280-4cdb-a342-bac300000156",
+       "action": "run_queued",
+       "after": "79938bf2-3280-4cdb-a342-bac300000153"
+      },
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000006",
+       "actor": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": null,
+       "created_at": 1789126800000,
+       "before": "open",
+       "id": "79938bf2-3280-4cdb-a342-bac300000157",
+       "action": "status_changed",
+       "after": "in_progress"
+      },
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000006",
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000152",
+        "name": "Clover",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000001",
+        "kind": "worker"
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": "79938bf2-3280-4cdb-a342-bac300000153",
+       "created_at": 1789126800000,
+       "before": "starting",
+       "id": "79938bf2-3280-4cdb-a342-bac300000158",
+       "action": "run_started",
+       "after": "running"
+      }
+     ],
+     "next_before": null
+    }
+   }
+  },
+  {
+   "issue": {
+    "id": "79938bf2-3280-4cdb-a342-bac300000009",
+    "number": 9,
+    "title": "Expire pairing codes after ten minutes",
+    "status": "in_review",
+    "created_at": 1789122600000,
+    "updated_at": 1789124400000,
+    "opened_by": {
+     "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+     "kind": "human",
+     "name": "Mina",
+     "department_id": null
+    },
+    "worker": {
+     "id": "79938bf2-3280-4cdb-a342-bac300000130",
+     "name": "Sorrel",
+     "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+     "kind": "worker"
+    },
+    "latest_run": {
+     "id": "79938bf2-3280-4cdb-a342-bac300000131",
+     "actor": {
+      "id": "79938bf2-3280-4cdb-a342-bac300000130",
+      "name": "Sorrel",
+      "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+      "kind": "worker"
+     },
+     "status": "succeeded",
+     "created_at": 1789122600000,
+     "ended_at": 1789124400000,
+     "started_at": 1789122600000,
+     "initiated_by": {
+      "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+      "kind": "human",
+      "name": "Mina",
+      "department_id": null
+     },
+     "parent_run_id": null,
+     "origin_message_id": null
+    },
+    "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+    "department_name": "Backend",
+    "initiated_by": {
+     "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+     "kind": "human",
+     "name": "Mina",
+     "department_id": null
+    },
+    "origin_message_id": null,
+    "run_id": null
+   },
+   "repository": {
+    "id": "79938bf2-3280-4cdb-a342-bac300000101",
+    "name": "orders-api",
+    "daemon_id": "79938bf2-3280-4cdb-a342-bac300000102",
+    "daemon_name": "desktop"
+   },
+   "body": "",
+   "branch": "akaito/be-9",
+   "thread": {
+    "messages": {
+     "items": [
+      {
+       "id": "79938bf2-3280-4cdb-a342-bac300000139",
+       "body": "Codes now expire after ten minutes and work once. Four files changed, and all tests pass.",
+       "created_at": 1789124400000,
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000130",
+        "name": "Sorrel",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+        "kind": "worker"
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": "79938bf2-3280-4cdb-a342-bac300000131",
+       "kind": "result",
+       "delivery": "none",
+       "delivery_run_id": null,
+       "linked_issue_id": null,
+       "source_run_id": null,
+       "mentions": []
+      }
+     ],
+     "next_before": null
+    },
+    "attempts": {
+     "items": [
+      {
+       "id": "79938bf2-3280-4cdb-a342-bac300000131",
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000130",
+        "name": "Sorrel",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+        "kind": "worker"
+       },
+       "status": "succeeded",
+       "created_at": 1789122600000,
+       "ended_at": 1789124400000,
+       "started_at": 1789122600000,
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "parent_run_id": null,
+       "origin_message_id": null
+      }
+     ],
+     "next_before": null
+    },
+    "activity": {
+     "items": [
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000009",
+       "actor": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": null,
+       "created_at": 1789122600000,
+       "before": null,
+       "id": "79938bf2-3280-4cdb-a342-bac300000132",
+       "action": "issue_opened",
+       "after": "Expire pairing codes after ten minutes"
+      },
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000009",
+       "actor": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": null,
+       "created_at": 1789122600000,
+       "before": null,
+       "id": "79938bf2-3280-4cdb-a342-bac300000133",
+       "action": "worker_assigned",
+       "after": "79938bf2-3280-4cdb-a342-bac300000130"
+      },
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000009",
+       "actor": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": null,
+       "created_at": 1789122600000,
+       "before": null,
+       "id": "79938bf2-3280-4cdb-a342-bac300000134",
+       "action": "run_queued",
+       "after": "79938bf2-3280-4cdb-a342-bac300000131"
+      },
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000009",
+       "actor": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": null,
+       "created_at": 1789122600000,
+       "before": "open",
+       "id": "79938bf2-3280-4cdb-a342-bac300000135",
+       "action": "status_changed",
+       "after": "in_progress"
+      },
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000009",
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000130",
+        "name": "Sorrel",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+        "kind": "worker"
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": "79938bf2-3280-4cdb-a342-bac300000131",
+       "created_at": 1789122600000,
+       "before": "starting",
+       "id": "79938bf2-3280-4cdb-a342-bac300000136",
+       "action": "run_started",
+       "after": "running"
+      },
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000009",
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000130",
+        "name": "Sorrel",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+        "kind": "worker"
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": "79938bf2-3280-4cdb-a342-bac300000131",
+       "created_at": 1789124400000,
+       "before": "in_progress",
+       "id": "79938bf2-3280-4cdb-a342-bac300000137",
+       "action": "status_changed",
+       "after": "in_review"
+      },
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000009",
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000130",
+        "name": "Sorrel",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+        "kind": "worker"
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": "79938bf2-3280-4cdb-a342-bac300000131",
+       "created_at": 1789124400000,
+       "before": "running",
+       "id": "79938bf2-3280-4cdb-a342-bac300000138",
+       "action": "run_finished",
+       "after": "succeeded"
+      }
+     ],
+     "next_before": null
+    }
+   }
+  },
+  {
+   "issue": {
+    "id": "79938bf2-3280-4cdb-a342-bac300000004",
+    "number": 4,
+    "title": "Show who opened each issue",
+    "status": "open",
+    "created_at": 1789117200000,
+    "updated_at": 1789117200000,
+    "opened_by": {
+     "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+     "kind": "human",
+     "name": "Mina",
+     "department_id": null
+    },
+    "worker": null,
+    "latest_run": null,
+    "department_id": "79938bf2-3280-4cdb-a342-bac300000001",
+    "department_name": "Web",
+    "initiated_by": {
+     "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+     "kind": "human",
+     "name": "Mina",
+     "department_id": null
+    },
+    "origin_message_id": null,
+    "run_id": null
+   },
+   "repository": {
+    "id": "79938bf2-3280-4cdb-a342-bac300000100",
+    "name": "storefront",
+    "daemon_id": "79938bf2-3280-4cdb-a342-bac300000102",
+    "daemon_name": "desktop"
+   },
+   "body": "",
+   "branch": null,
+   "thread": {
+    "messages": {
+     "items": [],
+     "next_before": null
+    },
+    "attempts": {
+     "items": [],
+     "next_before": null
+    },
+    "activity": {
+     "items": [
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000004",
+       "actor": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": null,
+       "created_at": 1789117200000,
+       "before": null,
+       "id": "79938bf2-3280-4cdb-a342-bac300000165",
+       "action": "issue_opened",
+       "after": "Show who opened each issue"
+      }
+     ],
+     "next_before": null
+    }
+   }
+  },
+  {
+   "issue": {
+    "id": "79938bf2-3280-4cdb-a342-bac300000007",
+    "number": 7,
+    "title": "Store daemon credentials as hashes",
+    "status": "done",
+    "created_at": 1789032000000,
+    "updated_at": 1789041600000,
+    "opened_by": {
+     "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+     "kind": "human",
+     "name": "Mina",
+     "department_id": null
+    },
+    "worker": {
+     "id": "79938bf2-3280-4cdb-a342-bac300000142",
+     "name": "Rowan",
+     "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+     "kind": "worker"
+    },
+    "latest_run": {
+     "id": "79938bf2-3280-4cdb-a342-bac300000143",
+     "actor": {
+      "id": "79938bf2-3280-4cdb-a342-bac300000142",
+      "name": "Rowan",
+      "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+      "kind": "worker"
+     },
+     "status": "succeeded",
+     "created_at": 1789032000000,
+     "ended_at": 1789041600000,
+     "started_at": 1789032000000,
+     "initiated_by": {
+      "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+      "kind": "human",
+      "name": "Mina",
+      "department_id": null
+     },
+     "parent_run_id": null,
+     "origin_message_id": null
+    },
+    "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+    "department_name": "Backend",
+    "initiated_by": {
+     "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+     "kind": "human",
+     "name": "Mina",
+     "department_id": null
+    },
+    "origin_message_id": null,
+    "run_id": null
+   },
+   "repository": {
+    "id": "79938bf2-3280-4cdb-a342-bac300000101",
+    "name": "orders-api",
+    "daemon_id": "79938bf2-3280-4cdb-a342-bac300000102",
+    "daemon_name": "desktop"
+   },
+   "body": "",
+   "branch": "akaito/be-7",
+   "thread": {
+    "messages": {
+     "items": [
+      {
+       "id": "79938bf2-3280-4cdb-a342-bac300000151",
+       "body": "Daemon credentials are stored as hashes.",
+       "created_at": 1789041600000,
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000142",
+        "name": "Rowan",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+        "kind": "worker"
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": "79938bf2-3280-4cdb-a342-bac300000143",
+       "kind": "result",
+       "delivery": "none",
+       "delivery_run_id": null,
+       "linked_issue_id": null,
+       "source_run_id": null,
+       "mentions": []
+      }
+     ],
+     "next_before": null
+    },
+    "attempts": {
+     "items": [
+      {
+       "id": "79938bf2-3280-4cdb-a342-bac300000143",
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000142",
+        "name": "Rowan",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+        "kind": "worker"
+       },
+       "status": "succeeded",
+       "created_at": 1789032000000,
+       "ended_at": 1789041600000,
+       "started_at": 1789032000000,
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "parent_run_id": null,
+       "origin_message_id": null
+      }
+     ],
+     "next_before": null
+    },
+    "activity": {
+     "items": [
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000007",
+       "actor": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": null,
+       "created_at": 1789032000000,
+       "before": null,
+       "id": "79938bf2-3280-4cdb-a342-bac300000144",
+       "action": "issue_opened",
+       "after": "Store daemon credentials as hashes"
+      },
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000007",
+       "actor": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": null,
+       "created_at": 1789032000000,
+       "before": null,
+       "id": "79938bf2-3280-4cdb-a342-bac300000145",
+       "action": "worker_assigned",
+       "after": "79938bf2-3280-4cdb-a342-bac300000142"
+      },
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000007",
+       "actor": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": null,
+       "created_at": 1789032000000,
+       "before": null,
+       "id": "79938bf2-3280-4cdb-a342-bac300000146",
+       "action": "run_queued",
+       "after": "79938bf2-3280-4cdb-a342-bac300000143"
+      },
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000007",
+       "actor": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": null,
+       "created_at": 1789032000000,
+       "before": "open",
+       "id": "79938bf2-3280-4cdb-a342-bac300000147",
+       "action": "status_changed",
+       "after": "in_progress"
+      },
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000007",
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000142",
+        "name": "Rowan",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+        "kind": "worker"
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": "79938bf2-3280-4cdb-a342-bac300000143",
+       "created_at": 1789032000000,
+       "before": "starting",
+       "id": "79938bf2-3280-4cdb-a342-bac300000148",
+       "action": "run_started",
+       "after": "running"
+      },
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000007",
+       "actor": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": null,
+       "created_at": 1789041600000,
+       "before": "in_progress",
+       "id": "79938bf2-3280-4cdb-a342-bac300000149",
+       "action": "status_changed",
+       "after": "done"
+      },
+      {
+       "issue_id": "79938bf2-3280-4cdb-a342-bac300000007",
+       "actor": {
+        "id": "79938bf2-3280-4cdb-a342-bac300000142",
+        "name": "Rowan",
+        "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+        "kind": "worker"
+       },
+       "initiated_by": {
+        "id": "d26b47dd-1cae-4f79-a765-2e00bbe28fb4",
+        "kind": "human",
+        "name": "Mina",
+        "department_id": null
+       },
+       "run_id": "79938bf2-3280-4cdb-a342-bac300000143",
+       "created_at": 1789041600000,
+       "before": "running",
+       "id": "79938bf2-3280-4cdb-a342-bac300000150",
+       "action": "run_finished",
+       "after": "succeeded"
+      }
+     ],
+     "next_before": null
+    }
+   }
+  }
+ ],
+ "machines": [
+  {
+   "id": "79938bf2-3280-4cdb-a342-bac300000102",
+   "name": "desktop",
+   "status": "online",
+   "paired_at": 1788828000000,
+   "last_seen_at": 1789128000000,
+   "revoked_at": null,
+   "runtimes": [
+    "codex",
+    "opencode"
+   ],
+   "repositories": [
+    {
+     "id": "79938bf2-3280-4cdb-a342-bac300000101",
+     "name": "orders-api",
+     "default_branch": "main"
+    },
+    {
+     "id": "79938bf2-3280-4cdb-a342-bac300000100",
+     "name": "storefront",
+     "default_branch": "main"
+    }
+   ],
+   "repositories_next_before": null
+  },
+  {
+   "id": "79938bf2-3280-4cdb-a342-bac300000103",
+   "name": "home-server",
+   "status": "offline",
+   "paired_at": 1788768000000,
+   "last_seen_at": 1789117200000,
+   "revoked_at": null,
+   "runtimes": [],
+   "repositories": [],
+   "repositories_next_before": null
+  }
+ ],
+ "events": {
+  "79938bf2-3280-4cdb-a342-bac300000107": [
+   {
+    "seq": 1,
+    "created_at": 1789127100000,
+    "event": {
+     "type": "turn_started",
+     "history_lost": false,
+     "can_steer": true
+    }
+   },
+   {
+    "seq": 2,
+    "created_at": 1789127220000,
+    "event": {
+     "type": "turn_finished",
+     "outcome": "succeeded"
+    }
+   }
+  ],
+  "79938bf2-3280-4cdb-a342-bac300000108": [
+   {
+    "seq": 1,
+    "created_at": 1789127880000,
+    "event": {
+     "type": "turn_started",
+     "history_lost": false,
+     "can_steer": true
+    }
+   },
+   {
+    "seq": 2,
+    "created_at": 1789127940000,
+    "event": {
+     "type": "turn_finished",
+     "outcome": "succeeded"
+    }
+   }
+  ],
+  "79938bf2-3280-4cdb-a342-bac300000114": [
+   {
+    "seq": 1,
+    "created_at": 1789127160000,
+    "event": {
+     "type": "turn_started",
+     "history_lost": false,
+     "can_steer": true
+    }
+   },
+   {
+    "seq": 2,
+    "created_at": 1789127265000,
+    "event": {
+     "type": "tool_started",
+     "name": "Read",
+     "summary": "Reading the event journal"
+    }
+   },
+   {
+    "seq": 3,
+    "created_at": 1789127370000,
+    "event": {
+     "type": "tool_finished",
+     "summary": "Read the event journal and the reconnect code"
+    }
+   },
+   {
+    "seq": 4,
+    "created_at": 1789127475000,
+    "event": {
+     "type": "tool_started",
+     "name": "Edit",
+     "summary": "Adding a cursor exchange to the handshake"
+    }
+   },
+   {
+    "seq": 5,
+    "created_at": 1789127580000,
+    "event": {
+     "type": "tool_finished",
+     "summary": "Added a cursor exchange to the handshake\ndaemon/src/link.rs  +84 −12"
+    }
+   },
+   {
+    "seq": 6,
+    "created_at": 1789127685000,
+    "event": {
+     "type": "tool_started",
+     "name": "Edit",
+     "summary": "Writing a test"
+    }
+   },
+   {
+    "seq": 7,
+    "created_at": 1789127790000,
+    "event": {
+     "type": "tool_finished",
+     "summary": "Wrote a test that drops the socket mid-run"
+    }
+   },
+   {
+    "seq": 8,
+    "created_at": 1789127895000,
+    "event": {
+     "type": "tool_started",
+     "name": "Test",
+     "summary": "Running tests"
+    }
+   },
+   {
+    "seq": 9,
+    "created_at": 1789128000000,
+    "event": {
+     "type": "tool_updated",
+     "summary": "Running tests\ncargo test -p daemon reconnect"
+    }
+   }
+  ],
+  "79938bf2-3280-4cdb-a342-bac300000123": [
+   {
+    "seq": 1,
+    "created_at": 1789127160000,
+    "event": {
+     "type": "turn_started",
+     "history_lost": false,
+     "can_steer": true
+    }
+   },
+   {
+    "seq": 2,
+    "created_at": 1789127880000,
+    "event": {
+     "type": "request_pending",
+     "approval_id": "79938bf2-3280-4cdb-a342-bac300000129",
+     "kind": "command",
+     "summary": "cargo install sqlx-cli --locked\n“I need this to check the migration.” It installs a program on desktop.",
+     "expires_at": 1789129440000
+    }
+   }
+  ],
+  "79938bf2-3280-4cdb-a342-bac300000131": [
+   {
+    "seq": 1,
+    "created_at": 1789122600000,
+    "event": {
+     "type": "turn_started",
+     "history_lost": false,
+     "can_steer": true
+    }
+   },
+   {
+    "seq": 2,
+    "created_at": 1789124400000,
+    "event": {
+     "type": "turn_finished",
+     "outcome": "succeeded"
+    }
+   }
+  ],
+  "79938bf2-3280-4cdb-a342-bac300000143": [
+   {
+    "seq": 1,
+    "created_at": 1789032000000,
+    "event": {
+     "type": "turn_started",
+     "history_lost": false,
+     "can_steer": true
+    }
+   },
+   {
+    "seq": 2,
+    "created_at": 1789041600000,
+    "event": {
+     "type": "turn_finished",
+     "outcome": "succeeded"
+    }
+   }
+  ],
+  "79938bf2-3280-4cdb-a342-bac300000153": [
+   {
+    "seq": 1,
+    "created_at": 1789126800000,
+    "event": {
+     "type": "turn_started",
+     "history_lost": false,
+     "can_steer": true
+    }
+   },
+   {
+    "seq": 2,
+    "created_at": 1789128000000,
+    "event": {
+     "type": "tool_started",
+     "name": "Edit",
+     "summary": "Editing 2 files"
+    }
+   }
+  ],
+  "79938bf2-3280-4cdb-a342-bac300000160": []
+ },
+ "approvals": [
+  {
+   "id": "79938bf2-3280-4cdb-a342-bac300000129",
+   "run_id": "79938bf2-3280-4cdb-a342-bac300000123",
+   "actor_id": "79938bf2-3280-4cdb-a342-bac300000122",
+   "issue_id": "79938bf2-3280-4cdb-a342-bac300000014",
+   "department_id": "79938bf2-3280-4cdb-a342-bac300000000",
+   "created_at": 1789127880000,
+   "expires_at": 1789129440000,
+   "kind": "command",
+   "summary": "cargo install sqlx-cli --locked\n“I need this to check the migration.” It installs a program on desktop.",
+   "decision": null,
+   "decided_at": null,
+   "decided_by": null,
+   "withdrawn_at": null,
+   "responded_at": null,
+   "allowed": null
+  }
+ ]
+}

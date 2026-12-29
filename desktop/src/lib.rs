@@ -1,11 +1,13 @@
 //! Akaito desktop's origin-bound client.
+#[path = "product/adapt.rs"]
+pub mod adapt;
 pub mod local;
 pub mod model;
 pub mod storage;
 
 use model::*;
 use reqwest::{
-    Url,
+    Method, Url,
     blocking::{Client, Response},
     header::{HeaderValue, SET_COOKIE},
     redirect::Policy,
@@ -13,6 +15,7 @@ use reqwest::{
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::{
+    collections::{HashMap, HashSet},
     io::Read,
     time::{Duration, SystemTime},
 };
@@ -27,6 +30,59 @@ pub enum Error {
     Status(u16),
 }
 pub type Result<T> = std::result::Result<T, Error>;
+
+impl Error {
+    /// Only a definitive rejection releases the retry key. A failed transport
+    /// or an invalid receipt can follow an operation which already committed.
+    pub fn rejected(self) -> bool {
+        matches!(
+            self,
+            Self::Ended | Self::Status(400 | 403 | 404 | 409 | 413 | 415 | 422)
+        )
+    }
+}
+impl Receipt {
+    fn matches_action(&self, action: &Value) -> bool {
+        if action
+            .get("department_id")
+            .is_some_and(|id| *id != json!(self.department_id))
+            || action
+                .get("issue_id")
+                .is_some_and(|id| *id != json!(self.issue_id))
+        {
+            return false;
+        }
+        let name = action["action"].as_str();
+        match name {
+            Some("thread_comment") => {
+                self.message_id.is_some()
+                    && self.delivery.as_deref() == Some("none")
+                    && self.run_id.is_none()
+            }
+            Some("chat" | "comment") => {
+                (name == Some("comment") || self.issue_id.is_none())
+                    && self.message_id.is_some()
+                    && matches!(
+                        self.delivery.as_deref(),
+                        Some("none" | "prompt" | "queued" | "steer" | "delivered")
+                    )
+                    && (self.delivery.as_deref() == Some("none")) == self.run_id.is_none()
+            }
+            _ if self.delivery.is_some() || self.message_id.is_some() => false,
+            Some("cancel_wakeup" | "create_department" | "save_department") => {
+                self.issue_id.is_none() && self.run_id.is_none()
+            }
+            Some("create_issue" | "set_status" | "mark_done") => {
+                self.issue_id.is_some() && self.run_id.is_none()
+            }
+            Some("start_issue" | "start_fresh") => self.run_id.is_some(),
+            Some("stop_run") => {
+                self.run_id.is_some() && action["target_run_id"] == json!(self.run_id)
+            }
+            _ => false,
+        }
+    }
+}
 
 fn origin(input: &str) -> Result<String> {
     let input = input.trim();
@@ -125,6 +181,26 @@ impl Connection {
         identity: Option<Uuid>,
         key: Option<Uuid>,
     ) -> Result<Response> {
+        self.request(
+            if body.is_some() {
+                Method::POST
+            } else {
+                Method::GET
+            },
+            path,
+            body,
+            identity,
+            key,
+        )
+    }
+    fn request(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+        identity: Option<Uuid>,
+        key: Option<Uuid>,
+    ) -> Result<Response> {
         if expired(self.expires) {
             return Err(Error::Ended);
         }
@@ -133,16 +209,19 @@ impl Connection {
             return Err(Error::Origin);
         }
         let url = format!("{}{path}", self.origin);
-        let mut req = if let Some(body) = body {
-            self.http
-                .post(url)
+        let write = method != Method::GET;
+        let mut req = self
+            .http
+            .request(method, url)
+            .header("Accept", "application/json");
+        if write {
+            req = req
                 .header("Origin", &self.origin)
-                .header("X-Pyratite-CSRF", "1")
-                .json(body)
-        } else {
-            self.http.get(url)
+                .header("X-Pyratite-CSRF", "1");
         }
-        .header("Accept", "application/json");
+        if let Some(body) = body {
+            req = req.json(body);
+        }
         if let Some(cookie) = &self.cookie {
             req = req.header("Cookie", cookie);
         }
@@ -156,6 +235,24 @@ impl Connection {
         match response.status().as_u16() {
             200..=299 => Ok(response),
             401 | 412 if self.cookie.is_some() => Err(Error::Ended),
+            409 if write && (path.ends_with("/actions") || path.ends_with("/decision")) => {
+                let body: Value = decode(response)?;
+                if matches!(
+                    body["code"].as_str(),
+                    Some(
+                        "actor_name_taken"
+                            | "department_name_taken"
+                            | "idempotency_conflict"
+                            | "run_active"
+                            | "run_unknown"
+                            | "issue_limit_reached"
+                    )
+                ) {
+                    Err(Error::Status(409))
+                } else {
+                    Err(Error::Invalid)
+                }
+            }
             code => Err(Error::Status(code)),
         }
     }
@@ -263,16 +360,27 @@ pub struct Index {
     pub approvals: Vec<Approval>,
     pub machines: Vec<Machine>,
     pub partial: bool,
+    pub issues_partial: bool,
+    pub approvals_partial: bool,
 }
 
 #[derive(Default, Clone, PartialEq)]
 pub struct Progress {
+    /// Includes empty histories explicitly read via Earlier approvals.
+    pub history_loaded: bool,
     pub events: Vec<Event>,
     pub approvals: Vec<Approval>,
     pub can_steer: Option<bool>,
     pub history_lost: bool,
     pub truncated: bool,
     pub more: bool,
+}
+impl Progress {
+    /// A completed set of decisions remains visible after the next run starts.
+    pub fn keep_approvals(&self) -> bool {
+        self.history_loaded
+            || (!self.approvals.is_empty() && self.approvals.iter().all(|a| a.decision.is_some()))
+    }
 }
 impl Owner {
     pub fn workspace(&self) -> &Workspace {
@@ -314,7 +422,16 @@ impl Owner {
         for _ in 0..limit {
             let sep = if path.contains('?') { '&' } else { '?' };
             let page: Page<T> = match cursor {
-                Some(id) => self.get(&format!("{path}{sep}before={id}"))?,
+                Some(id) => match self.get(&format!("{path}{sep}before={id}")) {
+                    // Expiry can invalidate an approval cursor. Never combine
+                    // pages from the old snapshot with its replacement.
+                    Err(Error::Status(404)) if path.starts_with("approvals") => {
+                        let fresh: Page<T> = self.get(path)?;
+                        *partial |= fresh.next_before.is_some();
+                        return Ok(fresh.items);
+                    }
+                    result => result?,
+                },
                 None => self.get(path)?,
             };
             items.extend(page.items);
@@ -329,8 +446,10 @@ impl Owner {
     pub fn index(&self) -> Result<Index> {
         let mut partial = false;
         let departments = self.pages("departments", None, 20, &mut partial)?;
-        let issues = self.pages("issues", None, 20, &mut partial)?;
-        let approvals = self.pages("approvals", None, 20, &mut partial)?;
+        let mut issues_partial = false;
+        let mut approvals_partial = false;
+        let issues = self.pages("issues", None, 20, &mut issues_partial)?;
+        let approvals = self.pages("approvals", None, 20, &mut approvals_partial)?;
         let mut machines: Vec<Machine> = self.pages("machines", None, 4, &mut partial)?;
         for machine in &mut machines {
             if machine.repositories_next_before.is_some() {
@@ -348,50 +467,224 @@ impl Owner {
             issues,
             approvals,
             machines,
-            partial,
+            partial: partial || issues_partial || approvals_partial,
+            issues_partial,
+            approvals_partial,
         })
+    }
+    pub fn providers(&self) -> Result<Providers> {
+        self.get("providers")
+    }
+    pub fn models(&self, provider: &str) -> Result<Vec<String>> {
+        #[derive(Deserialize)]
+        struct Models {
+            models: Vec<String>,
+        }
+        if !matches!(provider, "openai" | "anthropic") {
+            return Err(Error::Invalid);
+        }
+        Ok(self
+            .get::<Models>(&format!("providers/{provider}/models"))?
+            .models)
+    }
+    pub fn save_key(&self, provider: &str, key: Option<&str>) -> Result<()> {
+        if !matches!(provider, "openai" | "anthropic") {
+            return Err(Error::Invalid);
+        }
+        let res = self.session.connection.request(
+            if key.is_some() {
+                Method::PUT
+            } else {
+                Method::DELETE
+            },
+            &self.path(&format!("providers/{provider}")),
+            key.map(|key| json!({"key":key})).as_ref(),
+            Some(self.session.account.identity_id),
+            None,
+        )?;
+        if decode::<ProviderConfig>(res)?.configured != key.is_some() {
+            return Err(Error::Invalid);
+        }
+        Ok(())
+    }
+    /// Calls use opaque delivery cursors. Preserve the oldest requested
+    /// delivery as the refresh boundary when new deliveries arrive.
+    pub fn calls(
+        &self,
+        department: Uuid,
+        previous: Option<&CallHistory>,
+        older: bool,
+    ) -> Result<Option<CallHistory>> {
+        let load = |before: Option<&str>| {
+            let mut path = format!("departments/{department}/calls");
+            if let Some(cursor) = before {
+                let mut query =
+                    Url::parse(&self.session.connection.origin).map_err(|_| Error::Origin)?;
+                query.query_pairs_mut().append_pair("before", cursor);
+                path.push('?');
+                path.push_str(query.query().unwrap());
+            }
+            let page: CallHistory = self.get(&path)?;
+            if !page.valid(self.workspace.actor_id, before) {
+                return Err(Error::Invalid);
+            }
+            Ok(page)
+        };
+        let mut history = if let Some(prev) = previous.filter(|_| older) {
+            prev.clone()
+        } else {
+            match load(None) {
+                // An older server lacks the endpoint. A missing cursor
+                // after a successful read is a failed refresh instead.
+                Err(Error::Status(404)) if previous.is_none() => return Ok(None),
+                result => result?,
+            }
+        };
+        let boundary = previous.and_then(|p| p.oldest.as_ref());
+        let mut seen: HashSet<_> = history.items.iter().map(|c| c.id.clone()).collect();
+        for _ in 1..6 {
+            let Some(cursor) = history.next_before.as_deref() else {
+                break;
+            };
+            if history.items.len() >= THREAD_LIMIT
+                || (!older && boundary.is_none_or(|id| seen.contains(id)))
+            {
+                break;
+            }
+            let page = load(Some(cursor))?;
+            if history.items.len() + page.items.len() > THREAD_LIMIT
+                || page.items.iter().any(|c| !seen.insert(c.id.clone()))
+            {
+                return Err(Error::Invalid);
+            }
+            history.items.extend(page.items);
+            history.next_before = page.next_before;
+            if older {
+                break;
+            }
+        }
+        history.oldest = boundary
+            .filter(|id| !older && seen.contains(*id))
+            .cloned()
+            .or_else(|| history.items.last().map(|c| c.id.clone()));
+        Ok(Some(history))
     }
     pub fn home(&self, id: Uuid) -> Result<Home> {
         let home: Home = self.get(&format!("departments/{id}"))?;
-        if home.department.id != id {
+        if home.department.id != id || !home.thread.valid_recipients(self.workspace.actor_id) {
             return Err(Error::Invalid);
         }
         Ok(home)
     }
     pub fn detail(&self, department: Uuid, id: Uuid) -> Result<Detail> {
         let detail: Detail = self.get(&format!("issues/{id}"))?;
-        if detail.issue.id != id || detail.issue.department_id != department {
+        if !detail.thread.valid_recipients(self.workspace.actor_id)
+            || detail.issue.id != id
+            || detail.issue.department_id != department
+        {
             return Err(Error::Invalid);
         }
         Ok(detail)
     }
-    pub fn older(&self, id: Uuid, issue: bool, thread: &mut Thread) -> Result<()> {
-        let path = if issue { "issues" } else { "departments" };
-        let mut query = Vec::new();
-        for (key, cursor) in [
-            ("messages", thread.messages.next_before),
-            ("attempts", thread.attempts.next_before),
-            ("activity", thread.activity.next_before),
-        ] {
-            if let Some(cursor) = cursor {
-                query.push(format!("{key}_before={cursor}"));
+    pub fn detail_stream(&self, department: Uuid, id: Uuid, stream: Stream) -> Result<Detail> {
+        let detail: Detail = self.get(&format!("issues/{id}?stream={}", stream.key()))?;
+        if !detail.thread.valid_recipients(self.workspace.actor_id)
+            || detail.issue.id != id
+            || detail.issue.department_id != department
+            || !stream.accepts(&detail.thread)
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(detail)
+    }
+    pub fn older_page(
+        &self,
+        id: Uuid,
+        stream: Option<Stream>,
+        key: &str,
+        thread: &mut Thread,
+    ) -> Result<()> {
+        let (path, cursor) = match key {
+            "messages" => (key, thread.messages.next_before),
+            "attempts" => (key, thread.attempts.next_before),
+            "activity" => (key, thread.activity.next_before),
+            _ => return Err(Error::Invalid),
+        };
+        let Some(cursor) = cursor else { return Ok(()) };
+        let query = format!("{path}_before={cursor}");
+        let prior = match stream {
+            Some(stream) => {
+                let detail: Detail =
+                    self.get(&format!("issues/{id}?stream={}&{query}", stream.key()))?;
+                if !detail.thread.valid_recipients(self.workspace.actor_id)
+                    || detail.issue.id != id
+                    || !stream.accepts(&detail.thread)
+                {
+                    return Err(Error::Invalid);
+                }
+                detail.thread
             }
-        }
-        #[derive(Deserialize)]
-        struct Wrapper {
-            thread: Thread,
-        }
-        let older: Wrapper = self.get(&format!("{path}/{id}?{}", query.join("&")))?;
-        fn prepend<T>(page: &mut Page<T>, mut older: Page<T>) {
-            if page.next_before.is_some() {
-                older.items.append(&mut page.items);
-                *page = older;
+            None => {
+                let home: Home = self.get(&format!("departments/{id}?{query}"))?;
+                if home.department.id != id
+                    || !home.thread.valid_recipients(self.workspace.actor_id)
+                {
+                    return Err(Error::Invalid);
+                }
+                home.thread
             }
+        };
+        fn prepend<T>(
+            page: &mut Page<T>,
+            mut older: Page<T>,
+            id: impl Fn(&T) -> Uuid,
+        ) -> Result<()> {
+            let mut known: std::collections::HashSet<_> = page.items.iter().map(&id).collect();
+            if page.items.len() + older.items.len() > THREAD_LIMIT
+                || older.items.iter().any(|row| !known.insert(id(row)))
+            {
+                return Err(Error::Invalid);
+            }
+            older.items.append(&mut page.items);
+            *page = older;
+            Ok(())
         }
-        prepend(&mut thread.messages, older.thread.messages);
-        prepend(&mut thread.attempts, older.thread.attempts);
-        prepend(&mut thread.activity, older.thread.activity);
-        Ok(())
+        match key {
+            "messages" => prepend(&mut thread.messages, prior.messages, |m| m.id),
+            "attempts" => prepend(&mut thread.attempts, prior.attempts, |r| r.id),
+            "activity" => prepend(&mut thread.activity, prior.activity, |a| a.id),
+            _ => Err(Error::Invalid),
+        }
+    }
+    fn run_approvals(&self, id: Uuid, partial: &mut bool) -> Result<Vec<Approval>> {
+        let rows: Vec<Approval> =
+            self.pages(&format!("approvals?run_id={id}"), None, 20, partial)?;
+        let mut seen = HashSet::new();
+        if rows.iter().any(|a| a.run_id != id || !seen.insert(a.id)) {
+            return Err(Error::Invalid);
+        }
+        Ok(rows)
+    }
+    /// Read just the requests, without downloading past event streams.
+    /// Commit the batch only if every run's history was complete.
+    pub fn earlier_approvals(&self, ids: &[Uuid]) -> Result<HashMap<Uuid, Progress>> {
+        let mut history = HashMap::new();
+        for &id in ids {
+            let mut partial = false;
+            let approvals = self.run_approvals(id, &mut partial)?;
+            if partial {
+                return Err(Error::Invalid);
+            }
+            history.insert(
+                id,
+                Progress {
+                    approvals,
+                    history_loaded: true,
+                    ..Default::default()
+                },
+            );
+        }
+        Ok(history)
     }
     pub fn progress(&self, id: Uuid, mut previous: Progress) -> Result<Progress> {
         #[derive(Deserialize)]
@@ -408,13 +701,18 @@ impl Owner {
             if item.seq != seq {
                 return Err(Error::Invalid);
             }
-            if let Step::TurnStarted {
-                history_lost,
-                can_steer,
-            } = item.event
-            {
-                previous.history_lost |= history_lost;
-                previous.can_steer = Some(can_steer);
+            match item.event {
+                Step::TurnStarted {
+                    history_lost,
+                    can_steer,
+                } => {
+                    previous.history_lost |= history_lost;
+                    previous.can_steer = Some(can_steer);
+                }
+                Step::TurnFinished { .. } | Step::RuntimeDisconnected { .. } => {
+                    previous.can_steer = None
+                }
+                _ => {}
             }
             previous.events.push(item);
         }
@@ -425,26 +723,33 @@ impl Owner {
             previous.events.drain(..previous.events.len() - 300);
             previous.truncated = true;
         }
-        previous.approvals = self.pages(
-            &format!("approvals?run_id={id}"),
-            None,
-            20,
-            &mut previous.truncated,
-        )?;
-        if previous.approvals.iter().any(|a| a.run_id != id) {
-            return Err(Error::Invalid);
-        }
+        previous.approvals = self.run_approvals(id, &mut previous.truncated)?;
         Ok(previous)
     }
     pub fn action(&self, key: Uuid, body: &Value) -> Result<Receipt> {
-        self.post("actions", body, Some(key))
+        let receipt: Receipt = self.post("actions", body, Some(key))?;
+        if !receipt.matches_action(body) {
+            return Err(Error::Invalid);
+        }
+        Ok(receipt)
     }
     pub fn decide(&self, id: Uuid, allow: bool) -> Result<Approval> {
-        self.post(
+        let decision = if allow { "allow_once" } else { "deny" };
+        let approval: Approval = self.post(
             &format!("approvals/{id}/decision"),
-            &json!({"decision":if allow {"allow_once"} else {"deny"}}),
+            &json!({"decision":decision}),
             None,
-        )
+        )?;
+        if approval.id != id
+            || approval.decision.as_deref() != Some(decision)
+            || approval.decided_by != Some(self.workspace.actor_id)
+            || approval.withdrawn_at.is_some()
+            || approval.allowed.is_some() && approval.responded_at.is_none()
+            || !allow && approval.allowed == Some(true)
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(approval)
     }
     pub fn pair(&self) -> Result<Pairing> {
         self.post("pairing-codes", &json!({}), None)
@@ -464,6 +769,43 @@ mod tests {
         thread,
     };
 
+    #[test]
+    fn retries_distinguish_rejections_from_unconfirmed_receipts() {
+        for error in [Error::Invalid, Error::Offline, Error::Status(503)] {
+            assert!(!error.rejected())
+        }
+        for code in [400, 403, 404, 409, 413, 415, 422] {
+            assert!(Error::Status(code).rejected())
+        }
+        let issue = Uuid::new_v4();
+        let run = Uuid::new_v4();
+        let mut receipt = Receipt {
+            department_id: Uuid::new_v4(),
+            issue_id: Some(issue),
+            run_id: None,
+            message_id: Some(Uuid::new_v4()),
+            delivery: Some("none".into()),
+        };
+        let action = json!({"action":"thread_comment","issue_id":issue});
+        assert!(receipt.matches_action(&action));
+        assert!(
+            !receipt.matches_action(&json!({"action":"thread_comment","issue_id":Uuid::new_v4()}))
+        );
+        receipt.run_id = Some(run);
+        assert!(!receipt.matches_action(&action));
+        receipt.delivery = Some("queued".into());
+        assert!(receipt.matches_action(&json!({"action":"comment","issue_id":issue})));
+        assert!(
+            !receipt
+                .matches_action(&json!({"action":"chat","department_id":receipt.department_id}))
+        );
+        receipt.delivery = None;
+        receipt.message_id = None;
+        assert!(receipt.matches_action(&json!({"action":"stop_run","target_run_id":run})));
+        assert!(
+            !receipt.matches_action(&json!({"action":"stop_run","target_run_id":Uuid::new_v4()}))
+        );
+    }
     #[test]
     fn reads_withdrawn_large_and_unknown_events() {
         let events: Vec<Event> = serde_json::from_str(
@@ -545,6 +887,105 @@ mod tests {
             }),
         )
     }
+    #[test]
+    fn calls_follow_opaque_cursors_and_refresh_through_the_requested_boundary() {
+        let ws = Uuid::new_v4();
+        let dept = Uuid::new_v4();
+        let session = json!({"identity_id":Uuid::new_v4(),"name":"Owner","workspaces":[{"id":ws,"name":"Studio","actor_id":Uuid::new_v4()}]});
+        let row = |id: &str| {
+            json!({"id":id,"message_id":Uuid::new_v4(),"exchange_id":Uuid::new_v4(),
+            "sender":{"id":Uuid::new_v4(),"name":"Roy","kind":"coordinator"},
+            "target":null,"issue":{"id":Uuid::new_v4(),"number":1,"title":"First"},
+            "state":"missed","body":"Hi","mentions":[],"created_at":1})
+        };
+        let cursor = "a/b?+& x";
+        let first = json!({"items":[row(cursor)],"next_before":cursor}).to_string();
+        let older = json!({"items":[row("first")],"next_before":"first"}).to_string();
+        let update =
+            json!({"items":[row("second"),row("first"),row("extra")],"next_before":"extra"})
+                .to_string();
+        let (url, server) = responder(vec![
+            ("200 OK", "", session.to_string()),
+            ("404 Not Found", "", "{}".to_owned()),
+            ("200 OK", "", first.clone()),
+            ("200 OK", "", older),
+            ("200 OK", "", first.clone()),
+            ("200 OK", "", update),
+            ("404 Not Found", "", "{}".to_owned()),
+            ("200 OK", "", first.clone()),
+            ("200 OK", "", first),
+        ]);
+        let owner = Connection::new(&url)
+            .unwrap()
+            .confirm()
+            .unwrap()
+            .open(ws)
+            .unwrap();
+        assert!(owner.calls(dept, None, false).unwrap().is_none());
+        let page = owner.calls(dept, None, false).unwrap().unwrap();
+        let history = owner.calls(dept, Some(&page), true).unwrap().unwrap();
+        assert_eq!(history.oldest.as_deref(), Some("first"));
+        let refreshed = owner.calls(dept, Some(&history), false).unwrap().unwrap();
+        assert_eq!(refreshed.items.len(), 4);
+        assert_eq!(refreshed.oldest, history.oldest);
+        assert_eq!(
+            owner.calls(dept, Some(&refreshed), true),
+            Err(Error::Status(404))
+        );
+        assert_eq!(
+            owner.calls(dept, Some(&history), false),
+            Err(Error::Invalid)
+        );
+        let req = server.join().unwrap();
+        assert!(req[3].starts_with(&format!(
+            "GET /api/workspaces/{ws}/departments/{dept}/calls?before=a%2Fb%3F%2B%26+x "
+        )));
+        assert_eq!(req[3], req[5]);
+    }
+
+    #[test]
+    fn earlier_approval_pages_require_a_complete_consistent_snapshot() {
+        let ws = Uuid::new_v4();
+        let run = Uuid::new_v4();
+        let cursor = Uuid::new_v4();
+        let session = json!({"identity_id":Uuid::new_v4(),"name":"Owner","workspaces":[{"id":ws,"name":"Studio","actor_id":Uuid::new_v4()}]});
+        let row = json!({"id":Uuid::new_v4(),"run_id":run,"actor_id":Uuid::new_v4(),"department_id":Uuid::new_v4(),"summary":"check","kind":"command","created_at":1,"expires_at":2,"decision":"deny"});
+        let page = json!({"items":[row],"next_before":cursor}).to_string();
+        let last = json!({"items":[row],"next_before":null}).to_string();
+        let empty = json!({"items":[],"next_before":null}).to_string();
+        let (url, handle) = responder(vec![
+            ("200 OK", "", session.to_string()),
+            ("200 OK", "", page.clone()),
+            ("200 OK", "", empty.clone()),
+            ("200 OK", "", page.clone()),
+            ("404 Not Found", "", "{}".into()),
+            ("200 OK", "", empty),
+            ("200 OK", "", page.clone()),
+            ("200 OK", "", last.clone()),
+            ("200 OK", "", last),
+            ("200 OK", "", page.clone()),
+            ("404 Not Found", "", "{}".into()),
+            ("200 OK", "", page),
+        ]);
+        let owner = Connection::new(&url)
+            .unwrap()
+            .confirm()
+            .unwrap()
+            .open(ws)
+            .unwrap();
+        let history = owner.earlier_approvals(&[run]).unwrap();
+        assert_eq!(history[&run].approvals.len(), 1);
+        let fresh = owner.earlier_approvals(&[run]).unwrap();
+        assert!(fresh[&run].approvals.is_empty() && fresh[&run].keep_approvals());
+        // Duplicate, foreign run and still-partial replacement respectively.
+        for id in [run, Uuid::new_v4(), run] {
+            assert_eq!(owner.earlier_approvals(&[id]).err(), Some(Error::Invalid));
+        }
+        let requests = handle.join().unwrap();
+        assert!(requests[2].starts_with(&format!(
+            "GET /api/workspaces/{ws}/approvals?run_id={run}&before={cursor} "
+        )));
+    }
     const FLOW: &str = r#"{"flow_id":"login","csrf_token":"local"}"#;
     #[test]
     fn no_redirects_password_replay_or_missing_cookie() {
@@ -604,3 +1045,6 @@ mod tests {
         }
     }
 }
+#[path = "product/tokens.rs"]
+pub mod tokens;
+pub mod types;

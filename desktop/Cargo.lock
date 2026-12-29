@@ -144,11 +144,15 @@ dependencies = [
  "gpui-component",
  "gpui_platform",
  "httpdate",
+ "icu_normalizer",
+ "jiff 0.2.46",
  "log",
  "oo7",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",
+ "unicode-segmentation",
  "uuid",
 ]
 

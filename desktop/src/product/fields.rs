@@ -1,0 +1,645 @@
+use super::*;
+use charlotte_gpui::{ControlSize, DropdownMenu, Select};
+use gpui_component::{
+    Sizable, Size,
+    input::{Input, InputEvent, InputState, Textarea, TextareaState},
+};
+use issue::{icon_size, phone, small_size};
+use serde_json::json;
+use uuid::Uuid;
+
+// Charlotte keeps the callback that opened the menu. A poll can replace
+// the result under review before the user chooses Done.
+#[derive(PartialEq)]
+struct ChoiceContext {
+    generation: u64,
+    route: Route,
+    review: Option<(String, Option<Uuid>)>,
+}
+
+fn choice_context(generation: u64, view: &crate::WorkspaceView) -> ChoiceContext {
+    let route = view.route;
+    let review = route
+        .issue
+        .and_then(|id| view.data.details.get(&id))
+        .map(|detail| {
+            let issue = &detail.issue;
+            (
+                issue.status.clone(),
+                issue.latest_run.as_ref().map(|run| run.id),
+            )
+        });
+    ChoiceContext {
+        generation,
+        route,
+        review,
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Edits {
+    title: Option<Editor>,
+    description: Option<Editor>,
+    label: Option<Entity<InputState>>,
+}
+struct Editor {
+    input: Entity<TextareaState>,
+    saved: String,
+    dirty: bool,
+}
+
+impl Edits {
+    fn get(&mut self, multiline: bool) -> &mut Option<Editor> {
+        if multiline {
+            &mut self.description
+        } else {
+            &mut self.title
+        }
+    }
+}
+
+fn prop(label: &str, content: AnyElement, c: Palette, narrow: bool) -> AnyElement {
+    row()
+        .gap_0()
+        .flex_none()
+        .min_h(px(if narrow { 44. } else { 40. }))
+        .child(
+            div()
+                .ty(QUIET)
+                .text_color(c.sub)
+                .flex_none()
+                .w(px(84.))
+                .words("v-quiet", label.to_owned()),
+        )
+        .child(col().flex_1().child(content).probe("dd"))
+        .probe("v-prop")
+}
+fn value() -> Div {
+    row().px(px(S3)).ty((14., 20., 500.))
+}
+fn priority(ko: bool, key: &str) -> &'static str {
+    let (en, kr) = match key {
+        "urgent" => ("Urgent", "긴급"),
+        "high" => ("High", "높음"),
+        "medium" => ("Medium", "보통"),
+        "low" => ("Low", "낮음"),
+        _ => ("None", "없음"),
+    };
+    if ko { kr } else { en }
+}
+fn single_line(text: &str) -> String {
+    let mut breaks = false;
+    text.chars()
+        .filter_map(|ch| {
+            let found = matches!(ch, '\n' | '\r');
+            let keep = !(breaks && found);
+            breaks = found;
+            keep.then_some(if found { ' ' } else { ch })
+        })
+        .collect()
+}
+impl Desktop {
+    pub(super) fn editable(
+        &mut self,
+        f: &Field<String>,
+        multiline: bool,
+        w: &mut Window,
+        cx: &mut Cx,
+    ) -> AnyElement {
+        let narrow = phone(w);
+        let c = self.palette();
+        let key = if multiline { "description" } else { "title" };
+        let name = if multiline {
+            "v-description"
+        } else {
+            "v-title"
+        };
+        let label = if multiline {
+            self.tr("Description", "설명")
+        } else {
+            self.tr("Title", "제목")
+        };
+        let placeholder = if multiline {
+            self.tr("Add a description", "설명 쓰기")
+        } else {
+            ""
+        };
+        let ty = match (multiline, narrow) {
+            (true, true) => (INPUT_SIZE, 22., 400.),
+            (true, false) => BODY,
+            (false, true) => (22., 30., 600.),
+            (false, false) => (24., 32., 600.),
+        };
+        let mut outer = col().flex_none().ty(ty);
+        if !f.on_change {
+            if multiline {
+                outer = outer.ty(BODY);
+            }
+            return if f.value.is_empty() {
+                outer.probe(name)
+            } else {
+                let text = SharedString::from(f.value.clone());
+                outer
+                    .id(key)
+                    .when(!multiline, |d| {
+                        d.role(Role::Heading).aria_label(text.clone())
+                    })
+                    .child(conversation::selectable(text.clone()))
+                    .measure(name, Some(text), None)
+            };
+        }
+        let slot = self.view.product.issue.edits.get(multiline);
+        let editor = slot.get_or_insert_with(|| {
+            let input = cx.new(|cx| {
+                TextareaState::new(w, cx)
+                    .auto_grow(1, usize::MAX)
+                    .soft_wrap(true)
+                    .submit_on_enter(!multiline)
+                    .default_value(f.value.clone())
+                    .placeholder(placeholder)
+            });
+            cx.subscribe_in(&input, w, move |a, input, event: &InputEvent, w, cx| {
+                let Some(editor) = a
+                    .view
+                    .product
+                    .issue
+                    .edits
+                    .get(multiline)
+                    .as_mut()
+                    .filter(|e| e.input == *input)
+                else {
+                    return;
+                };
+                let v = input.read(cx).value();
+                let composing = input.read(cx).is_composing();
+                match event {
+                    InputEvent::Change => {
+                        if !multiline && !composing && v.contains(['\r', '\n']) {
+                            input.update(cx, |state, cx| state.set_value(single_line(&v), w, cx));
+                        }
+                        editor.dirty = v.as_ref() != editor.saved;
+                    }
+                    InputEvent::Blur if editor.dirty && !composing => {
+                        let next = if multiline { v.trim_end() } else { v.trim() };
+                        if next == editor.saved || (!multiline && next.is_empty()) {
+                            editor.dirty = false;
+                            input.update(cx, |state, cx| {
+                                state.set_value(editor.saved.clone(), w, cx)
+                            });
+                        } else {
+                            a.change_field(key, json!(next), cx);
+                        }
+                    }
+                    _ => {}
+                }
+                cx.notify();
+            })
+            .detach();
+            Editor {
+                input,
+                saved: f.value.clone(),
+                dirty: false,
+            }
+        });
+        if editor.saved != f.value {
+            let current = editor.input.read(cx).value();
+            editor.saved.clone_from(&f.value);
+            if !editor.dirty || editor.saved == current.as_ref() {
+                editor
+                    .input
+                    .update(cx, |input, cx| input.set_value(f.value.clone(), w, cx));
+                editor.dirty = false;
+            }
+        }
+        let input = editor.input.clone();
+        let text = input.read(cx).value();
+        let focused = input.read(cx).focus_handle(cx).is_focused(w);
+        let editor = Textarea::new(&input)
+            .with_size(Size::Small)
+            .appearance(false)
+            .bordered(false)
+            .aria_label(label)
+            .ty(ty)
+            .text_color(c.ink)
+            // Small Textarea includes two pixels of inset on each side of the line.
+            .py(px(if narrow && !multiline { 7. } else { S1 } - 2.))
+            .rounded(px(R1));
+        let field = col()
+            .mx(px(-S2))
+            .my(px(-S1))
+            .rounded(px(R1))
+            .when(focused, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .inset(px(-2.))
+                        .rounded(px(R1 + 2.))
+                        .border_2()
+                        .border_color(c.ink),
+                )
+            })
+            .id(key)
+            .when(!focused, |d| d.hover(move |s| s.bg(c.muted)))
+            .capture_key_down(cx.listener(move |a, e: &KeyDownEvent, w, cx| {
+                if input.read(cx).is_composing() {
+                    return;
+                }
+                let key = e.keystroke.key.as_str();
+                let leave = key == "escape"
+                    || key == "enter"
+                        && (!multiline
+                            || e.keystroke.modifiers.platform
+                            || e.keystroke.modifiers.control);
+                if !leave {
+                    return;
+                }
+                if key == "escape"
+                    && let Some(editor) = a.view.product.issue.edits.get(multiline)
+                {
+                    editor.dirty = false;
+                    input.update(cx, |state, cx| state.set_value(editor.saved.clone(), w, cx));
+                }
+                cx.stop_propagation();
+                w.prevent_default();
+                a.focus.focus(w, cx);
+                cx.notify();
+            }))
+            .child(editor.measure(
+                "v-edit",
+                Some(if text.is_empty() {
+                    placeholder.into()
+                } else {
+                    text
+                }),
+                None,
+            ));
+        outer
+            .child(field)
+            .when_some(f.problem.as_ref(), |d, message| {
+                d.child(self.issue_problem(key, message))
+            })
+            .probe(name)
+    }
+
+    fn choice(
+        &self,
+        field: &Field<String>,
+        key: &'static str,
+        narrow: bool,
+        cx: &Cx,
+    ) -> AnyElement {
+        let c = self.palette();
+        let state = key == "status";
+        let display = |v: &str| {
+            if state {
+                status_label(self.ko, v)
+            } else {
+                priority(self.ko, v)
+            }
+        };
+        if !field.on_change {
+            return value()
+                .when(state, |d| d.child(status(&field.value, c, false)))
+                .words("v-value", display(&field.value));
+        }
+        let options = if state {
+            ["open", "in_progress", "in_review", "done", "canceled"]
+        } else {
+            ["none", "urgent", "high", "medium", "low"]
+        };
+        let opened = choice_context(self.auth.generation, &self.view);
+        let handle = cx.listener(move |a, next: &SharedString, _, cx| {
+            if choice_context(a.auth.generation, &a.view) == opened {
+                a.change_field(key, json!(next.as_ref()), cx)
+            }
+        });
+        let mut select = Select::new(key, self.stack.clone())
+            .size(if narrow {
+                ControlSize::Default
+            } else {
+                ControlSize::Sm
+            })
+            .theme(self.theme())
+            .disabled(self.busy)
+            .value(field.value.clone())
+            .on_change(move |v, w, cx| handle(&v, w, cx));
+        for option in options {
+            select = select.option(option, display(option));
+        }
+        let control = div()
+            .w_full()
+            .rounded_full()
+            .id(SharedString::from(format!("property-{key}")))
+            .role(Role::Group)
+            .aria_label(if state {
+                self.tr("Status", "상태")
+            } else {
+                self.tr("Priority", "우선순위")
+            })
+            .child(select)
+            .probe("v-choice");
+        col()
+            .child(control)
+            .when_some(field.problem.as_ref(), |d, problem| {
+                d.child(self.issue_problem(key, problem))
+            })
+            .into_any_element()
+    }
+
+    fn labels(&mut self, l: &Labels, w: &mut Window, cx: &mut Cx) -> AnyElement {
+        let c = self.palette();
+        let field = &l.field;
+        let mut tags = row().gap(px(6.)).flex_wrap().py(px(S1)).px(px(S2));
+        for name in &field.value {
+            tags = tags.child(
+                div()
+                    .py(px(2.))
+                    .px(px(10.))
+                    .ty(QUIET)
+                    .bg(c.muted)
+                    .rounded(px(PILL))
+                    .words("v-tag", name.clone()),
+            );
+        }
+        if !field.on_change && field.value.is_empty() {
+            tags = tags.child(self.tr("None", "없음"));
+        }
+        let label = self.tr("New label", "새 라벨");
+        if field.on_change && self.view.product.issue.edits.label.is_none() {
+            let mut menu = DropdownMenu::new("change-labels", self.stack.clone())
+                .variant(ButtonVariant::Ghost)
+                .size(icon_size(w))
+                .theme(self.theme())
+                .disabled(self.busy)
+                .label("+");
+            let mut all = std::collections::HashSet::new();
+            for name in l.known.iter().chain(&field.value) {
+                if !all.insert(name) {
+                    continue;
+                }
+                let mut next = field.value.clone();
+                let selected = next.contains(name);
+                if selected {
+                    next.retain(|s| s != name);
+                } else {
+                    next.push(name.clone());
+                }
+                menu = menu.item(
+                    if selected {
+                        format!("✓ {name}")
+                    } else {
+                        name.clone()
+                    },
+                    Self::action(cx, move |a, _, cx| {
+                        a.change_field("labels", json!(next), cx)
+                    }),
+                );
+            }
+            menu = menu.item(
+                label,
+                Self::action(cx, move |a, w, cx| {
+                    let input = cx.new(|cx| InputState::new(w, cx).placeholder(label));
+                    input.read(cx).focus_handle(cx).focus(w, cx);
+                    a.view.product.issue.edits.label = Some(input);
+                }),
+            );
+            tags = tags.child(
+                div()
+                    .flex_none()
+                    .rounded_full()
+                    .id("labels-menu")
+                    .role(Role::Group)
+                    .aria_label(self.tr("Change labels", "라벨 바꾸기"))
+                    .child(menu)
+                    .probe("dropdown-menu-trigger"),
+            );
+        }
+        let mut out = col().child(tags.probe("v-tags"));
+        if let Some(input) = self.view.product.issue.edits.label.clone() {
+            let values = field.value.clone();
+            let submit = move |a: &mut Desktop, cx: &mut Cx| {
+                if a.busy {
+                    return;
+                }
+                if let Some(input) = a.view.product.issue.edits.label.take() {
+                    let name = input.read(cx).value().trim().to_owned();
+                    if !name.is_empty() && !values.contains(&name) {
+                        let mut next = values.clone();
+                        next.push(name);
+                        a.change_field("labels", json!(next), cx);
+                    }
+                }
+                cx.notify();
+            };
+            let click = submit.clone();
+            let add = Button::new("add-label")
+                .size(small_size(w))
+                .label(self.tr("Add", "더하기"))
+                .disabled(self.busy)
+                .on_click(cx.listener(move |a, _, _, cx| click(a, cx)));
+            let text = input.read(cx).value();
+            let editor = Input::new(&input)
+                .appearance(false)
+                .bordered(false)
+                .aria_label(label)
+                .disabled(self.busy)
+                .ty(if phone(w) { (16., 20., 400.) } else { QUIET })
+                .h(px(if phone(w) { 44. } else { 32. }))
+                .rounded(px(PILL))
+                .border_1()
+                .border_color(c.line);
+            let form = row()
+                .px(px(S2))
+                .pb(px(S2))
+                .capture_key_down(cx.listener(move |a, e: &KeyDownEvent, w, cx| {
+                    if input.read(cx).is_composing() {
+                        return;
+                    }
+                    match e.keystroke.key.as_str() {
+                        "escape" => {
+                            a.view.product.issue.edits.label = None;
+                            cx.notify();
+                        }
+                        "enter" => submit(a, cx),
+                        _ => return,
+                    }
+                    cx.stop_propagation();
+                    w.prevent_default();
+                }))
+                .child(div().flex_1().min_w_0().child(editor.measure(
+                    "input",
+                    Some(if text.is_empty() { label.into() } else { text }),
+                    None,
+                )))
+                .child(control(add, self.theme(), ButtonVariant::Outline, "button"))
+                .probe("v-new-label");
+            out = out.child(form);
+        }
+        out.when_some(field.problem.as_ref(), |d, problem| {
+            d.child(self.issue_problem("labels", problem))
+        })
+        .into_any_element()
+    }
+
+    pub(super) fn property_list(
+        &mut self,
+        p: &Properties,
+        w: &mut Window,
+        cx: &mut Cx,
+    ) -> Vec<AnyElement> {
+        let narrow = phone(w);
+        let c = self.palette();
+        let mut dl = col().flex_none().child(prop(
+            self.tr("Status", "상태"),
+            self.choice(&p.status, "status", narrow, cx),
+            c,
+            narrow,
+        ));
+        if let Some(priority) = &p.priority {
+            dl = dl.child(prop(
+                self.tr("Priority", "우선순위"),
+                self.choice(priority, "priority", narrow, cx),
+                c,
+                narrow,
+            ));
+        }
+        let worker = if let Some(person) = &p.worker {
+            value()
+                .child(avatar(person, 22., c))
+                .child(person.name.clone())
+                .probe("v-value")
+        } else {
+            value().words("v-value", self.tr("Nobody yet", "아직 없음"))
+        };
+        dl = dl.child(prop(self.tr("Worker", "작업자"), worker, c, narrow));
+        if let Some(labels) = &p.labels {
+            dl = dl.child(prop(
+                self.tr("Labels", "라벨"),
+                self.labels(labels, w, cx),
+                c,
+                narrow,
+            ));
+        }
+        let room = link(
+            value().underline().text_decoration_color(c.line),
+            &p.room.href,
+            "property-room",
+            cx,
+        )
+        .hover(|s| s.underline())
+        .when(narrow, |d| {
+            d.min_h(px(44.))
+                .min_w(px(44.))
+                .justify_center()
+                .self_start()
+        })
+        .child(p.room.name.clone())
+        .probe("v-value");
+        dl = dl.child(prop(self.tr("Room", "대화방"), room, c, narrow));
+        for fact in &p.facts {
+            dl = dl.child(prop(
+                &fact.label,
+                value().child(fact.value.clone()).probe("v-value"),
+                c,
+                narrow,
+            ));
+        }
+        let mut content = vec![dl.probe("v-props")];
+        if let Some(related) = &p.related
+            && (!related.items.is_empty() || related.on_add)
+        {
+            let mut header = row().child(
+                div()
+                    .flex_1()
+                    .pr(px(S3))
+                    .pb(px(S1))
+                    .ty(TINY)
+                    .text_color(c.sub)
+                    .words("h3", self.tr("Related issues", "관련 이슈")),
+            );
+            if related.on_add {
+                let btn = Button::new("add-related")
+                    .theme(self.theme())
+                    .variant(ButtonVariant::Ghost)
+                    .size(icon_size(w))
+                    .icon(icon(icons::PLUS, 16., c.sub))
+                    .aria_label(self.tr("Add a related issue", "관련 이슈 더하기"))
+                    .on_click(
+                        cx.listener(|a, _, _, cx| a.change_field("add_related", json!(null), cx)),
+                    );
+                header = header.child(div().flex_none().rounded_full().child(btn).probe("button"));
+            }
+            let mut section = col().flex_none().child(header.probe("v-line"));
+            for i in &related.items {
+                let mut line = row().child(issue_link(i, "related", c, cx));
+                if related.on_remove {
+                    let id = i.id.clone();
+                    let label = if self.ko {
+                        format!("관련 이슈에서 #{} 빼기", i.number)
+                    } else {
+                        format!("Remove #{} from related issues", i.number)
+                    };
+                    let remove = Button::new(SharedString::from(format!("remove-{id}")))
+                        .theme(self.theme())
+                        .variant(ButtonVariant::Ghost)
+                        .size(icon_size(w))
+                        .icon(icon(icons::X, 16., c.sub))
+                        .aria_label(label)
+                        .on_click(cx.listener(move |a, _, _, cx| {
+                            a.change_field("remove_related", json!(id), cx)
+                        }));
+                    line = line.child(
+                        div()
+                            .flex_none()
+                            .rounded_full()
+                            .child(remove)
+                            .probe("button"),
+                    );
+                }
+                section = section.child(line.probe("v-line"));
+            }
+            content.push(section.probe("v-related"));
+        }
+        content
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{choice_context, single_line};
+
+    #[test]
+    fn an_open_status_menu_cannot_finish_a_newer_review() {
+        #[derive(serde::Deserialize)]
+        struct Sample {
+            issues: Vec<akaito_desktop::model::Detail>,
+        }
+        let sample: Sample = serde_json::from_str(include_str!("adapt/sample.json")).unwrap();
+        let detail = sample
+            .issues
+            .into_iter()
+            .find(|d| d.issue.status == "in_review" && d.issue.latest_run.is_some())
+            .unwrap();
+        let mut view = crate::WorkspaceView::default();
+        let id = detail.issue.id;
+        view.route.issue = Some(id);
+        view.data.details.insert(id, detail);
+        let menu = choice_context(1, &view);
+        assert!(menu == choice_context(1, &view));
+        assert!(menu != choice_context(2, &view));
+        view.data
+            .details
+            .get_mut(&id)
+            .unwrap()
+            .issue
+            .latest_run
+            .as_mut()
+            .unwrap()
+            .id = uuid::Uuid::new_v4();
+        assert!(menu != choice_context(1, &view));
+    }
+    #[test]
+    fn title_discards_line_breaks_but_keeps_other_whitespace() {
+        assert_eq!(single_line("hello\r\n\n한  글"), "hello 한  글");
+    }
+}

@@ -5,14 +5,13 @@ use akaito_desktop::{
 use std::sync::mpsc::{Receiver, Sender};
 mod logo;
 mod motion;
+mod product;
 #[cfg(feature = "specimen")]
 mod specimen;
 mod views;
 
 use akaito_desktop::{Error, Index, Owner, Progress, Result, Session, model::*};
-use charlotte_gpui::{
-    InputState, OverlayHost, OverlayStack, Root, TextareaState, Theme, labs::ChatScrollHandle,
-};
+use charlotte_gpui::{InputState, OverlayHost, OverlayStack, Root, TextareaState, Theme};
 use gpui::{prelude::*, *};
 use gpui_component::ThemeMode;
 use serde_json::{Value, json};
@@ -29,9 +28,10 @@ type Cx<'a> = Context<'a, Desktop>;
 enum Page {
     #[default]
     Home,
-    Board,
+    Activity,
     Machines,
-    Inbox,
+    Welcome,
+    Log,
     All,
     NewIssue,
     Department,
@@ -45,66 +45,104 @@ struct Route {
     page: Page,
 }
 
+type Depth = HashMap<(Uuid, Option<Stream>, String), u8>;
 #[derive(Default, PartialEq)]
 struct Data {
     index: Index,
-    home: Option<Home>,
-    detail: Option<Detail>,
+    homes: HashMap<Uuid, Home>,
+    details: HashMap<Uuid, Detail>,
+    comments: Option<Detail>,
     progress: HashMap<Uuid, Progress>,
 }
-
 impl Data {
     fn load(
         owner: Owner,
         route: Route,
-        depth: HashMap<Uuid, u8>,
+        depth: Depth,
         expanded: HashSet<Uuid>,
         mut previous: HashMap<Uuid, Progress>,
+        waiting_page: usize,
     ) -> Result<Self> {
-        let index = owner.index()?;
-        let mut home = match route.department {
-            Some(dep) if matches!(route.page, Page::Home | Page::Board) => Some(owner.home(dep)?),
-            _ => None,
+        let mut data = Self {
+            index: owner.index()?,
+            ..Default::default()
         };
-        let mut detail = match (route.department, route.issue) {
-            (Some(dep), Some(issue)) => Some(owner.detail(dep, issue)?),
-            _ => None,
-        };
-        let mut progress = HashMap::new();
-        for (id, issue, thread) in home
-            .as_mut()
-            .map(|h| (h.department.id, false, &mut h.thread))
-            .into_iter()
-            .chain(detail.as_mut().map(|d| (d.issue.id, true, &mut d.thread)))
+        if let Some(dep) = route.department
+            && route.page == Page::Home
         {
-            for _ in 0..*depth.get(&id).unwrap_or(&0) {
-                if !has_older(thread) {
-                    break;
-                }
-                owner.older(id, issue, thread)?;
+            data.homes.insert(dep, owner.home(dep)?);
+        }
+        if let (Some(dep), Some(issue)) = (route.department, route.issue) {
+            data.details
+                .insert(issue, owner.detail_stream(dep, issue, Stream::Log)?);
+            if matches!(route.page, Page::Activity | Page::Log) {
+                data.comments = Some(owner.detail_stream(dep, issue, Stream::Comments)?);
             }
-            for (n, run) in thread.attempts.items.iter().rev().enumerate() {
-                if n == 0 || run.active() || expanded.contains(&run.id) {
-                    progress.insert(
-                        run.id,
-                        owner.progress(run.id, previous.remove(&run.id).unwrap_or_default())?,
-                    );
+        }
+        // Verify the senders of requests on this page against their conversations.
+        if matches!(route.page, Page::All | Page::Home) {
+            for (dept, issue) in data.index.waiting_lookups(route.department, waiting_page) {
+                if let Some(id) = issue {
+                    if let std::collections::hash_map::Entry::Vacant(entry) = data.details.entry(id)
+                    {
+                        entry.insert(owner.detail_stream(dept, id, Stream::Log)?);
+                    }
+                } else if let std::collections::hash_map::Entry::Vacant(entry) =
+                    data.homes.entry(dept)
+                {
+                    entry.insert(owner.home(dept)?);
                 }
             }
         }
-        Ok(Self {
-            index,
-            home,
-            detail,
-            progress,
-        })
+        for (id, stream, thread) in data
+            .homes
+            .values_mut()
+            .map(|h| (h.department.id, None, &mut h.thread))
+            .chain(
+                data.details
+                    .values_mut()
+                    .map(|d| (d.issue.id, Some(Stream::Log), &mut d.thread)),
+            )
+            .chain(
+                data.comments
+                    .iter_mut()
+                    .map(|d| (d.issue.id, Some(Stream::Comments), &mut d.thread)),
+            )
+        {
+            for ((target, channel, key), pages) in &depth {
+                if (*target, *channel) == (id, stream) {
+                    for _ in 0..*pages {
+                        owner.older_page(id, stream, key, thread)?;
+                    }
+                }
+            }
+            if stream == Some(Stream::Comments) {
+                continue;
+            }
+            for (n, run) in thread.attempts.items.iter().rev().enumerate() {
+                if n == 0 || run.active() || expanded.contains(&run.id) {
+                    data.progress.insert(
+                        run.id,
+                        owner.progress(run.id, previous.remove(&run.id).unwrap_or_default())?,
+                    );
+                } else if let Some(p) = previous.remove(&run.id)
+                    && p.keep_approvals()
+                {
+                    data.progress.insert(run.id, p);
+                }
+            }
+        }
+        for run in data
+            .details
+            .values()
+            .filter_map(|d| d.issue.latest_run.as_ref())
+        {
+            if let std::collections::hash_map::Entry::Vacant(entry) = data.progress.entry(run.id) {
+                entry.insert(owner.progress(run.id, previous.remove(&run.id).unwrap_or_default())?);
+            }
+        }
+        Ok(data)
     }
-}
-
-fn has_older(t: &Thread) -> bool {
-    t.messages.next_before.is_some()
-        || t.attempts.next_before.is_some()
-        || t.activity.next_before.is_some()
 }
 
 fn now() -> i64 {
@@ -116,19 +154,30 @@ fn now() -> i64 {
 
 #[derive(Default)]
 struct WorkspaceView {
+    product: product::State,
     client: Option<Owner>,
     route: Route,
     history: Vec<Route>,
     data: Data,
+    calls: Option<CallHistory>,
+    calls_error: bool,
+    calls_unavailable: bool,
+    calls_at: Option<Instant>,
+    calls_task: Option<Task<()>>,
+    older_calls: bool,
     ready: bool,
+    depth: Depth,
     expanded: HashSet<Uuid>,
-    depth: HashMap<Uuid, u8>,
-    sending: Option<(Uuid, SharedString)>,
-    drafts: HashMap<Uuid, Entity<TextareaState>>,
-    scrolls: HashMap<Uuid, ChatScrollHandle>,
+    sending: Option<(Uuid, String, Entity<TextareaState>, SharedString)>,
+    held: HashSet<(Uuid, Stream)>,
+    receipts: HashMap<Uuid, Approval>,
     pending: HashMap<String, Uuid>,
+    revision: u64,
     decisions: HashMap<Uuid, bool>,
     pairing: Option<Pairing>,
+    pairing_flow: views::machines::PairingFlow,
+    issue_invalid: Option<&'static str>,
+    settings: views::settings::Settings,
     repository: Option<Uuid>,
     runtime: String,
     motion: motion::Motion,
@@ -210,7 +259,6 @@ struct Desktop {
     working: Option<String>,
     ko: bool,
     dark: bool,
-    drawer: bool,
     busy: bool,
     refreshing: bool,
     refresh_at: Instant,
@@ -235,7 +283,7 @@ impl Desktop {
                     .timer(Duration::from_millis(150))
                     .await;
                 if this
-                    .update_in(cx, |app, window, cx| {
+                    .update_in(cx, |app, _, cx| {
                         if let Some(events) = &events {
                             app.storage_events(events, cx);
                         }
@@ -244,18 +292,12 @@ impl Desktop {
                             app.failure(Error::Ended);
                             cx.notify();
                         }
-                        if app
-                            .view
-                            .pairing
-                            .as_ref()
-                            .is_some_and(|p| p.expires_at <= now())
-                        {
-                            app.view.pairing = None;
-                            cx.notify();
-                        }
-                        if window.is_window_active() && app.refresh_at <= Instant::now() {
+                        app.update_pairing(cx);
+                        // Also without focus: the window may stand beside another one.
+                        if app.refresh_at <= Instant::now() {
                             app.refresh(cx);
                         }
+                        app.refresh_calls(cx);
                     })
                     .is_err()
                 {
@@ -280,7 +322,6 @@ impl Desktop {
             working: None,
             ko,
             dark,
-            drawer: false,
             busy: false,
             refreshing: false,
             refresh_at: Instant::now(),
@@ -322,7 +363,6 @@ impl Desktop {
         self.fields.clear();
         self.description = None;
         self.working = None;
-        self.drawer = false;
         self.busy = false;
         self.refreshing = false;
         self.error = None;
@@ -347,6 +387,7 @@ impl Desktop {
         self.error = None;
         self.notice = None;
         self.busy = true;
+        self.view.revision = self.view.revision.wrapping_add(1);
         let generation = self.auth.generation;
         let task = cx.background_executor().spawn(async move { work() });
         cx.spawn(async move |this, cx| {
@@ -358,12 +399,9 @@ impl Desktop {
                 app.busy = false;
                 app.working = None;
                 match result {
-                    Ok(value) => {
-                        app.view.sending = None;
-                        apply(app, value, w, cx)
-                    }
+                    Ok(value) => apply(app, value, w, cx),
                     Err(error) => {
-                        app.restore_draft(w, cx);
+                        app.view.sending = None;
                         app.failure(error)
                     }
                 }
@@ -372,6 +410,61 @@ impl Desktop {
             });
         })
         .detach();
+    }
+    // Calls poll independently. A missing route on older servers or an
+    // error on this stream must not disable the rest of the conversation.
+    fn refresh_calls(&mut self, cx: &mut Cx) {
+        let v = &mut self.view;
+        let Some(dept) = v.route.department else {
+            return;
+        };
+        if v.route.page != Page::Home
+            || v.calls_unavailable
+            || v.calls_task.is_some()
+            || v.calls_at.is_some_and(|due| due > Instant::now())
+        {
+            return;
+        }
+        let Some(owner) = v.client.clone() else {
+            return;
+        };
+        let generation = self.auth.generation;
+        let older = v.older_calls;
+        let previous = v.calls.clone();
+        let task = cx
+            .background_executor()
+            .spawn(async move { owner.calls(dept, previous.as_ref(), older) });
+        v.calls_task = Some(cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |app, cx| {
+                let Some(result) = app.auth.current(generation, result) else {
+                    return;
+                };
+                let view = &mut app.view;
+                if view.route.page != Page::Home || view.route.department != Some(dept) {
+                    return;
+                }
+                view.calls_task = None;
+                if older {
+                    view.older_calls = false;
+                }
+                view.calls_at =
+                    (!view.older_calls).then(|| Instant::now() + Duration::from_millis(1200));
+                match result {
+                    Err(Error::Ended) => app.failure(Error::Ended),
+                    Err(_) => view.calls_error = true,
+                    Ok(data) => {
+                        view.calls_unavailable = data.is_none();
+                        if !older && !view.calls_error && data == view.calls {
+                            return;
+                        }
+                        view.calls = data;
+                        view.calls_error = false;
+                    }
+                }
+                cx.notify();
+            });
+        }));
     }
     fn refresh(&mut self, cx: &mut Cx) {
         if self.refreshing || self.busy {
@@ -383,12 +476,15 @@ impl Desktop {
         self.refreshing = true;
         let route = self.view.route;
         let generation = self.auth.generation;
+        let revision = self.view.revision;
         let depth = self.view.depth.clone();
         let expanded = self.view.expanded.clone();
+        let depth_before = depth.clone();
         let previous = self.view.data.progress.clone();
+        let page = self.view.product.waiting_page;
         let task = cx
             .background_executor()
-            .spawn(async move { Data::load(owner, route, depth, expanded, previous) });
+            .spawn(async move { Data::load(owner, route, depth, expanded, previous, page) });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |app, cx| {
@@ -396,7 +492,13 @@ impl Desktop {
                     return;
                 };
                 app.refreshing = false;
-                if (route != app.view.route || app.busy) && !matches!(result, Err(Error::Ended)) {
+                if (route != app.view.route
+                    || app.busy
+                    || revision != app.view.revision
+                    || page != app.view.product.waiting_page
+                    || app.view.depth != depth_before)
+                    && !matches!(result, Err(Error::Ended))
+                {
                     return;
                 }
                 match result {
@@ -407,34 +509,42 @@ impl Desktop {
                     }
                     Ok(data) => {
                         let view = &mut app.view;
-                        let active =
-                            data.progress.values().any(|p| p.more)
-                                || data.home.as_ref().is_some_and(|h| {
-                                    h.thread.attempts.items.iter().any(Run::active)
-                                })
-                                || data.detail.as_ref().is_some_and(|d| {
-                                    d.thread.attempts.items.iter().any(Run::active)
-                                });
-                        app.refresh_at =
-                            Instant::now() + Duration::from_millis(if active { 450 } else { 1100 });
+                        let more = data.progress.values().any(|p| p.more);
+                        let active = data
+                            .homes
+                            .values()
+                            .any(|h| h.thread.attempts.items.iter().any(Run::active))
+                            || data
+                                .details
+                                .values()
+                                .any(|d| d.thread.attempts.items.iter().any(Run::active));
+                        app.refresh_at = Instant::now()
+                            + Duration::from_millis(if more {
+                                150
+                            } else if active {
+                                450
+                            } else {
+                                1200
+                            });
                         // Polling an unchanged workspace must not wake a still window.
-                        if app.poll_error.take().is_none() && view.ready && data == view.data {
+                        if app.poll_error.take().is_none()
+                            && view.ready
+                            && data == view.data
+                            && data.index.approvals.is_empty()
+                            && !data
+                                .progress
+                                .values()
+                                .any(|p| p.approvals.iter().any(Approval::awaiting_response))
+                        {
                             return;
                         }
-                        if data
-                            .index
-                            .machines
-                            .iter()
-                            .any(|m| !view.data.index.machines.iter().any(|old| old.id == m.id))
-                        {
-                            view.pairing = None;
-                        }
-                        view.motion.approvals(&view.data.progress, &data.progress);
                         if !view.ready && route == Route::default() {
                             if let Some(first) = data.index.departments.first() {
-                                view.route.department = Some(first.id);
+                                if !view.product.phone {
+                                    view.route.department = Some(first.id);
+                                }
                             } else {
-                                view.route.page = Page::Machines
+                                view.route.page = Page::Welcome
                             }
                             app.refresh_at = Instant::now();
                         }
@@ -457,29 +567,51 @@ impl Desktop {
         self.show(route);
     }
     fn show(&mut self, route: Route) {
+        if self.view.route.page != route.page {
+            self.view.product.waiting_page = 1;
+            self.view.product.by_room = None;
+            self.view.product.details = false;
+        }
+        if self.view.route.issue != route.issue || self.view.route.page != route.page {
+            self.view.product.reset_issue();
+        }
         if self.view.route.issue != route.issue {
-            self.view.data.detail = None;
+            self.view.data.comments = None;
+            self.view.product.details = false;
+        }
+        if self.view.route.department != route.department || route.page != Page::Home {
+            self.view.calls_task = None;
+            self.view.calls_at = None;
+            self.view.calls = None;
+            self.view.calls_error = false;
+            self.view.calls_unavailable = false;
+            self.view.older_calls = false;
         }
         if self.view.route.department != route.department {
-            self.view.data.home = None;
+            self.view.product.reset_room();
         }
-        self.view
-            .motion
-            .navigate(self.view.route.issue, route.issue);
+        if !matches!(route.page, Page::Edit | Page::Department) {
+            self.view.settings.key = None;
+        }
         self.view.route = route;
         #[cfg(feature = "specimen")]
         specimen::detail(self);
         self.view.pairing = None;
-        self.drawer = false;
+        self.view.pairing_flow = Default::default();
         self.error = None;
         self.notice = None;
         self.poll_error = None;
         self.refresh_at = Instant::now();
     }
     fn back(&mut self) {
-        if self.drawer {
-            self.drawer = false;
-        } else if let Some(route) = self.view.history.pop() {
+        if self.view.route.page == Page::NewIssue && self.busy {
+            return;
+        }
+        if self.view.product.details {
+            self.view.product.details = false;
+            return;
+        }
+        if let Some(route) = self.view.history.pop() {
             self.show(route);
         }
     }
@@ -574,6 +706,9 @@ impl Desktop {
             .detach();
     }
     fn submit(&mut self, body: Value, cx: &mut Cx) {
+        self.submit_action(body, None, cx)
+    }
+    fn submit_action(&mut self, body: Value, open_after_start: Option<Uuid>, cx: &mut Cx) {
         if self.busy {
             return;
         }
@@ -594,13 +729,50 @@ impl Desktop {
         let sent = body.clone();
         self.task(
             cx,
-            move || owner.action(key, &sent),
-            move |app, receipt, _, _| {
+            move || Ok(owner.action(key, &sent)),
+            move |app, result, w, cx| {
+                let receipt = match result {
+                    Ok(receipt) => receipt,
+                    Err(error) => {
+                        if error.rejected() {
+                            app.view.pending.remove(&payload);
+                        }
+                        app.view.sending = None;
+                        app.failure(error);
+                        return;
+                    }
+                };
+                if let Some((_, _, field, text)) = app.view.sending.take()
+                    && receipt.message_id.is_some()
+                    && field.read(cx).value(cx) == text
+                    && !field.read(cx).is_composing(cx)
+                {
+                    field.update(cx, |f, cx| f.set_value("", w, cx));
+                }
                 app.view.pending.remove(&payload);
+                if body.get("origin_message_id").is_some() {
+                    if let Some(id) = receipt.issue_id {
+                        app.submit_action(
+                            json!({"action":"start_issue","issue_id":id}),
+                            (app.view.route == route).then_some(id),
+                            cx,
+                        );
+                    }
+                    return;
+                }
+                if let Some(id) = open_after_start
+                    && app.view.route == route
+                {
+                    app.navigate(Route {
+                        department: Some(receipt.department_id),
+                        issue: Some(id),
+                        page: Page::Home,
+                    });
+                }
                 if app.view.route == route
                     && matches!(
                         body["action"].as_str(),
-                        Some("create_issue" | "create_department" | "update_department")
+                        Some("create_issue" | "create_department" | "save_department")
                     )
                 {
                     app.fields.clear();
@@ -608,47 +780,18 @@ impl Desktop {
                     app.show(Route {
                         department: Some(receipt.department_id),
                         issue: receipt.issue_id,
-                        page: Page::Home,
+                        page: if route.page == Page::NewIssue
+                            && !app.view.history.last().is_some_and(|r| {
+                                r.page == Page::Home && r.department == Some(receipt.department_id)
+                            }) {
+                            Page::Activity
+                        } else {
+                            Page::Home
+                        },
                     });
                 }
             },
         );
-    }
-    fn send(&mut self, id: Uuid, issue: bool, text: SharedString, w: &mut Window, cx: &mut Cx) {
-        #[cfg(feature = "specimen")]
-        if self.view.client.is_none() {
-            specimen::send(self, issue, &text);
-            cx.notify();
-            return;
-        }
-        self.view.sending = Some((id, text.clone()));
-        self.submit(
-            if issue {
-                json!({"action":"comment","issue_id":id,"body":text.as_ref()})
-            } else {
-                json!({"action":"chat","department_id":id,"body":text.as_ref()})
-            },
-            cx,
-        );
-        if !self.busy {
-            self.restore_draft(w, cx);
-        }
-        cx.notify();
-    }
-    fn restore_draft(&mut self, w: &mut Window, cx: &mut Cx) {
-        if let Some((id, text)) = self.view.sending.take()
-            && let Some(draft) = self.view.drafts.get(&id)
-        {
-            draft.update(cx, |field, cx| {
-                let next = field.value(cx);
-                let value = if next.is_empty() {
-                    text
-                } else {
-                    format!("{text}\n{next}").into()
-                };
-                field.set_value(value, w, cx);
-            });
-        }
     }
     fn decide(&mut self, id: Uuid, allow: bool, cx: &mut Cx) {
         if self.busy
@@ -667,12 +810,45 @@ impl Desktop {
         let Some(owner) = self.view.client.clone() else {
             return;
         };
+        let Some(request) = self.view.data.approval(id).cloned() else {
+            return;
+        };
         self.view.decisions.insert(id, allow);
         self.task(
             cx,
-            move || owner.decide(id, allow),
-            move |app, approval, _, _| {
+            move || Ok(owner.decide(id, allow)),
+            move |app, result, _, _| {
+                let approval = match result {
+                    Ok(a)
+                        if a.run_id == request.run_id
+                            && a.actor_id == request.actor_id
+                            && a.department_id == request.department_id
+                            && a.issue_id == request.issue_id
+                            && a.kind == request.kind
+                            && a.summary == request.summary
+                            && a.expires_at == request.expires_at =>
+                    {
+                        a
+                    }
+                    Ok(_) => {
+                        app.failure(Error::Invalid);
+                        return;
+                    }
+                    Err(error) => {
+                        if error.rejected() {
+                            app.view.decisions.remove(&id);
+                        }
+                        app.failure(error);
+                        return;
+                    }
+                };
                 app.view.decisions.remove(&id);
+                if app.view.receipts.len() >= 300 {
+                    app.view
+                        .receipts
+                        .retain(|id, _| app.view.data.index.approvals.iter().any(|a| a.id == *id));
+                }
+                app.view.receipts.insert(id, approval.clone());
                 for p in app.view.data.progress.values_mut() {
                     if let Some(item) = p.approvals.iter_mut().find(|a| a.id == id) {
                         *item = approval.clone();
@@ -705,6 +881,12 @@ fn main() {
     let (storage, handle) = worker.map(|(tx, rx, h)| ((tx, rx), h)).unzip();
     gpui_platform::application().run(move |cx| {
         charlotte_gpui::init(cx);
+        product::bind_mentions(cx);
+        akaito_desktop::tokens::install_fonts(cx);
+        #[cfg(feature = "specimen")]
+        if product::reference::run(cx) {
+            return;
+        }
         let reduced = std::process::Command::new("gsettings")
             .args(["get", "org.gnome.desktop.interface", "enable-animations"])
             .output()

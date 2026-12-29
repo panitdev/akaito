@@ -50,14 +50,20 @@ pub fn install(mut app: Desktop, window: &mut Window, cx: &mut Cx) -> Desktop {
         run_limit: 2,
         active_runs: 1,
         name_overridden: false,
+        coordinator_config: None,
     };
     view.data.index.departments.push(department.clone());
     view.data.index.machines.push(Machine {
+        last_seen_at: None,
         id: department.repository.daemon_id,
         name: "Laptop".into(),
         status: "online".into(),
         runtimes: vec!["fake".into()],
-        repositories: vec![],
+        repositories: vec![Repo {
+            id: department.repository.id,
+            name: department.repository.name.clone(),
+            default_branch: None,
+        }],
         repositories_next_before: None,
     });
     view.data.index.issues.push(Issue {
@@ -72,6 +78,8 @@ pub fn install(mut app: Desktop, window: &mut Window, cx: &mut Cx) -> Desktop {
         worker: None,
         latest_run: None,
         origin_message_id: None,
+        run_id: None,
+        updated_at: 100,
     });
     let mut thread = thread();
     thread.attempts.items.push(Run {
@@ -80,6 +88,9 @@ pub fn install(mut app: Desktop, window: &mut Window, cx: &mut Cx) -> Desktop {
         initiated_by: human(),
         status: "running".into(),
         created_at: 100,
+        origin_message_id: None,
+        started_at: Some(100),
+        ended_at: None,
     });
     thread.messages.items.push(Message {
         id: Uuid::new_v4(),
@@ -88,9 +99,16 @@ pub fn install(mut app: Desktop, window: &mut Window, cx: &mut Cx) -> Desktop {
         created_at: 101,
         delivery: "none".into(),
         mentions: vec![],
+        addressed_to: vec![],
         linked_issue_id: None,
         source_worker_name: None,
         source_status: None,
+        initiated_by: Some(human()),
+        run_id: None,
+        source_run_id: None,
+        delivery_run_id: None,
+        kind: "comment".into(),
+        stream: None,
     });
     let progress = view.data.progress.entry(RUN).or_default();
     for seq in 1..=12 {
@@ -107,20 +125,31 @@ pub fn install(mut app: Desktop, window: &mut Window, cx: &mut Cx) -> Desktop {
             text: "Checked. ".into(),
         },
     });
-    view.data.home = Some(Home { department, thread });
+    view.data.homes.insert(
+        DEPT,
+        Home {
+            department,
+            thread,
+            pending_wakeup: None,
+            last_wakeup: None,
+        },
+    );
     app
 }
 
 pub fn detail(app: &mut Desktop) {
-    if app.view.route.issue == Some(ISSUE) {
+    if app.view.route.issue == Some(ISSUE) && !app.view.data.details.contains_key(&ISSUE) {
         let data = &mut app.view.data;
-        data.detail = Some(Detail {
-            issue: data.index.issues[0].clone(),
-            body: "Check the columns and header.".into(),
-            repository: data.index.departments[0].repository.clone(),
-            branch: None,
-            thread: thread(),
-        });
+        data.details.insert(
+            ISSUE,
+            Detail {
+                issue: data.index.issues[0].clone(),
+                body: "Check the columns and header.".into(),
+                repository: data.index.departments[0].repository.clone(),
+                branch: None,
+                thread: thread(),
+            },
+        );
     }
 }
 
@@ -130,9 +159,9 @@ pub fn send(app: &mut Desktop, issue: bool, text: &str) {
     }
     let view = &mut app.view;
     let thread = if issue {
-        &mut view.data.detail.as_mut().unwrap().thread
+        &mut view.data.details.get_mut(&ISSUE).unwrap().thread
     } else {
-        &mut view.data.home.as_mut().unwrap().thread
+        &mut view.data.homes.get_mut(&DEPT).unwrap().thread
     };
     thread.messages.items.push(Message {
         id: Uuid::new_v4(),
@@ -141,15 +170,22 @@ pub fn send(app: &mut Desktop, issue: bool, text: &str) {
         created_at: 102,
         delivery: "none".into(),
         mentions: vec![],
+        addressed_to: vec![],
         linked_issue_id: None,
         source_worker_name: None,
         source_status: None,
+        initiated_by: Some(human()),
+        run_id: None,
+        source_run_id: None,
+        delivery_run_id: None,
+        kind: "comment".into(),
+        stream: None,
     });
 }
 
 pub fn key(app: &mut Desktop, key: &str, _w: &mut Window, cx: &mut Cx) -> bool {
     let view = &mut app.view;
-    let Some(home) = &mut view.data.home else {
+    let Some(home) = view.data.homes.get_mut(&DEPT) else {
         return false;
     };
     let progress = view.data.progress.get_mut(&RUN).unwrap();
@@ -170,7 +206,6 @@ pub fn key(app: &mut Desktop, key: &str, _w: &mut Window, cx: &mut Cx) -> bool {
             },
         }),
         "f5" => {
-            let old = view.data.progress.clone();
             let progress = view.data.progress.get_mut(&RUN).unwrap();
             let run = &mut home.thread.attempts.items[0];
             run.status = "waiting_approval".into();
@@ -183,11 +218,13 @@ pub fn key(app: &mut Desktop, key: &str, _w: &mut Window, cx: &mut Cx) -> bool {
                 summary: "Write export.csv".into(),
                 kind: "File".into(),
                 expires_at: now() + 60_000,
+                created_at: now(),
+                responded_at: None,
+                withdrawn_at: None,
                 decision: None,
                 decided_by: None,
                 allowed: None,
             });
-            view.motion.approvals(&old, &view.data.progress);
         }
         "f6" => {
             if let Some(request) = progress.approvals.first_mut() {
@@ -276,7 +313,7 @@ fn timing(window: &mut Window, cx: &mut Cx) {
                             .iter_recorded()
                             .map(|s| (s.value_iterated_to(), s.count_at_value()))
                             .collect();
-                        let draft = view.drafts.get(&DEPT).map(|editor| editor.read(cx));
+                        let draft = view.product.room_editor().map(|editor| editor.read(cx));
                         let sample = json!({
                             "composing":draft.is_some_and(|d| d.is_composing(cx)),
                             "draft":draft.map(|d|d.value(cx).to_string()),
@@ -293,12 +330,12 @@ fn timing(window: &mut Window, cx: &mut Cx) {
                             "intervals":intervals,
                             "issue":view.route.issue.is_some(),
                             "expanded":view.expanded.contains(&RUN),
-                            "messages":view.data.home.as_ref().map(|h|h.thread.messages.items.len())
+                            "messages":view.data.homes.get(&DEPT).map(|h|h.thread.messages.items.len())
                         });
                         println!("{sample}");
                     }
                     "draft" => {
-                        let input = view.drafts[&DEPT].clone();
+                        let input = view.product.room_editor().unwrap().clone();
                         input.read(cx).focus_handle(cx).focus(w, cx);
                         input.update(cx, |field, cx| field.set_value("Review the export", w, cx));
                     }

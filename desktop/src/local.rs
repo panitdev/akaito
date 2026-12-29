@@ -3,7 +3,7 @@
 use std::{
     env,
     fs::{self, File, OpenOptions},
-    io,
+    io::{self, Write},
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -73,7 +73,22 @@ impl Operation {
         match self {
             Self::Install(path) => return install(Path::new(&path), &directory).map(|_| None),
             Self::Pair { server, code } => {
-                cmd.env("AKAITO_SERVER", server).args(["pair", &code]);
+                if code.contains(['\r', '\n']) || code.chars().count() > 64 {
+                    return Err(io::ErrorKind::InvalidInput.into());
+                }
+                let mut child = cmd
+                    .env("AKAITO_SERVER", server)
+                    .args(["pair", "--stdin"])
+                    .stdin(Stdio::piped())
+                    .spawn()?;
+                // Close the pipe before waiting, and reap the child on a broken pipe too.
+                let write = child.stdin.take().unwrap().write_all(code.as_bytes());
+                let status = child.wait()?;
+                write?;
+                if !status.success() {
+                    return Err(io::ErrorKind::Other.into());
+                }
+                return Ok(None);
             }
             Self::Register(path) => {
                 if !Path::new(&path).is_absolute() {
