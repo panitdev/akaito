@@ -189,6 +189,7 @@ async fn read_issue(
 ) -> Result<(), ErrorCode> {
     let read = Tool::ReadIssue {
         issue_id,
+        stream: None,
         messages_before: None,
         attempts_before: None,
         activity_before: None,

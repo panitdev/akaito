@@ -9,6 +9,7 @@ async fn the_attempt_keeps_its_session_repository_and_latest_history() {
     for n in 0..20 {
         machine
             .act(HumanAction::Comment {
+                stream: None,
                 issue_id: issue,
                 body: format!("comment {n}"),
             })
@@ -16,6 +17,7 @@ async fn the_attempt_keeps_its_session_repository_and_latest_history() {
     }
     let trigger = machine
         .act(HumanAction::Comment {
+            stream: None,
             issue_id: issue,
             body: "@Lead 확인".into(),
         })
@@ -23,6 +25,7 @@ async fn the_attempt_keeps_its_session_repository_and_latest_history() {
     let run = id(trigger.run_id);
     machine
         .act(HumanAction::Comment {
+            stream: None,
             issue_id: issue,
             body: "not yet".into(),
         })
@@ -141,6 +144,7 @@ async fn retry_after_prelaunch_stop_recovers_the_mention_and_correction_without_
     let machine = Machine::create(&pool).await;
     let issue_id = machine.issue().await;
     let comment = |body: &str| HumanAction::Comment {
+        stream: None,
         issue_id,
         body: body.into(),
     };
@@ -182,6 +186,7 @@ async fn a_thread_comment_after_stop_cannot_start_or_queue_work_but_remains_in_h
     machine.stop(run).await;
     // The browser submitted this mention while Stop was still pending.
     let comment = || HumanAction::ThreadComment {
+        stream: None,
         issue_id: issue,
         body: "@Lead still here".into(),
     };
@@ -199,6 +204,12 @@ async fn a_thread_comment_after_stop_cannot_start_or_queue_work_but_remains_in_h
     let saved = post().await.unwrap();
     assert_eq!(saved.delivery, Some(Delivery::None));
     assert!(saved.run_id.is_none());
+    let stream: String = sqlx::query_scalar("SELECT stream FROM message WHERE id = ?")
+        .bind(&saved.message_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(stream, "log");
     assert!(matches!(machine.job(true, &[]).await, Job::Idle {}));
 
     machine.start(issue).await;
@@ -377,6 +388,7 @@ async fn only_acknowledged_recent_comments_are_passed_on_after_stop() {
     for _ in 0..MAX_RECENT {
         machine
             .act(HumanAction::Comment {
+                stream: None,
                 issue_id: issue,
                 body: "correction".into(),
             })
@@ -391,6 +403,7 @@ async fn only_acknowledged_recent_comments_are_passed_on_after_stop() {
             .issue_detail(
                 issue,
                 ThreadQuery {
+                    stream: None,
                     messages_before: None,
                     attempts_before: None,
                     activity_before: None,
@@ -418,6 +431,7 @@ async fn only_acknowledged_recent_comments_are_passed_on_after_stop() {
     machine.send(next, 1, turn(&retry, true)).await;
     let comment = machine
         .act(HumanAction::Comment {
+            stream: None,
             issue_id: issue,
             body: "received".into(),
         })
@@ -432,4 +446,92 @@ async fn only_acknowledged_recent_comments_are_passed_on_after_stop() {
     machine.send(next, 2, finish(Outcome::Succeeded)).await;
     expected.push(Delivery::Delivered);
     assert_eq!(deliveries().await, expected);
+}
+
+#[tokio::test]
+async fn log_posts_prompt_and_steer_the_worker_but_thread_posts_only_enter_history() {
+    use akaito_server::product::{
+        ErrorCode::IdempotencyConflict,
+        issues::MessageStream::{Comments, Log},
+        runs::Delivery,
+    };
+
+    let (_dir, pool) = database().await;
+    let machine = Machine::create(&pool).await;
+    let issue_id = machine.issue().await;
+    let note = |stream| HumanAction::ThreadComment {
+        issue_id,
+        body: "@Lead memo".into(),
+        stream,
+    };
+    let post = |key, action| {
+        human(
+            &pool,
+            machine.ws.identity,
+            machine.ws.workspace_id,
+            key,
+            action,
+        )
+    };
+    let note_key = Uuid::new_v4();
+    let saved = post(note_key, note(Some(Comments))).await.unwrap();
+    assert_eq!(saved.delivery, Some(Delivery::None));
+    assert_eq!(
+        post(note_key, note(Some(Log))).await,
+        Err(IdempotencyConflict)
+    );
+    assert_eq!(
+        machine.act(note(Some(Log))).await.delivery,
+        Some(Delivery::None)
+    );
+    assert!(matches!(machine.job(true, &[]).await, Job::Idle {}));
+
+    let message = |stream| HumanAction::Comment {
+        issue_id,
+        body: "Start without a mention".into(),
+        stream,
+    };
+    let key = Uuid::new_v4();
+    let sent = post(key, message(Some(Log))).await.unwrap();
+    assert_eq!(sent.delivery, Some(Delivery::Prompt));
+    let start = machine.next().await;
+    assert_eq!(start.role, Role::Worker);
+    assert_eq!(start.run_id, id(sent.run_id.clone()));
+    assert_eq!(start.origin_message_id, Some(id(sent.message_id.clone())));
+    assert_eq!(start.prompt, "Start without a mention");
+    assert_eq!(start.recent.len(), 2);
+    assert!(start.recent.iter().all(|m| m.text == "@Lead memo"));
+    assert_eq!(machine.ack(&start, 1).await, Ok(true));
+    let run = start.run_id;
+    machine.send(run, 1, turn(&start, true)).await;
+
+    assert_eq!(post(key, message(Some(Log))).await.unwrap(), sent);
+    assert_eq!(post(note_key, note(Some(Comments))).await.unwrap(), saved);
+    for stream in [None, Some(Comments)] {
+        assert_eq!(post(key, message(stream)).await, Err(IdempotencyConflict));
+    }
+    assert_eq!(
+        machine.act(note(Some(Comments))).await.delivery,
+        Some(Delivery::None)
+    );
+    assert!(matches!(machine.job(false, &[run]).await, Job::Idle {}));
+    let queued = machine
+        .act(HumanAction::Comment {
+            issue_id,
+            body: "Also run tests".into(),
+            stream: Some(Log),
+        })
+        .await;
+    assert_eq!(queued.delivery, Some(Delivery::Queued));
+    assert_eq!(queued.run_id, sent.run_id);
+    assert!(
+        machine.job(false, &[run]).await
+            == Job::Input {
+                run_id: run,
+                message_id: id(queued.message_id),
+                mode: InputMode::Steer,
+                body: "Also run tests".into(),
+                notices: vec![],
+            }
+    );
 }

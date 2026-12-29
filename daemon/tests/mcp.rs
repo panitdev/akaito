@@ -285,7 +285,7 @@ async fn discovery_and_execution_agree_and_link_authority_never_comes_from_argum
         let mut calls = vec![
             (
                 "read_issue",
-                json!({"issue_id":ISSUE,"attempts_before":ISSUE,"messages_before":ISSUE,"activity_before":ISSUE}),
+                json!({"issue_id":ISSUE,"stream":"comments","attempts_before":ISSUE,"messages_before":ISSUE,"activity_before":ISSUE}),
             ),
             (
                 "comment",
@@ -423,6 +423,8 @@ async fn reject_role_swaps_authority_claims_invalid_text_and_untyped_arguments_l
             json!({"issue_id":[]}),
             json!({"issue_id":"not a UUID"}),
             json!({"issue_id":ISSUE,"activity_before":true}),
+            json!({"issue_id":ISSUE,"stream":"other"}),
+            json!({"issue_id":ISSUE,"stream":null}),
             json!({"issue_id":{"id":ISSUE}}),
         ] {
             assert_eq!(
@@ -610,7 +612,7 @@ async fn fake_accepts_full_thread_pages_with_all_mentions() {
         let run_id = Uuid::new_v4();
         let message = Uuid::new_v4();
         messages.push(json!({
-            "id":message,"actor":human,"run_id":null,"initiated_by":human,"kind":"comment",
+            "id":message,"actor":human,"run_id":null,"initiated_by":human,"kind":"comment","stream":"log",
             "body":"@Rowan ".repeat(64),"linked_issue_id":null,"source_run_id":null,
             "delivery":"delivered","delivery_run_id":run_id,"mentions":mentions,"created_at":i
         }));

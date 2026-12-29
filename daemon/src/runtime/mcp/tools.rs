@@ -16,7 +16,12 @@ const READ: Tool = Tool {
     name: "read_issue",
     description: "Read an issue and its thread. 이슈와 대화 내역을 읽습니다.",
     required: &["issue_id"],
-    optional: &["messages_before", "attempts_before", "activity_before"],
+    optional: &[
+        "stream",
+        "messages_before",
+        "attempts_before",
+        "activity_before",
+    ],
 };
 const COMMENT: Tool = Tool {
     name: "comment",
@@ -68,6 +73,7 @@ const WORKER: &[Tool] = &[
         optional: &[],
     },
 ];
+const STREAMS: &[&str] = &["comments", "log"];
 const STATUSES: &[&str] = &["open", "in_progress", "in_review", "done", "canceled"];
 
 fn definitions(role: Role) -> &'static [Tool] {
@@ -95,7 +101,11 @@ pub(super) fn list(session: &Session) -> Value {
             properties.insert(key.into(), schema);
         }
         for &key in tool.optional {
-            properties.insert(key.into(), json!({"type":["string","null"],"format":"uuid"}));
+            let schema = match key {
+                "stream" => json!({"type":"string","enum":STREAMS}),
+                _ => json!({"type":["string","null"],"format":"uuid"}),
+            };
+            properties.insert(key.into(), schema);
         }
         json!({
             "name":tool.name,
@@ -130,7 +140,7 @@ pub(in crate::runtime) fn validate_arguments<'a>(
         if !tool.required.contains(&key) && !tool.optional.contains(&key) {
             return Err(ErrorCode::InvalidInput);
         }
-        if value.is_null() && tool.optional.contains(&key) {
+        if value.is_null() && key != "stream" && tool.optional.contains(&key) {
             continue;
         }
         let text = value.as_str().ok_or(ErrorCode::InvalidInput)?;
@@ -146,6 +156,7 @@ pub(in crate::runtime) fn validate_arguments<'a>(
                     && (1..=MAX_TITLE_CHARS).contains(&text.trim().chars().count())
             }
             "status" => STATUSES.contains(&text),
+            "stream" => STREAMS.contains(&text),
             _ => {
                 let id = text.parse::<Uuid>().map_err(|_| ErrorCode::InvalidInput)?;
                 if key == "issue_id" && role == Role::Worker && issue_id != Some(id) {

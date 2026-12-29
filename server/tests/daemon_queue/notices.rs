@@ -178,6 +178,7 @@ async fn worker_continuations_have_no_home_context() {
     let job = worker(&machine, issue_id, 2).await;
     let receipt = machine
         .act(HumanAction::Comment {
+            stream: None,
             issue_id,
             body: "continue".into(),
         })

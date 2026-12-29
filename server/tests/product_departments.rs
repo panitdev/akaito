@@ -597,6 +597,7 @@ async fn comment(
     } else {
         let action = match issue {
             Some(issue_id) => HumanAction::Comment {
+                stream: None,
                 issue_id,
                 body: body.into(),
             },
@@ -779,6 +780,7 @@ async fn triggers_require_a_human_issue_comment_and_targets_are_local_and_curren
         &pool,
         &ws,
         &HumanAction::Comment {
+            stream: None,
             issue_id: team.issue,
             body: text.into(),
         },

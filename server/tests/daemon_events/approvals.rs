@@ -242,6 +242,7 @@ async fn stop_closes_requests_atomically_and_late_events_and_receipts_cannot_res
         &pool,
         &ws,
         HumanAction::Comment {
+            stream: None,
             issue_id: team.issue,
             body: "next".into(),
         },
@@ -328,6 +329,7 @@ async fn disconnect_revokes_authority_and_only_proven_shutdown_releases_ownershi
             &pool,
             &ws,
             HumanAction::Comment {
+                stream: None,
                 issue_id: team.issue,
                 body: "continue".into(),
             },
@@ -405,6 +407,7 @@ async fn a_pending_approval_blocks_continuation_even_when_the_turn_succeeds() {
         &pool,
         &ws,
         HumanAction::Comment {
+            stream: None,
             issue_id: team.issue,
             body: "queued".into(),
         },

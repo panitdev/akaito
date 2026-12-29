@@ -2,8 +2,10 @@ pub mod support;
 
 use akaito_server::product::{
     ErrorCode::{Forbidden, NotFound},
-    Tool,
+    HumanAction, Tool,
     departments::Runtime,
+    dispatch,
+    issues::MessageStream::{Comments, Log},
     runs::{Delivery, RunStatus},
     scope::{Authorized, RunCredential, Scope},
     views::{ActorKind, DepartmentQuery, IssueQuery, MentionKind, MessageKind, ThreadQuery},
@@ -19,6 +21,7 @@ const ISSUES: IssueQuery = IssueQuery {
     department_id: None,
 };
 const THREAD: ThreadQuery = ThreadQuery {
+    stream: None,
     messages_before: None,
     attempts_before: None,
     activity_before: None,
@@ -33,6 +36,7 @@ async fn owner(pool: &SqlitePool, ws: &TestWorkspace) -> Scope {
 async fn agent(pool: &SqlitePool, credential: &RunCredential, issue_id: Uuid) -> Scope {
     let tool = Tool::ReadIssue {
         issue_id,
+        stream: None,
         messages_before: None,
         attempts_before: None,
         activity_before: None,
@@ -428,6 +432,7 @@ async fn thread_streams_page_independently_in_insertion_order_and_keep_the_lates
         .issue_detail(
             i,
             ThreadQuery {
+                stream: None,
                 messages_before: Some(message(2)),
                 attempts_before: Some(attempt(3)),
                 activity_before: Some(event(4)),
@@ -478,6 +483,7 @@ async fn colliding_ids_in_a_second_workspace_do_not_change_any_view_or_validate_
         team.coordinator_id,
     );
     let (message, event, run) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let foreign_comment = Uuid::new_v4();
     sqlx::raw_sql(&format!(
         "UPDATE runtime_session SET native_ref = 'PRIVATE-session';
          UPDATE run SET native_stop_reason = 'PRIVATE-stop';
@@ -561,14 +567,30 @@ async fn colliding_ids_in_a_second_workspace_do_not_change_any_view_or_validate_
                 repository_id, worktree_id, initiated_by, 'failed', 8
          FROM run WHERE workspace_id = '{w}' AND issue_id = '{i}';
          INSERT INTO message (workspace_id, id, conversation_id, actor_id, initiated_by, body, created_at)
-         VALUES ('{other}', '{message}', '{}', '{h}', '{h}', 'Other comment', 9);
+         VALUES ('{other}', '{message}', '{thread}', '{h}', '{h}', 'Other log', 9);
+         INSERT INTO message (workspace_id, id, conversation_id, actor_id, initiated_by, body, stream, created_at)
+         VALUES ('{other}', '{foreign_comment}', '{thread}', '{h}', '{h}', 'Other comment', 'comments', 9);
          INSERT INTO activity (workspace_id, id, department_id, issue_id, actor_id, initiated_by, action, created_at)
          VALUES ('{other}', '{event}', '{d}', '{i}', '{h}', '{h}', 'status', 9);",
-         team.thread,
+         thread = team.thread,
     )).execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
     assert_eq!(snapshot().await, expected);
     let mut human = owner(&pool, &ws).await;
+    for (stream, foreign) in [(Log, message), (Comments, foreign_comment)] {
+        let filter = ThreadQuery {
+            stream: Some(stream),
+            ..THREAD
+        };
+        let page = human.issue_detail(i, filter).await.unwrap();
+        assert!(page.thread.messages.items.is_empty());
+        let cursor = ThreadQuery {
+            stream: Some(stream),
+            messages_before: Some(foreign),
+            ..THREAD
+        };
+        assert_eq!(human.issue_detail(i, cursor).await.unwrap_err(), NotFound);
+    }
     for query in [
         ThreadQuery {
             messages_before: Some(message),
@@ -774,5 +796,62 @@ async fn only_new_issues_follow_repository_changes_and_only_live_issue_runs_coun
             page.items[0].active_runs, expected,
             "{state} started at {started_at:?}"
         );
+    }
+}
+
+#[tokio::test]
+async fn interleaved_issue_messages_page_separately_and_reject_the_other_streams_cursor() {
+    let (_dir, pool) = database().await;
+    let ws = TestWorkspace::create(&pool, IdentityId::new()).await;
+    let team = Team::create(&pool, &ws, 1).await;
+    for n in 0..52 {
+        for stream in [Log, Comments] {
+            let note = HumanAction::ThreadComment {
+                issue_id: team.issue,
+                body: n.to_string(),
+                stream: Some(stream),
+            };
+            dispatch::human(&pool, ws.identity, ws.workspace_id, Uuid::new_v4(), note)
+                .await
+                .unwrap();
+        }
+    }
+    let mut human = owner(&pool, &ws).await;
+    for (stream, other) in [(Log, Comments), (Comments, Log)] {
+        let query = |stream, messages_before| ThreadQuery {
+            stream: Some(stream),
+            messages_before,
+            ..THREAD
+        };
+        let first = human
+            .issue_detail(team.issue, query(stream, None))
+            .await
+            .unwrap()
+            .thread
+            .messages;
+        assert_eq!(first.items.len(), 50);
+        for (n, message) in first.items.iter().enumerate() {
+            assert_eq!(message.stream, stream);
+            assert_eq!(message.body, (n + 2).to_string());
+        }
+        let anchor = first.next_before.unwrap();
+        assert_eq!(anchor, first.items[0].id);
+        let before = Some(anchor.parse().unwrap());
+        assert_eq!(
+            human
+                .issue_detail(team.issue, query(other, before))
+                .await
+                .unwrap_err(),
+            NotFound
+        );
+        let last = human
+            .issue_detail(team.issue, query(stream, before))
+            .await
+            .unwrap()
+            .thread
+            .messages;
+        assert!(last.next_before.is_none());
+        assert!(last.items.iter().all(|m| m.stream == stream));
+        assert!(last.items.iter().map(|m| m.body.as_str()).eq(["0", "1"]));
     }
 }

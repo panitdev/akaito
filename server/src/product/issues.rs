@@ -19,6 +19,14 @@ pub enum IssueStatus {
     Canceled,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(rename_all = "snake_case")]
+pub enum MessageStream {
+    Comments,
+    Log,
+}
+
 #[derive(sqlx::FromRow)]
 struct Issue {
     id: String,
@@ -130,13 +138,15 @@ impl Scope {
                 .bind(&department_id)
                 .fetch_one(&mut *self.tx)
                 .await?;
-        self.post(&department_id, &home, None, body, false).await
+        self.post(&department_id, &home, None, body, None, false)
+            .await
     }
 
     pub async fn comment(
         &mut self,
         issue_id: Uuid,
         body: &str,
+        stream: Option<MessageStream>,
         thread_only: bool,
     ) -> Result<Receipt, ErrorCode> {
         let issue = self.issue_target(issue_id).await?;
@@ -145,6 +155,7 @@ impl Scope {
             &issue.conversation_id,
             Some(&issue),
             body,
+            stream,
             thread_only,
         )
         .await
@@ -156,13 +167,14 @@ impl Scope {
         conversation_id: &str,
         issue: Option<&Issue>,
         body: &str,
+        stream: Option<MessageStream>,
         thread_only: bool,
     ) -> Result<Receipt, ErrorCode> {
         let issue_id = issue.map(|i| i.id.as_str());
         let message_id = Uuid::new_v4().to_string();
         sqlx::query(
             "INSERT INTO message (workspace_id, id, conversation_id, actor_id, run_id, initiated_by,
-                                  body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                                  body, stream, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&self.workspace_id)
         .bind(&message_id)
@@ -171,6 +183,7 @@ impl Scope {
         .bind(&self.run_id)
         .bind(&self.initiated_by)
         .bind(body)
+        .bind(stream.unwrap_or(MessageStream::Log))
         .bind(self.now)
         .execute(&mut *self.tx)
         .await?;
@@ -186,13 +199,16 @@ impl Scope {
         )
         .await?;
 
+        // Legacy comments are stored in log, but only an explicit log post
+        // addresses an idle worker without a mention.
+        let start_idle = mentioned || stream == Some(MessageStream::Log);
         // A delivery target differs from the run that authored a comment.
         // Only human input can be a prompt or a queued follow-up.
         // Honor a thread-only post even if Stop finished or a new run began.
         let (delivery, run_id) = if self.kind == ActorKind::Human && !thread_only {
             match self.active_run(department_id, issue_id).await? {
                 Some((id, RunStatus::Unknown)) => {
-                    if issue.is_none() || mentioned {
+                    if issue.is_none() || start_idle {
                         self.check_run_machine(&id).await?;
                     }
                     (Delivery::None, None)
@@ -200,7 +216,7 @@ impl Scope {
                 Some((_, RunStatus::Canceling)) => (Delivery::None, None),
                 Some((id, _)) => (Delivery::Queued, Some(id)),
                 None => match issue {
-                    Some(_) if !mentioned => (Delivery::None, None),
+                    Some(_) if !start_idle => (Delivery::None, None),
                     Some(issue) => {
                         let id = self.start_attempt(issue, false, Some(&message_id)).await?;
                         (Delivery::Prompt, Some(id))
@@ -279,7 +295,7 @@ impl Scope {
     }
 
     // Called only after proving inactivity in this same write transaction.
-    // Button, coordinator and human mention all start work here.
+    // Button, coordinator, work log and human mention all start work here.
     async fn start_attempt(
         &mut self,
         issue: &Issue,

@@ -338,6 +338,7 @@ async fn a_start_button_attempt_cannot_finish_successfully_before_its_checkout_i
         &pool,
         &ws,
         HumanAction::Comment {
+            stream: None,
             issue_id: issue,
             body: "next".into(),
         },

@@ -418,6 +418,22 @@ async fn owner_and_live_tools_share_attributed_history_without_mention_loops() {
     let detail = work(read.clone()).await.unwrap();
     assert_eq!(detail["issue"]["status"], "in_review");
     assert_eq!(detail, get(&app, &path, &cookie).await);
+    let comments = work(json!({"tool":"read_issue","issue_id":issue,"stream":"comments"}))
+        .await
+        .unwrap();
+    assert_eq!(
+        comments,
+        get(&app, &format!("{path}?stream=comments"), &cookie).await
+    );
+    let notes = items(&comments["thread"]["messages"]);
+    assert_eq!(notes.len(), 2);
+    assert_eq!(notes[0]["id"], comment["message_id"]);
+    assert_eq!(notes[1]["id"], update["message_id"]);
+    assert!(
+        notes
+            .iter()
+            .all(|m| m["stream"] == "comments" && m["delivery"] == "none")
+    );
     let first_event = detail["thread"]["activity"]["items"][0]["id"]
         .as_str()
         .unwrap();
@@ -479,6 +495,13 @@ async fn owner_and_live_tools_share_attributed_history_without_mention_loops() {
     assert_eq!(messages[2]["mentions"][0]["name"], "별");
     assert_eq!(messages[3]["kind"], "result");
     assert_eq!(messages[3]["body"], "@개발 완료");
+    let log = get(&app, &format!("{path}?stream=log"), &cookie).await;
+    assert_eq!(
+        items(&log["thread"]["messages"]),
+        [messages[1].clone(), messages[3].clone()]
+    );
+    assert_eq!(messages[1]["stream"], "log");
+    assert_eq!(messages[3]["stream"], "log");
     for message in &messages[2..] {
         assert_eq!(message["actor"], *worker);
         assert_eq!(message["run_id"], started["run_id"]);
@@ -506,6 +529,7 @@ async fn owner_and_live_tools_share_attributed_history_without_mention_loops() {
     assert_eq!(items(&home["thread"]["attempts"]).len(), 1);
     let home_messages = items(&home["thread"]["messages"]);
     assert_eq!(home_messages.len(), 3);
+    assert!(home_messages.iter().all(|m| m["stream"] == "log"));
     assert_eq!(home_messages[1]["actor"], *lead);
     let notice = &home_messages[2];
     assert_eq!(notice["kind"], "notice");

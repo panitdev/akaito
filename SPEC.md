@@ -68,7 +68,7 @@ Every business table has `workspace_id`. Use composite foreign keys so that rows
 |---|---|
 | `workspace`, `department`, `actor` | Scope and identity |
 | `conversation` | `home` (one per department) or `issue` (one per issue) |
-| `message` | A contribution by an actor. Issue comments are messages |
+| `message` | A contribution by an actor in the `comments` or `log` stream. Existing messages default to `log` |
 | `issue` | Number, title, body, status, department, `opened_by` actor, `conversation_id`, optional `origin_message_id` |
 | `activity` | Append-only log: actor, run, action, before, after, time |
 | `daemon`, `repository` | Paired machines, and repositories registered on them |
@@ -92,10 +92,12 @@ Every business table has `workspace_id`. Use composite foreign keys so that rows
 
 ### Issues
 - Humans and agents can open issues. The opener is always shown.
-- An issue starts by the Start button, by a human mentioning the department or its coordinator in a comment, or by the coordinator. All of these use the same idempotent path.
+- An issue has one conversation. The activity timeline shows `comments` alongside issue changes. The work log shows `log` messages, including run results. Each stream pages independently. Older clients can still read both together.
+- The Start button, coordinator and human messages that start work all use the same idempotent path.
 - Starting creates the issue's worker if needed, then a run in the issue's worktree.
-- A human comment on an issue with an active worker reaches that worker. If the runtime can steer mid-turn, it is delivered now; otherwise it is queued for the next turn, and the UI says which.
-- A human comment on an idle issue starts nothing by itself, unless it mentions the department, the coordinator or the worker **[default]**.
+- A human `comment` reaches the active worker. If the runtime can steer mid-turn, it is delivered now. Otherwise it is queued for the next turn. The UI indicates which. Stopping and unknown runs receive no new input.
+- A `comment` explicitly sent to `log` starts an idle issue even without a mention. With `comments` or no stream, starting requires a mention of the department, coordinator or current worker. Omitting the stream stores the message in `log` and preserves the original mention rule.
+- A human `thread_comment` saves a message in the selected stream (default `log`) without starting or delivering work, even with a mention. Both streams contribute to recent issue history.
 - Stop requests cancellation. The UI shows "stopping" until the daemon confirms.
 - When a run ends, its result is posted as a message by the worker, and a linked notice appears in the home conversation. The notice does not start a model turn. The coordinator sees it on its next turn **[default]**. The one exception is a machine wake-up that a server coordinator asked for (see below).
 - Progress is shown as an expandable run, not as many comments.
@@ -113,7 +115,7 @@ Decided by the owner on 2026-12-28. It is the first step of the builtin agent.
 - Model calls use `rig-core`, pinned to an exact version, behind one module. The agent loop is Akaito's, in its own crate, so the daemon can use it later.
 
 ### Loop prevention
-- Mentions written by agents render as mentions but start nothing in v1.
+- Agent comments and mentions never start or steer a run. Resolved mentions still render in either stream.
 - Workers cannot open or start issues in v1. They can comment on their own issue and propose a status change to `in_review`. Only humans and coordinators set `done` or `canceled` **[default]**.
 - A coordinator run can open at most 5 issues **[default]**.
 
@@ -121,6 +123,8 @@ Decided by the owner on 2026-12-28. It is the first step of the builtin agent.
 The daemon gives each session a local MCP server with only the tools for its actor kind. A server coordinator calls the same tools in process:
 - Coordinator: `list_issues`, `read_issue`, `create_issue`, `start_issue`, `comment`, `set_status`, `stop_run`. Limited to its own department. A server coordinator also has `notify_when_online`.
 - Worker: `read_issue`, `comment`, `request_review`. Limited to its own issue.
+
+The `comment` tool always writes to `comments`. A worker leaves a short comment before requesting review. Its run result stays in `log`. The `read_issue` tool can filter messages by stream.
 
 The server authorizes every call again using the run's credential. It never trusts the daemon's tool filtering.
 

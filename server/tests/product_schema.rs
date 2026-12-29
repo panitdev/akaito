@@ -834,3 +834,88 @@ async fn temporary_tables_need_no_writable_directory() {
         .unwrap();
     assert_eq!(store, 2);
 }
+
+#[tokio::test]
+async fn message_stream_upgrade_keeps_0012_history_and_delivery_constraints() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("upgrade.db");
+    let options = SqliteConnectOptions::new()
+        .filename(&path)
+        .create_if_missing(true)
+        .foreign_keys(true)
+        .pragma("temp_store", "MEMORY");
+    let mut db = SqliteConnection::connect_with(&options).await.unwrap();
+    db.ensure_migrations_table().await.unwrap();
+    for migration in sqlx::migrate!().iter().filter(|m| m.version <= 12) {
+        db.apply(migration).await.unwrap();
+    }
+    let mut tx = db.begin().await.unwrap();
+    for sql in [WORKSPACE, PRODUCT, "
+        INSERT INTO message (workspace_id,id,conversation_id,actor_id,initiated_by,body,delivery,delivery_run_id,created_at)
+        VALUES ('$','followup','$thread','$person','$person','@Tansy','queued','$run',14);
+        INSERT INTO message_mention (workspace_id,message_id,start,end,actor_id,kind)
+        VALUES ('$','followup',0,6,'$worker','worker');
+        INSERT INTO message (workspace_id,id,conversation_id,actor_id,run_id,initiated_by,body,created_at)
+        VALUES ('$','reply','$thread','$worker','$run','$person','On it',15);
+    "] {
+        sqlx::raw_sql(&sql.replace('$', "a")).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    let root = "SELECT rootpage FROM sqlite_schema WHERE type='table' AND name='message'";
+    let original: i64 = sqlx::query_scalar(root).fetch_one(&mut db).await.unwrap();
+    db.close().await.unwrap();
+
+    let pool = open_database(&path).await.unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(root)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        original
+    );
+    let rows: Vec<String> = sqlx::query_scalar(
+        "SELECT json_array(id, body, stream, delivery, delivery_run_id) FROM message ORDER BY seq",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        rows,
+        [
+            r#"["aprompt","Fix it","log","prompt","aparent"]"#,
+            r#"["followup","@Tansy","log","queued","arun"]"#,
+            r#"["reply","On it","log","none",null]"#,
+        ]
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, String>(
+            "SELECT actor_id FROM message_mention WHERE message_id='followup'"
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        "aworker"
+    );
+    assert!(
+        sqlx::query("PRAGMA foreign_key_check")
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    rejects(
+        &pool,
+        CheckViolation,
+        &[
+            "UPDATE message SET stream='other' WHERE id='reply'",
+            "UPDATE message SET delivery='queued', delivery_run_id='arun' WHERE id='reply'",
+        ],
+    )
+    .await;
+    trigger(
+        &pool,
+        "invalid_delivery",
+        "UPDATE message SET delivery_run_id='aparent' WHERE id='followup'",
+    )
+    .await;
+}

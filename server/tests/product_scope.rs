@@ -43,6 +43,7 @@ fn replay(result: Result<Authorized, ErrorCode>) -> Receipt {
 fn read(issue_id: Uuid) -> Tool {
     Tool::ReadIssue {
         issue_id,
+        stream: None,
         messages_before: None,
         attempts_before: None,
         activity_before: None,
@@ -111,6 +112,7 @@ async fn owners_cannot_cross_workspace_boundaries_even_with_a_shared_identity() 
             origin_message_id: Some(foreign.origin),
         },
         HumanAction::Comment {
+            stream: None,
             issue_id: foreign.issue,
             body: "Hi".into(),
         },
@@ -327,6 +329,7 @@ async fn each_caller_run_has_its_own_receipts_and_immutable_attribution() {
     let key = Uuid::new_v4();
     let tool = comment(team.issue);
     let action = HumanAction::Comment {
+        stream: None,
         issue_id: team.issue,
         body: "Working".into(),
     };

@@ -45,6 +45,8 @@ fn human_actions_have_explicit_targets_and_safe_defaults() {
         json!({"action":"create_issue","department_id":ID,"title":"Test","body":"","origin_message_id":OTHER}),
         json!({"action":"comment","issue_id":ID,"body":"@Tansy 진행해 주세요."}),
         json!({"action":"thread_comment","issue_id":ID,"body":"@Tansy 확인용"}),
+        json!({"action":"comment","issue_id":ID,"body":"go","stream":"log"}),
+        json!({"action":"thread_comment","issue_id":ID,"body":"memo","stream":"comments"}),
         json!({"action":"start_issue","issue_id":ID,"fresh":true}),
         json!({"action":"set_status","issue_id":ID,"status":"in_review"}),
         json!({"action":"stop_run","target_run_id":ID}),
@@ -73,6 +75,19 @@ fn human_actions_have_explicit_targets_and_safe_defaults() {
         start,
         HumanAction::StartIssue { fresh: false, .. }
     ));
+}
+
+#[test]
+fn omitted_stream_preserves_legacy_receipt_bytes_and_explicit_streams_are_strict() {
+    for action in ["comment", "thread_comment"] {
+        let legacy = format!(r#"{{"action":"{action}","issue_id":"{ID}","body":"hello"}}"#);
+        let parsed = from_str::<HumanAction>(&legacy).unwrap();
+        assert_eq!(serde_json::to_string(&parsed).unwrap(), legacy);
+        for invalid in [json!("other"), json!({"log":null}), Value::Null, json!(1)] {
+            let input = json!({"action":action,"issue_id":ID,"body":"hello","stream":invalid});
+            assert!(from_value::<HumanAction>(input).is_err());
+        }
+    }
 }
 
 #[test]
@@ -122,6 +137,7 @@ fn tools_cannot_choose_authority_or_impersonate_a_person() {
         json!({"tool":"request_review","issue_id":ID,"status":"done"}),
         json!({"tool":"stop_run","run_id":ID}),
         json!({"tool":"set_status","issue_id":ID,"status":{"done":null}}),
+        json!({"tool":"comment","issue_id":ID,"body":"x","stream":"log"}),
         json!({"tool":"comment","issue_id":ID,"body":"x","metadata":{"actor_id":OTHER}}),
     ] {
         assert!(from_value::<Tool>(forged.clone()).is_err(), "{forged}");
@@ -331,6 +347,8 @@ fn axum_query_cursors_are_optional_and_scope_fields_are_explicit() {
     for query in [
         "activity_before=0",
         "messages_before=",
+        "stream=all",
+        "stream=log&stream=comments",
         &format!("attempts_before={ID}&attempts_before={ID}"),
     ] {
         assert!(
