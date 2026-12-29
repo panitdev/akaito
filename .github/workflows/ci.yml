@@ -68,7 +68,9 @@ jobs:
           bunx playwright install --with-deps chromium
           # The tests keep Chromium's sandbox on, which needs user namespaces.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: bun run test
+      - run: bun run test --project pages
+        working-directory: web
+      - run: bun run test --project frames --workers 1
         working-directory: web
       - run: cargo build --workspace --locked
       - run: bun run test:integration
