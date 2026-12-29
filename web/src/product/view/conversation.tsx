@@ -11,7 +11,7 @@ import { ChevronDown } from "lucide-react";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { Loading, Problem } from "../../feedback";
 import { text } from "../../text";
-import { travel, useTail } from "../motion";
+import { Swap, travel, useTail } from "../motion";
 import { StatusGlyph } from "../shared";
 import { Composer } from "./composer";
 import {
@@ -34,6 +34,11 @@ import type { ComposerProps, Load, Notice, TimelineItem } from "./types";
 type Message = Extract<TimelineItem, { type: "message" }>;
 type Exchange = Extract<TimelineItem, { type: "exchange" }>;
 type OnReply = (itemId: string, replyId: string) => void;
+
+// A reply is the same row while it streams and once it is saved.
+function rowKey(item: TimelineItem) {
+  return (item.type === "message" && item.key) || item.id;
+}
 
 export function Details({
   item,
@@ -333,11 +338,11 @@ export function Conversation({
   // and a room that is opened again do not.
   const look = () => ({
     scope,
-    known: new Set(items.map((item) => item.id)),
+    known: new Set(items.map(rowKey)),
     seen: items.length > 0,
   });
   const [first, setFirst] = useState(look);
-  const firstShown = items.findIndex((item) => first.known.has(item.id));
+  const firstShown = items.findIndex((item) => first.known.has(rowKey(item)));
 
   // The sent text stands in for its message until the list has it.
   const [sent, setSent] = useState<{
@@ -380,9 +385,9 @@ export function Conversation({
     if (item.type === "message")
       rows.push(
         <MessageRow
-          key={item.id}
+          key={rowKey(item)}
           item={item}
-          fresh={!first.known.has(item.id) && index > firstShown}
+          fresh={!first.known.has(rowKey(item)) && index > firstShown}
           onReply={onReply}
         />,
       );
@@ -403,6 +408,7 @@ export function Conversation({
   return (
     <>
       <Earlier pages={earlier} />
+      <Swap key={"swap-" + scope} selector=".v-log" />
       <AgentChatLog
         key={scope}
         ref={log}

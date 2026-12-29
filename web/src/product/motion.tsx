@@ -5,12 +5,82 @@ import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 export const travel = { type: "spring", duration: 0.28, bounce: 0 } as const;
 export const quick = { ...travel, duration: 0.14 };
 export const still = { duration: 0 };
+// Old content is gone before the new one shows, so two texts never overlap.
+const leave = 0.09;
 export const loaderDelay = 150;
+
+// Mount with a key. When the key changes, a picture of the old content leaves
+// while the new one arrives. The old one is no longer live, so it loads nothing.
+export function Swap({ selector }: { selector: string }) {
+  const mark = useRef<HTMLSpanElement>(null);
+  const reduce = useReducedMotion();
+  const still = useRef(reduce);
+  useLayoutEffect(() => {
+    still.current = reduce;
+  }, [reduce]);
+  useLayoutEffect(() => {
+    const parent = mark.current!.parentElement!;
+    const at = () =>
+      parent.querySelector<HTMLElement>(selector + ":not([data-left])");
+    const arrived = at();
+    const entering =
+      arrived && !still.current && "swapped" in parent.dataset
+        ? animate(
+            arrived,
+            { y: [8, 0], opacity: [0, 1] },
+            { duration: 0.22, delay: leave, ease: "easeOut" },
+          )
+        : null;
+    return () => {
+      entering?.complete();
+      const old = at();
+      if (!old || still.current) return;
+      parent.dataset.swapped = "";
+      const box = old.getBoundingClientRect();
+      const left = old.cloneNode(true) as HTMLElement;
+      const scrolled: [number, number][] = [];
+      old.querySelectorAll("*").forEach((element, i) => {
+        if (element.scrollTop) scrolled.push([i, element.scrollTop]);
+      });
+      const { scrollTop } = old;
+      left.dataset.left = "";
+      left.inert = true;
+      left.ariaHidden = "true";
+      left.removeAttribute("role");
+      left.querySelectorAll("[id]").forEach((e) => e.removeAttribute("id"));
+      Object.assign(left.style, {
+        position: "fixed",
+        margin: "0",
+        left: box.x + "px",
+        top: box.y + "px",
+        width: box.width + "px",
+        height: box.height + "px",
+        pointerEvents: "none",
+      });
+      queueMicrotask(() => {
+        // Only when it was replaced, not when the whole screen went away.
+        if (old.isConnected || !parent.isConnected) return;
+        parent.append(left);
+        left.scrollTop = scrollTop;
+        const inner = left.querySelectorAll("*");
+        for (const [i, top] of scrolled) inner[i].scrollTop = top;
+        animate(
+          left,
+          { opacity: [1, 0] },
+          { duration: leave, ease: "easeIn", onComplete: () => left.remove() },
+        );
+      });
+    };
+  }, [selector]);
+  return <span ref={mark} hidden />;
+}
 
 // Opens and closes a side pane beside `.v-main`. The columns change at once and
 // both parts travel from where they were, so text wraps once, not every frame.
 // The pane stays mounted until it has left.
-export function useSide(open: boolean) {
+// Until the content is known it takes its place at once.
+export function useSide(open: boolean, known = true) {
+  const settled = useRef(known);
   const root = useRef<HTMLElement>(null);
   const reduce = useReducedMotion();
   const [mounted, setMounted] = useState(open);
@@ -38,7 +108,8 @@ export function useSide(open: boolean) {
     };
     // A leaving pane gives up its column first, so the text wraps only once.
     side.style.position = open ? "" : "absolute";
-    if (reduce || progress.current === target) return finish();
+    if (reduce || !settled.current || progress.current === target)
+      return finish();
     const width = side.getBoundingClientRect().width;
     // A pane that covers the conversation leaves it where it is.
     const beside = matchMedia("(min-width: 1181px)").matches;
@@ -59,6 +130,9 @@ export function useSide(open: boolean) {
     });
     return () => animation.stop();
   }, [open, mounted, reduce]);
+  useLayoutEffect(() => {
+    settled.current = known;
+  }, [known]);
   return { root, mounted };
 }
 

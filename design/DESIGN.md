@@ -191,7 +191,7 @@ and reduced motion still apply.
   thread. The thread is red only to an issue that is running. Machines, API keys
   and sign-out are in the account menu.
 - **Few values.** The text styles, spacing steps, corners and motion are named
-  once, in `styles.css` and `motion.ts`. Corners are 12, 16 and 22 px. Controls
+  once, in `styles.css` and `motion.tsx`. Corners are 12, 16 and 22 px. Controls
   keep Charlotte's own size and pill shape; do not override them.
 - **Everyone has a bubble.** Yours is on the right without a name. Others have
   their mark, name and time above. Say who a message is for only when that is

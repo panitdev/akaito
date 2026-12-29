@@ -98,7 +98,7 @@ export function Room({
   const [quick, setQuick] = useState<ReactNode>(null);
   const next = children || (panel ? null : quick);
   if (next !== quick) setQuick(next);
-  const { root, mounted } = useSide(!!children || panel);
+  const { root, mounted } = useSide(!!children || panel, !conversation.loading);
   // Beside an open panel the side does not close with the issue, so return to
   // its link here.
   const link = useRef<string>(null);

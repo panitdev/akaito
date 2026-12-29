@@ -61,6 +61,7 @@ export type TimelineItem =
   | {
       type: "message";
       id: string;
+      key?: string; // the same while a reply streams and after it is saved
       from: Person;
       to: Person[]; // empty: nobody in particular, or not known
       initiatedBy?: Person; // the human behind it, when not the sender

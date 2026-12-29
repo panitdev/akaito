@@ -621,6 +621,7 @@ function runItems(
           at: run.ended_at ?? run.started_at ?? run.created_at,
           body: text ? [text] : [],
         };
+    item.key = run.id;
     if (streaming) item.streaming = true;
     if (problem) item.feedback = stateText(status, item.from, lang);
     if (!issueId && run.status === "failed" && result?.kind === "result") {

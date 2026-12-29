@@ -416,19 +416,20 @@ test.describe("reply that starts streaming", () => {
     Object.assign(run, done);
     messages.items.push(reply);
     await expect(answer).toContainText(reply.body, { timeout: 10_000 });
-    const size = () =>
-      answer.evaluate((e: HTMLElement) => ({
-        // Measure the answer itself, excluding the new bubble padding.
-        w:
-          e.clientWidth -
-          parseFloat(getComputedStyle(e).paddingLeft) -
-          parseFloat(getComputedStyle(e).paddingRight),
-        h:
-          e.clientHeight -
-          parseFloat(getComputedStyle(e).paddingTop) -
-          parseFloat(getComputedStyle(e).paddingBottom),
-      }));
-    await expect.poll(async () => (await size()).w).toBeGreaterThan(300);
-    expect((await size()).h).toBeLessThan(80);
+    // The bubble fills the space it has, and its padded text fits inside it.
+    await expect
+      .poll(() =>
+        answer.evaluate((e: HTMLElement) => {
+          const text = e.firstElementChild as HTMLElement;
+          return {
+            full: e.offsetWidth === Math.min(560, e.parentElement!.clientWidth),
+            fits:
+              e.offsetWidth === text.offsetWidth &&
+              e.offsetHeight === text.offsetHeight &&
+              text.scrollHeight <= text.clientHeight,
+          };
+        }),
+      )
+      .toEqual({ full: true, fits: true });
   });
 });

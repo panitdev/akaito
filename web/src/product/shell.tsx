@@ -1,7 +1,7 @@
-import { animate, useReducedMotion } from "framer-motion";
-import { quick } from "./motion";
+import { Swap } from "./motion";
 import { Button } from "@charlotte-ui/button";
 import {
+  Fragment,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -109,14 +109,7 @@ export function Shell({ route, account, onSignOut, children }: Props) {
     setNav({ hash: current, route, origin, quick });
   }
   const shell = useRef<HTMLDivElement>(null);
-  const reduce = useReducedMotion();
   const page = room ? route.departmentId : route.kind;
-  useLayoutEffect(() => {
-    const main = shell.current?.querySelector("main");
-    if (!main || reduce) return;
-    const change = animate(main, { y: [6, 0], opacity: [0.7, 1] }, quick);
-    return () => change.complete();
-  }, [page, reduce, showPage]);
   // The provider remounts on owner changes. Discard focus on route changes too.
   const restoreFocus = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
@@ -240,7 +233,12 @@ export function Shell({ route, account, onSignOut, children }: Props) {
             )}
           </div>
         )}
-        {showPage && children(route, nav.quick ?? nav.origin)}
+        {showPage && (
+          <Fragment key={page}>
+            <Swap selector="main" />
+            {children(route, nav.quick ?? nav.origin)}
+          </Fragment>
+        )}
       </Frame>
     </div>
   );
