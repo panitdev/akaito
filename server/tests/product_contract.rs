@@ -101,6 +101,7 @@ fn tools_cannot_choose_authority_or_impersonate_a_person() {
         json!({"tool":"comment","issue_id":ID,"body":"working"}),
         json!({"tool":"set_status","issue_id":ID,"status":"done"}),
         json!({"tool":"stop_run","target_run_id":ID}),
+        json!({"tool":"ask_coordinator","body":"질문"}),
         json!({"tool":"request_review","issue_id":ID}),
     ] {
         round_trip::<Tool>(&tool);
@@ -132,6 +133,9 @@ fn tools_cannot_choose_authority_or_impersonate_a_person() {
         }
     }
     for forged in [
+        json!({"tool":"ask_coordinator","body":"  "}),
+        json!({"tool":"ask_coordinator","body":"?","issue_id":OTHER}),
+        json!({"tool":"ask_coordinator","body":"?","target_actor_id":OTHER}),
         json!({"tool":"chat","body":"x"}),
         json!({"tool":"message_worker","issue_id":ID,"body":"  "}),
         json!({"tool":"message_worker","issue_id":ID,"body":"x","stream":"log"}),

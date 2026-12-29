@@ -73,6 +73,12 @@ const WORKER: &[Tool] = &[
     READ,
     COMMENT,
     Tool {
+        name: "ask_coordinator",
+        description: "Ask your coordinator, then end your turn. 코디네이터에게 질문한 뒤 이번 턴을 마칩니다.",
+        required: &["body"],
+        optional: &[],
+    },
+    Tool {
         name: "request_review",
         description: "Request review of the assigned issue. 담당 이슈의 검토를 요청합니다.",
         required: &["issue_id"],

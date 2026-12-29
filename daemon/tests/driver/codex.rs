@@ -104,7 +104,8 @@ async fn inventory(settings: &Value, role: Role) -> (Child, Value) {
             assert_eq!(tools["list_issues"]["name"], "list_issues");
         }
         Role::Worker => {
-            assert_eq!(tools.as_object().unwrap().len(), 3);
+            assert_eq!(tools.as_object().unwrap().len(), 4);
+            assert_eq!(tools["ask_coordinator"]["name"], "ask_coordinator");
             assert!(tools.get("message_worker").is_none());
             assert_eq!(tools["request_review"]["name"], "request_review");
         }

@@ -216,6 +216,10 @@ object_input! {
             #[serde(deserialize_with = "message_body")]
             body: String,
         },
+        AskCoordinator {
+            #[serde(deserialize_with = "message_body")]
+            body: String,
+        },
         RequestReview {
             issue_id: Uuid,
         },

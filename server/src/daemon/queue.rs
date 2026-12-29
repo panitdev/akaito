@@ -307,7 +307,8 @@ pub async fn input_ack(
                AND EXISTS (
                    SELECT 1 FROM run r JOIN runtime_session s
                      ON s.workspace_id = r.workspace_id AND s.id = r.session_id
-                   JOIN message m ON m.workspace_id = s.workspace_id AND m.conversation_id = s.conversation_id
+                   JOIN call_input m ON m.workspace_id = s.workspace_id AND m.conversation_id = s.conversation_id
+                     AND m.delivery_run_id = r.id
                    WHERE r.workspace_id = c.workspace_id AND r.id = c.target_run_id
                      AND r.daemon_id = ? AND m.id = c.message_id AND r.origin_message_id IS NOT m.id
                ) RETURNING 1",

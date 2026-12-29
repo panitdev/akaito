@@ -66,7 +66,7 @@ termination reports unknown. There is no automatic retry. Only a definite
 `CannotResume` permits a fresh open after a rejected local resume reference.
 Fresh opens after prior use report history loss.
 
-Forward the [frozen home notices](protocol.md#jobs) with the human
+Forward the [frozen home notices](protocol.md#jobs) with the human or agent
 prompt only after the journal grants its delivery claim. The same
 message ID and body survive a declined steer. Reject notices on worker
 jobs or steers before queueing. Duplicate jobs cannot grant a second

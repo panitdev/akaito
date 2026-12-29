@@ -325,6 +325,7 @@ impl Turn {
                     "comment" => "Posting a comment · 댓글 남기는 중",
                     "set_status" => "Changing status · 상태 변경 중",
                     "stop_run" => "Requesting a stop · 중지 요청 중",
+                    "ask_coordinator" => "Asking the coordinator · 코디네이터에게 질문하는 중",
                     "request_review" => "Requesting review · 검토 요청 중",
                     _ => return Err(LOST),
                 };

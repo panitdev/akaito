@@ -141,6 +141,12 @@ client can identify earlier wake-ups in loaded history.
   Stop revokes tool authority immediately and interrupts the local stream.
   Startup interrupts previously claimed runs. Queued work remains queued
   until claimed.
+- A [worker question](product.md#questions-from-a-worker) can queue one
+  home run or supply the next input. The builtin consumes it in the same
+  transaction as the turn start. It needs no machine wake-up request.
+  Answer using `message_worker` with the source issue ID before the run
+  ends. A home reply alone never reaches the worker. Questions still open
+  at run end, including interruption on restart, go to Needs you once.
 - OpenAI calls use `/v1/responses` with `store: false` and
   `include: ["reasoning.encrypted_content"]`. Within the turn, the agent
   sends encrypted reasoning items back alongside the function calls and

@@ -398,3 +398,6 @@ async fn prefix_must_fit_the_wire_limit_before_starting_work() {
     m.call(home, key, issue, &body).await.unwrap();
     assert_eq!(m.next().await.prompt, format!("Lead (coordinator)\n{body}"));
 }
+
+#[path = "calls/questions.rs"]
+mod questions;

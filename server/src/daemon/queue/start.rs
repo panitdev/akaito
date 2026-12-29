@@ -66,8 +66,8 @@ async fn context(
     daemon: &str,
     reserved: ReservedStart,
 ) -> Result<Start, ErrorCode> {
-    // A coordinator can start work in an issue from a home message. Keep
-    // the origin for attribution, but never use another thread as input.
+    // Only a bound prompt can supply input. For a worker question the
+    // view projects the home destination while the message stays in log.
     let row = sqlx::query(
         "SELECT r.repository_id, r.session_id, r.department_id, d.name AS department_name,
                 r.actor_id, a.name AS actor_name, s.runtime, s.conversation_id,

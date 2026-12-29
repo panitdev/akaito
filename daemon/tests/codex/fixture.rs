@@ -140,7 +140,7 @@ exec ./relay mcp
     pub fn setup(&self) -> Setup {
         let context = &self.context;
         let tools = match context.start().role {
-            Role::Worker => vec!["read_issue", "comment", "request_review"],
+            Role::Worker => vec!["read_issue", "comment", "ask_coordinator", "request_review"],
             Role::Coordinator => vec![
                 "list_issues",
                 "read_issue",

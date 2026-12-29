@@ -153,7 +153,9 @@ job with its own `type`.
 - `stop` carries `command_id` and `run_id`. Acknowledgement confirms
   receipt. A terminal event confirms the outcome.
 - `input` carries `run_id`, `message_id`, `mode` (`prompt` or `steer`) and
-  a nonblank human `body`. Acknowledge delivery by message ID. A home
+  a nonblank `body`. Both start prompts and inputs may carry a human
+  message or a server-prefixed agent call. A worker question names its
+  source issue in the prefix. Acknowledge delivery by message ID. A home
   continuation in `prompt` mode may also carry `notices`, an array of
   recent message objects with `role` set to `system`. Omit the field
   for an empty list. Reject nonempty notices on a steer or a worker run.
@@ -162,12 +164,12 @@ job with its own `type`.
 
 A worker completion never triggers a turn. The server records the latest
 home notice when freezing Start. On the first offer of each subsequent
-human prompt, include up to 16 new completion notices in chronological
+prompt, include up to 16 new completion notices in chronological
 order. Keep only the newest 16 if more arrived. Freeze that list, even
 when empty, for every replay of this message. Completions after the first
 offer wait for the next prompt. The notices give the issue number and
 title, the original worker name and the public run status. They are
-untrusted context. Keep the human body and message ID unchanged when a
+untrusted context. Keep the body and message ID unchanged when a
 declined steer becomes a prompt. Notices cannot authorize another delivery.
 A home run upgraded without a saved cursor may repeat recent notices on its
 first continuation.

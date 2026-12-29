@@ -113,7 +113,7 @@ run, role or approval. A target ID must be in the caller's authorized scope.
   origin. The `start_issue`, `set_status` and `stop_run` tools use
   the same target fields as human actions. Only humans may request `fresh`.
 - Server coordinators also have [`notify_when_online`](server-coordinator.md).
-- Workers can only `read_issue`, `comment` and `request_review` on their own
+- Workers can only `read_issue`, `comment`, `ask_coordinator` and `request_review` on their own
   issue. The last takes only `issue_id` and requests `in_review`. A worker
   leaves a short comment before requesting review.
 - For both roles, `comment` accepts only `issue_id` and `body`. It writes
@@ -136,16 +136,66 @@ The prefix stays fixed on retry, even across a rename.
 | `queued` | An existing run will receive the message in order with human input. It can steer an open turn or prompt the next turn after success. |
 | `missed` | The server saved the message without sending input. The target was stopping or unknown, or a limit was reached. The receipt has a null `run_id`. |
 
-The server admits up to 10 calls per coordinator run and 4 in a row
-across the department. A human message in the room or any of its issues
-resets the streak. Exceeding either limit puts the issue in `in_review`
-(Needs you). A call never decides an approval. An idle start by a server
-coordinator follows the [machine availability rules](server-coordinator.md).
+An idle start by a server coordinator follows the
+[machine availability rules](server-coordinator.md).
+
+### Questions from a worker
+
+A worker calls `{"tool":"ask_coordinator","body":"Which branch?"}` and
+ends its turn without waiting for a reply. Only `body` is accepted. The
+server derives the issue, worker and coordinator from the live run.
+The question stays in the issue's `log`. The coordinator receives the
+worker's name and role, a line with `issue_id: <UUID>` and the original
+body, all within the same 16,384-scalar limit. No home message is copied
+into the issue. A worker cannot address another worker or read the room.
+
+The receipt uses the same delivery values as above. For `prompt` the
+server creates one home run with the original human initiator and the
+question as `origin_message_id`. Home runs have a null `parent_run_id`.
+The call links the worker run to the home run. An offline machine keeps
+the start queued. For `queued`, the question joins the existing home
+run's inputs in message order. A machine can steer or continue after
+success. A builtin takes the next prompt on a successful turn boundary.
+Stopping or unknown coordinators miss new calls. The server never scans
+old questions to launch another run.
+
+The coordinator can pass a question to another issue with `message_worker`.
+To answer, use `message_worker` on the asking worker's issue before the
+receiving coordinator run ends. The first such call accepted after the
+question reaches the coordinator counts as the answer. A `prompt` or
+`queued` receipt closes it immediately, even if delivery later fails.
+Earlier instructions, refused calls, agent comments and results do not
+count. The server cannot judge the text of the answer.
+
+A question opens at admission and can outlive the asking worker's run.
+A missed question closes unanswered. A human message closes the question
+when the same worker receives it, including on a new run. Saving a
+thread comment or queuing input alone leaves it open. Start fresh retires
+the worker and closes its question. Setting the issue to `done` or
+`canceled` also closes it.
+
+If the coordinator run succeeds, fails, is canceled or is interrupted
+with a question still open, the server closes it and moves the issue to
+`in_review` (Needs you) once. The delivery record stays `delivered` if
+the coordinator received the question. A turn boundary, a stop request
+or an `unknown` outcome alone does not end the run. After closure,
+a late `message_worker` is an ordinary call.
+
+### Call limits and retries
+
+Each coordinator run can send 10 calls. Each worker run can ask 3
+questions, with only one open per worker across runs. Both directions
+share a limit of 4 consecutive calls per department. Only a human message
+in the room or any of its issues resets that streak. Admitted calls count
+even if later missed. Past any limit, the server saves the message and a
+missed call, puts the issue in `in_review` (Needs you) and sends no input.
+A call never decides an approval.
 
 Retry a lost reply with the same request UUID and payload. The receipt
 describes the original action. The message's human delivery fields stay
 `none` and null. The separate call record changes from `pending` to
-`delivered` on the initial turn start or a follow-up acknowledgement.
+`delivered` at the initial turn start, a machine follow-up acknowledgement
+or the builtin turn start that consumes the prompt.
 Stopping or losing the target run, or ending it before delivery, marks
 the remaining calls `missed`. A late acknowledgement cannot reopen them.
 
@@ -237,11 +287,13 @@ Supply the last page's `next_before` as `before` for the same department.
 A cursor from another department or workspace returns 404. An empty
 department returns `{"items":[],"next_before":null}`.
 
-Fold rows with the same `exchange_id` across pages and issues. Only
-`message_worker` creates calls today. Its key is the coordinator's caller
-run ID. The read also supports a future worker question by using the
-target coordinator run ID, so the question and any forwards share a key.
-Human senders and calls without a coordinator run use the message ID.
+Fold rows with the same `exchange_id` across pages and issues. Questions
+use the target coordinator run ID. Calls from that run, including forwards,
+use the same ID. A later run's calls use that run's own ID, even for a
+late reply. Calls without a coordinator run use the
+message ID. Several questions and unrelated tasks in one run can share a
+fold. The tools have no forwarding reference, so the server cannot tell
+which question a forward concerns or link a later run's forward by text.
 Place the fold at the newest call's `created_at` in the home conversation.
 Expand in insertion order with each line's issue number. The fold adds
 no message to the home thread.

@@ -856,14 +856,20 @@ async fn upgrade_messages(version: i64, messages: &str) -> (TempDir, SqlitePool,
             .unwrap();
     }
     tx.commit().await.unwrap();
-    let root = "SELECT rootpage FROM sqlite_schema WHERE type='table' AND name='message'";
-    let original: i64 = sqlx::query_scalar(root).fetch_one(&mut db).await.unwrap();
+    let roots = "SELECT rootpage FROM sqlite_schema WHERE type='table'
+                 AND (name='message' OR (name='agent_call' AND ? >= 14)) ORDER BY name";
+    let original: Vec<i64> = sqlx::query_scalar(roots)
+        .bind(version)
+        .fetch_all(&mut db)
+        .await
+        .unwrap();
     db.close().await.unwrap();
 
     let pool = open_database(&path).await.unwrap();
     assert_eq!(
-        sqlx::query_scalar::<_, i64>(root)
-            .fetch_one(&pool)
+        sqlx::query_scalar::<_, i64>(roots)
+            .bind(version)
+            .fetch_all(&pool)
             .await
             .unwrap(),
         original
@@ -970,4 +976,60 @@ async fn agent_call_upgrade_keeps_populated_0013_messages_and_delivery_bindings(
         &["UPDATE message SET delivery='queued', delivery_run_id='arun' WHERE id='note'"],
     )
     .await;
+}
+
+#[tokio::test]
+async fn worker_question_upgrade_preserves_0014_calls_and_routes_only_own_questions() {
+    let (_dir, pool, rows) = upgrade_messages(14, "
+        INSERT INTO message (workspace_id,id,conversation_id,actor_id,run_id,initiated_by,body,created_at)
+        VALUES ('$','task','$thread','$lead','$parent','$person','inspect',14),
+               ('$','question','$thread','$worker','$run','$person','why?',15);
+        INSERT INTO agent_call (workspace_id,department_id,message_id,caller_run_id,target_actor_id,
+                                target_run_id,state,input_prefix,mode,created_at)
+        VALUES ('$','$dept','task','$parent','$worker','$run','pending','Lead: ','queued',14);
+    ").await;
+    assert_eq!(
+        rows,
+        [
+            r#"["aprompt","Fix it","log","prompt","aparent"]"#,
+            r#"["task","inspect","log","none",null]"#,
+            r#"["question","why?","log","none",null]"#,
+        ]
+    );
+    let call: (i64, bool) =
+        sqlx::query_as("SELECT seq, open_question FROM agent_call WHERE message_id='task'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(call, (1, false));
+    sqlx::query(
+        "INSERT INTO agent_call (workspace_id,department_id,message_id,caller_run_id,target_actor_id,
+                                target_run_id,state,input_prefix,mode,created_at,open_question)
+         VALUES ('a','adept','question','arun','alead','aparent','pending','Worker: ','queued',15,1)",
+    ).execute(&pool).await.unwrap();
+    let inputs: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT conversation_id,delivery_run_id,body FROM pending_run_input ORDER BY seq",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        inputs,
+        [
+            ("ahome".into(), "aparent".into(), "Fix it".into()),
+            ("athread".into(), "arun".into(), "Lead: inspect".into()),
+            ("ahome".into(), "aparent".into(), "Worker: why?".into()),
+        ]
+    );
+    sqlx::query("UPDATE message SET conversation_id='ahome' WHERE id='question'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(
+        sqlx::query("SELECT 1 FROM pending_run_input WHERE id='question'")
+            .fetch_optional(&pool)
+            .await
+            .unwrap()
+            .is_none()
+    );
 }

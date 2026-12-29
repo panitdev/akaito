@@ -130,8 +130,10 @@ pub async fn agent(
             Authorized::Execute(scope) => scope,
             Authorized::Replay(receipt) => return Ok(reply(receipt)),
         };
-        let limited =
-            matches!(tool, Tool::MessageWorker { .. }) && scope.call_limit_reached().await?;
+        let limited = matches!(
+            tool,
+            Tool::MessageWorker { .. } | Tool::AskCoordinator { .. }
+        ) && scope.call_limit_reached().await?;
         // Follow-ups use the existing run's queue even during a disconnect.
         let start = match tool {
             Tool::StartIssue { issue_id } => Some(issue_id),
@@ -200,8 +202,9 @@ pub async fn agent(
         Tool::CreateIssue { title, body } => scope.create_issue(None, &title, &body).await?,
         Tool::StartIssue { issue_id } => scope.start_issue(issue_id, false).await?,
         Tool::MessageWorker { issue_id, body } => {
-            scope.message_worker(issue_id, &body, limited).await?
+            scope.agent_call(Some(issue_id), &body, limited).await?
         }
+        Tool::AskCoordinator { body } => scope.agent_call(None, &body, limited).await?,
         Tool::Comment { issue_id, body } => {
             scope
                 .comment(issue_id, &body, Some(MessageStream::Comments), true)

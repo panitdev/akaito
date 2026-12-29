@@ -202,6 +202,14 @@ async fn agent_permissions_depend_on_role_department_and_issue() {
             "{tool:?}"
         );
     }
+    let question = Tool::AskCoordinator {
+        body: "Which branch?".into(),
+    };
+    execute(Scope::agent(&pool, worker, key, &question).await);
+    assert_eq!(
+        Scope::agent(&pool, lead, key, &question).await.err(),
+        Some(Forbidden)
+    );
     let request = Tool::RequestReview { issue_id };
     execute(Scope::agent(&pool, worker, key, &request).await);
     assert_eq!(

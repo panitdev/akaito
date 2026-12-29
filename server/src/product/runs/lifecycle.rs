@@ -184,7 +184,7 @@ pub(super) async fn close_pending(
     now: i64,
 ) -> Result<(), ErrorCode> {
     sqlx::query(
-        "UPDATE agent_call SET state = 'missed', finished_at = ?
+        "UPDATE agent_call SET state = 'missed', open_question = 0, finished_at = ?
          WHERE workspace_id = ? AND target_run_id = ? AND state = 'pending'",
     )
     .bind(now)
@@ -275,6 +275,52 @@ pub async fn finish_run(
     }
 
     let now = now_ms();
+    if status != Unknown && target.try_get::<Option<&str>, _>("issue_id")?.is_none() {
+        // A turn boundary or loss of ownership is not a terminal result.
+        // Claim unanswered questions before pending input is marked missed.
+        let department: &str = target.try_get("department_id")?;
+        let workers: Vec<String> = sqlx::query_scalar(
+            "UPDATE agent_call SET open_question = 0
+             WHERE workspace_id = ? AND department_id = ? AND target_run_id = ?
+               AND open_question = 1 RETURNING caller_run_id",
+        )
+        .bind(&workspace_id)
+        .bind(department)
+        .bind(&run_id)
+        .fetch_all(&mut **tx)
+        .await?;
+        for worker_run in workers {
+            let issue: Option<String> = sqlx::query_scalar(
+                "INSERT INTO activity (workspace_id, id, department_id, issue_id, actor_id,
+                     initiated_by, action, before, after, created_at)
+                 SELECT i.workspace_id, ?, i.department_id, i.id, ?, w.initiated_by,
+                        'status_changed', i.status, 'in_review', ?
+                 FROM run w JOIN issue i ON i.workspace_id = w.workspace_id AND i.id = w.issue_id
+                 WHERE w.workspace_id = ? AND w.id = ? AND i.department_id = ?
+                   AND i.status NOT IN ('in_review', 'done', 'canceled')
+                 RETURNING issue_id",
+            )
+            .bind(Uuid::new_v4().to_string())
+            .bind(target.try_get::<&str, _>("system_actor_id")?)
+            .bind(now)
+            .bind(&workspace_id)
+            .bind(worker_run)
+            .bind(department)
+            .fetch_optional(&mut **tx)
+            .await?;
+            if let Some(issue) = issue {
+                sqlx::query(
+                    "UPDATE issue SET status = 'in_review', updated_at = ?
+                     WHERE workspace_id = ? AND id = ?",
+                )
+                .bind(now)
+                .bind(&workspace_id)
+                .bind(issue)
+                .execute(&mut **tx)
+                .await?;
+            }
+        }
+    }
     close_pending(tx, &workspace_id, &run_id, now).await?;
     sqlx::query(
         "UPDATE run SET status = ?, credential_hash = NULL, native_stop_reason = ?, ended_at = ?

@@ -72,7 +72,7 @@ Akaito-Run: <run_id>
   live session. Pass true to `turn_started` for this continuation. An
   agent notice never triggers a turn.
 - For a continuation, call `prompt(body, notices)` once with the exact
-  human message. Only a coordinator can receive a nonempty slice, with
+  human message or prefixed agent call. Only a coordinator can receive a nonempty slice, with
   up to 16 new system notices in the server's frozen order. This includes
   a prompt offered after a declined steer. Steering itself gets only the
   body. Never acknowledge or submit a notice separately.

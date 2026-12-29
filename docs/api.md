@@ -111,8 +111,10 @@ both streams in one page. Attempts and activity keep their own cursors.
 
 Coordinators can also write to `log` with the
 [`message_worker` agent tool](product.md#calls-from-the-coordinator).
-This tool is unavailable through `POST /actions`. Its messages identify the
-coordinator and caller run. Their `delivery` and `delivery_run_id` fields
+Workers use [`ask_coordinator`](product.md#questions-from-a-worker) to
+ask a question in their issue's log. Neither tool is available through
+`POST /actions`. Messages identify the sender and caller run. Their
+`delivery` and `delivery_run_id` fields
 remain `none` and null because the server tracks calls separately.
 An agent's mention in a comment never sends input.
 

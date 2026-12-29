@@ -53,7 +53,7 @@ A worker belongs to one issue. Continuing or retrying keeps the same worker and 
 ### Attribution
 
 - Every message, issue change, status change and run stores `actor_id`. When an agent acted, it also stores the `run_id`.
-- Every run stores `initiated_by`, the human whose action began the chain, and `parent_run_id` when an agent started it.
+- Every run stores `initiated_by`, the human whose action began the chain. An issue run started by a coordinator stores its `parent_run_id`. A home run has no parent. When a question starts it, `origin_message_id` identifies the question and `agent_call.caller_run_id` identifies the worker run.
 - The server derives the actor from the credential. Agents never send their own name or id, and any such field is rejected.
 - An agent's authority comes from its run. When the run ends, its credential stops working.
 - Text from an agent never counts as human approval, whatever it says.
@@ -89,7 +89,7 @@ Every business table has `workspace_id`. Use composite foreign keys so that rows
 ### Department chat
 - Each department has a persistent home conversation with its coordinator.
 - The coordinator stays available while issues run: its home session and issue runs are separate sessions.
-- The owner can read the department's calls, newest first. The room folds calls from one coordinator run into one exchange at the time of its newest call. Each line keeps its source issue. Reading calls adds no home messages and gives workers no access to the room.
+- The owner can read the department's calls, newest first. The room folds calls by `exchange_id` at the time of the newest call. A question and calls forwarded during its coordinator run share that run's ID. A later run's message uses its own run ID. Multiple questions in one run can share a fold. Without an explicit link the server cannot identify forwards across runs. Each line keeps its source issue. Reading calls adds no home messages and gives workers no access to the room.
 - The coordinator can answer directly, or open and start issues without asking first **[default]**. A department has a limit on concurrent runs (default 2); more are queued.
 
 ### Issues
@@ -101,6 +101,8 @@ Every business table has `workspace_id`. Use composite foreign keys so that rows
 - A `comment` explicitly sent to `log` starts an idle issue even without a mention. With `comments` or no stream, starting requires a mention of the department, coordinator or current worker. Omitting the stream stores the message in `log` and preserves the original mention rule.
 - A human `thread_comment` saves a message in the selected stream (default `log`) without starting or delivering work, even with a mention. Both streams contribute to recent issue history.
 - A coordinator on the server or machine can use `message_worker` to send input to its department's issue worker. The server saves the message in `log` and tracks delivery separately in `agent_call`. It starts an idle issue through the same Start path, with the coordinator run as parent and the original human as `initiated_by`. An active worker receives the call in order with human input, by steering when possible or on the next turn.
+- A worker can use `ask_coordinator(body)` only for its own department. The question stays in the worker's issue log with one call to the coordinator. Its input includes the source issue ID. The worker ends its turn without waiting. The coordinator can forward work with `message_worker` and uses the same tool to answer in the original issue, starting or steering the worker.
+- The server binds each admitted question to one home run in the same transaction as the message and receipt. It queues an idle coordinator, even on an offline machine, or adds input to the existing run in order with human messages. The builtin consumes the prompt when it records the turn start. No scan of questions, notices or history starts runs. Restart, reconnect and replay keep the original binding.
 - The server prefixes the input with the sender's name and role. The stored message keeps the original body. A call stays `pending` until the initial turn starts or the daemon acknowledges the follow-up, then becomes `delivered`. Stopping, ending or losing ownership of the target run marks remaining calls `missed`. Calls to stopping or unknown runs are saved as missed and never restart them.
 - Messages with calls show each recipient and its current state in `addressed_to`. A missed call before the first assignment has a null recipient. Messages without calls omit the field. A mention alone creates no call record.
 - Stop requests cancellation. The UI shows "stopping" until the daemon confirms.
@@ -120,15 +122,17 @@ Decided by the owner on 2026-12-28. It is the first step of the builtin agent.
 - Model calls use `rig-core`, pinned to an exact version, behind one module. The agent loop is Akaito's, in its own crate, so the daemon can use it later.
 
 ### Loop prevention
-- Only an explicit `message_worker` tool invocation creates a call. Agent comments, results and mentions never start or steer a run. Resolved mentions still render in either stream. A call cannot grant approval.
-- The server admits at most 10 calls per coordinator run and 4 consecutive calls per department without a human message in its home or any of its issues. A human message resets only the consecutive count. Past either limit the server saves the message, records a missed call, and sets the issue to `in_review` (Needs you) without sending input or starting work. Replays return the original receipt.
+- Only explicit `message_worker` and `ask_coordinator` invocations create calls. Agent comments, results and mentions never start or steer a run. Resolved mentions still render in either stream. A call cannot grant approval.
+- A worker has at most one open question across its runs. Admission opens it. A missed question closes unanswered. Once delivered, the first `message_worker` prompt or queued input the server accepts from the receiving coordinator run for that same worker answers it. Later delivery failure does not reopen it. Agent comments, results, earlier instructions and refused calls never answer a question.
+- A human message closes the question when delivered to the asking worker. Retiring that worker (including Start fresh) or setting the issue to `done` or `canceled` also closes it. If the coordinator run ends with the question still open, the server closes it and moves the issue to `in_review` (Needs you) once. An `unknown` run still owns its session and keeps delivered questions open. A late `message_worker` is an ordinary call.
+- The server admits at most 10 calls per coordinator run, 3 questions per worker run and 4 consecutive calls in either direction per department without a human message in its home or any of its issues. A human message resets only the consecutive count. Past any limit the server saves the message, records a missed call, and sets the issue to `in_review` (Needs you) without sending input or starting work. Replays return the original receipt.
 - Workers cannot open or start issues in v1. They can comment on their own issue and propose a status change to `in_review`. Only humans and coordinators set `done` or `canceled` **[default]**.
 - A coordinator run can open at most 5 issues **[default]**.
 
 ### Agent tools
 The daemon gives each session a local MCP server with only the tools for its actor kind. A server coordinator calls the same tools in process:
 - Coordinator: `list_issues`, `read_issue`, `create_issue`, `start_issue`, `message_worker(issue_id, body)`, `comment`, `set_status`, `stop_run`. Limited to its own department. A server coordinator also has `notify_when_online`.
-- Worker: `read_issue`, `comment`, `request_review`. Limited to its own issue.
+- Worker: `read_issue`, `comment`, `ask_coordinator(body)`, `request_review`. Limited to its own issue.
 
 The `comment` tool always writes to `comments`. A worker leaves a short comment before requesting review. Its run result stays in `log`. The `read_issue` tool can filter messages by stream.
 
