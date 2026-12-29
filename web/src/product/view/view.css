@@ -444,8 +444,12 @@
       .v-bubble:not([data-fresh]),
       .v-code
     ) {
-    /* Wait until the row has opened, so that nothing shows cut in half. */
-    animation: v-arrive 240ms 170ms cubic-bezier(0.2, 0.78, 0.24, 1) backwards;
+    animation: v-appear 240ms ease-out backwards;
+  }
+  /* Hold the message by its top: as its row opens, it comes up from the end of
+     the log as one block, at the speed of the messages it pushes up. */
+  .v-frame .cui-chat-turn[data-fresh] > .cui-chat-turn-body {
+    align-content: start;
   }
   /* What belongs to an answer follows it. */
   .v-said > :is(.v-card, .v-answer) {
@@ -460,6 +464,11 @@
   }
   .v-quick-head :is(h2 > bdi, .v-state) {
     animation: v-arrive 200ms ease-out backwards;
+  }
+}
+@keyframes v-appear {
+  from {
+    opacity: 0;
   }
 }
 @keyframes v-arrive {

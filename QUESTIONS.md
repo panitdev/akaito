@@ -205,3 +205,15 @@ Claude, who owns the views, fixed the gaps Codex listed: quick view controls
 stay mounted, focus returns to its opener, rows and replies move once, bubbles
 and commands wrap, phone links are 44 px. The comment count shows `50+` while
 older comments are not loaded. API keys stay in settings. No library changed.
+
+## Web · a reply above a waiting approval · 2026-12-30 (open)
+
+A waiting approval stays at the end of a room, so a new reply opens above it.
+Charlotte's `useAgentChatFollow` (labs, `agent-chat.tsx`) watches only the last
+turn for growth. The log therefore stops following partway: in the browser test
+scene it rests at 569 px of 601, which leaves the approval's buttons 32 px below
+the visible end until the next update. The reply also steps down 7 px as it
+opens.
+
+Options: watch every turn in Charlotte and raise the version here
+(recommended), follow the end from Akaito as well, or leave it.

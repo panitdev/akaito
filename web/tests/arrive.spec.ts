@@ -78,3 +78,58 @@ test("a reply stays one bubble from its first words until it is saved", async ({
     ),
   ).toBe(true);
 });
+
+test("a reply comes up as one block with the messages it pushes", async ({
+  page,
+  scene,
+}) => {
+  const { messages } = scene.data.departments[0].thread;
+  const reply = {
+    ...messages.items.find((m) => m.run_id && m.kind === "result")!,
+    id: crypto.randomUUID(),
+    run_id: null,
+    created_at: now,
+    body: "The latest reply",
+  };
+  // A waiting approval would stay below it. See QUESTIONS.md for that case.
+  scene.data.approvals = [];
+  await scene.goto("home");
+  await expect(page.locator(".v-room .v-bubble").first()).toBeVisible();
+  await page.waitForTimeout(350);
+  await page.evaluate((id) => {
+    const rows: number[][] = [];
+    Object.assign(window, { rows });
+    const read = () => {
+      const item = document.querySelector('[data-item="' + id + '"]');
+      const turn = item?.closest(".cui-chat-turn") ?? item;
+      const top = (e?: Element | null) => e?.getBoundingClientRect().top ?? 0;
+      if (turn)
+        rows.push([
+          top(turn),
+          top(turn.querySelector(".v-avatar")),
+          top(turn.querySelector(".v-said > .v-quiet")),
+          top(turn.querySelector(".v-bubble")),
+        ]);
+      // Read what was drawn, after the log has followed its end.
+      requestAnimationFrame(() => setTimeout(read));
+    };
+    read();
+  }, reply.id);
+  messages.items.push(reply);
+  await page.waitForFunction(
+    () => (window as unknown as { rows: unknown[] }).rows.length > 40,
+  );
+  const rows = await page.evaluate(
+    () => (window as unknown as { rows: number[][] }).rows,
+  );
+  const last = rows.at(-1)!;
+  // It travels, only upwards, and its parts keep their distances.
+  expect(rows[0][0] - last[0]).toBeGreaterThan(20);
+  rows.forEach((row, i) => {
+    if (i) expect(row[0]).toBeLessThanOrEqual(rows[i - 1][0] + 1);
+    for (const part of [1, 2, 3])
+      expect(
+        Math.abs(row[part] - row[0] - (last[part] - last[0])),
+      ).toBeLessThan(1.5);
+  });
+});

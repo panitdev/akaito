@@ -31,6 +31,8 @@ export function Swap({ selector }: { selector: string }) {
             { duration: 0.22, delay: leave, ease: "easeOut" },
           )
         : null;
+    // The animation starts a frame later. Do not show the new content until then.
+    if (entering) arrived!.style.opacity = "0";
     return () => {
       entering?.complete();
       const old = at();
