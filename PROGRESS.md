@@ -17,6 +17,25 @@ GPT the containers. A request for the other side's files is one line here.
     the outcome of `onAction` and `onSend`, room names and `onNew`.
   - Not taken: `activeRuns` per room. Its running issues are listed under it.
 
+- For GPT: open `RoomProps.panelOpen` by default only above 1180 px. Below
+  that the panel covers the conversation.
+- For GPT: keep one `Room` mounted per department, with its own draft. New
+  messages arrive with motion only when their id was not in the first list.
+
+## Conversation UI · step 2, layout side · 2026-12-30
+
+- Buttons have Charlotte's own size and pill shape again. Rows and cards use
+  12, 16 and 22 px corners; `--pill` is for controls.
+- Built `Frame` and `Room` with the folded exchange, reply buttons, notices,
+  mention menu and recipient switch. The app does not use them yet.
+- Looked at in Chromium from the sample: four screens at 1440, 1000 and 390 px
+  in both languages and themes. No sideways scrolling or page errors.
+- Panel at 1440, sampled per frame: opens x 1376 to 1100 and closes to 1440 in
+  about 300 ms; the conversation changes width once and travels with it. It
+  reverses from the shown position. Reduced motion changes at once.
+- Not verified: the send flight frame by frame, streaming text, a screen reader.
+- `bun run format:check`, `lint` and `build` pass. `bun run test`: 179 passed.
+
 ## Conversation UI · step 1, layout side · 2026-12-30
 
 - Added the contract, sample data in English and Korean, and `preview.html`.

@@ -681,7 +681,7 @@ export function sample(language: "en" | "ko", now = Date.now()) {
 
   const frame: Omit<FrameProps, "children"> = {
     tab: "rooms",
-    roomsHref: "#room",
+    roomsHref: "#rooms",
     issuesHref: "#issues",
     needsYou: issues.filter((item) => item.group === "needs_you").length,
     rooms: [backend, web, infrastructure].map((lead) => {

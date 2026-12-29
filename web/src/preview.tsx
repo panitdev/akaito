@@ -1,7 +1,10 @@
 import { MotionConfig } from "framer-motion";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { Frame } from "./product/view/frame";
+import { Room } from "./product/view/room";
 import { sample } from "./product/view/sample";
+import type { RoomProps, TimelineItem } from "./product/view/types";
 import { language } from "./text";
 import "./styles.css";
 
@@ -10,18 +13,75 @@ import "./styles.css";
 // this page out.
 const data = sample(language);
 
-// Each screen shows its props until its component exists.
-const screens: Record<string, unknown> = {
-  rooms: data.frame,
-  room: data.room,
-  "room-first": data.firstRoom,
-  "room-offline": data.offlineRoom,
+function Screen({ name }: { name: string }) {
+  const [draft, setDraft] = useState("");
+  const [panel, setPanel] = useState(
+    () => matchMedia("(min-width: 1181px)").matches,
+  );
+  const [said, setSaid] = useState<TimelineItem[]>([]);
+  const room = (props: RoomProps) => (
+    <Room
+      {...props}
+      items={[...props.items, ...said]}
+      panelOpen={panel}
+      onPanel={setPanel}
+      composer={{
+        ...props.composer,
+        draft,
+        onDraft: setDraft,
+        onSend: async (body) => {
+          setTimeout(() => {
+            const at = Date.now();
+            setSaid((all) => [
+              ...all,
+              {
+                type: "message",
+                id: `sent-${at}`,
+                from: { id: "mina", kind: "human", name: "Mina" },
+                to: [],
+                at,
+                body: [body],
+              },
+            ]);
+          }, 600);
+          return { animate: true, prompt: true };
+        },
+      }}
+    />
+  );
+  switch (name) {
+    case "rooms":
+      return null;
+    case "room":
+      return room(data.room);
+    case "room-first":
+      return room(data.firstRoom);
+    case "room-offline":
+      return room(data.offlineRoom);
+    default:
+      // The props of a screen whose component does not exist yet.
+      return (
+        <pre className="overflow-auto p-4 whitespace-pre-wrap wrap-anywhere">
+          {JSON.stringify(pending[name], null, 2)}
+        </pre>
+      );
+  }
+}
+
+const pending: Record<string, unknown> = {
   quick: data.quickIssue,
   issue: data.issuePage,
   "issue-log": { ...data.issuePage, tab: "log" },
   "issue-loading": data.loadingIssue,
   issues: data.issuesPage,
 };
+const screens = [
+  "rooms",
+  "room",
+  "room-first",
+  "room-offline",
+  ...Object.keys(pending),
+];
 
 function Preview() {
   const [name, setName] = useState(location.hash.slice(1));
@@ -30,25 +90,33 @@ function Preview() {
     addEventListener("hashchange", read);
     return () => removeEventListener("hashchange", read);
   }, []);
-  const current = Object.hasOwn(screens, name) ? name : "room";
-  return (
-    <>
-      <nav aria-label="Screens" className="flex flex-wrap gap-4 p-4">
-        {Object.keys(screens).map((screen) => (
-          <a
-            key={screen}
-            href={"#" + screen}
-            aria-current={screen === current ? "page" : undefined}
-            className="underline aria-[current]:font-semibold"
-          >
+  if (!screens.includes(name))
+    return (
+      <nav aria-label="Screens" className="grid justify-start gap-2 p-6">
+        {screens.map((screen) => (
+          <a key={screen} href={"#" + screen} className="underline">
             {screen}
           </a>
         ))}
       </nav>
-      <pre className="p-4 whitespace-pre-wrap wrap-anywhere">
-        {JSON.stringify(screens[current], null, 2)}
-      </pre>
-    </>
+    );
+  const current =
+    name === "rooms"
+      ? null
+      : name === "room-offline"
+        ? "infrastructure"
+        : "backend";
+  return (
+    <Frame
+      {...data.frame}
+      tab={/^(room|quick)/.test(name) ? "rooms" : "issues"}
+      rooms={data.frame.rooms.map((room) => ({
+        ...room,
+        current: room.id === current,
+      }))}
+    >
+      <Screen key={name} name={name} />
+    </Frame>
   );
 }
 

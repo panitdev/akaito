@@ -80,3 +80,49 @@ export function useMovingRow(status?: string) {
   }, [status]);
   return ref;
 }
+
+// Opens and closes a side pane beside `.v-main`. The columns change at once and
+// both parts travel from where they were, so text wraps once, not every frame.
+// The pane stays mounted until it has left.
+export function useSide(open: boolean) {
+  const root = useRef<HTMLElement>(null);
+  const reduce = useReducedMotion();
+  const [mounted, setMounted] = useState(open);
+  const progress = useRef(Number(open));
+  if (open && !mounted) setMounted(true);
+  useLayoutEffect(() => {
+    const main = root.current;
+    const side = main?.querySelector<HTMLElement>(":scope > .v-side");
+    if (!main || !side) return;
+    const target = Number(open);
+    const finish = () => {
+      progress.current = target;
+      main.style.removeProperty("--shift");
+      side.style.transform = open ? "" : "translateX(100%)";
+      if (!open) setMounted(false);
+    };
+    // A leaving pane gives up its column first, so the text wraps only once.
+    side.style.position = open ? "" : "absolute";
+    if (reduce || progress.current === target) return finish();
+    const width = side.getBoundingClientRect().width;
+    // A pane that covers the conversation leaves it where it is.
+    const beside = matchMedia("(min-width: 1181px)").matches;
+    const paint = (value: number) => {
+      progress.current = value;
+      side.style.transform = `translateX(${width * (1 - value)}px)`;
+      if (beside)
+        main.style.setProperty(
+          "--shift",
+          `${(width / 2) * (target - value)}px`,
+        );
+    };
+    paint(progress.current);
+    const animation = animate(progress.current, target, {
+      ...travel,
+      onUpdate: paint,
+      onComplete: finish,
+    });
+    return () => animation.stop();
+  }, [open, mounted, reduce]);
+  return { root, mounted };
+}

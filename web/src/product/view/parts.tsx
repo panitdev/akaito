@@ -1,0 +1,207 @@
+import { Button } from "@charlotte-ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogTitle,
+} from "@charlotte-ui/dialog";
+import { useState, type CSSProperties } from "react";
+import { Problem } from "../../feedback";
+import { language } from "../../text";
+import { initial } from "../labels";
+import { StatusGlyph } from "../shared";
+import type { IssueItem, Person, Reply, TextPart } from "./types";
+
+export const t = (en: string, ko: string) => (language === "ko" ? ko : en);
+
+const hues = [265, 165, 60, 305, 195, 235, 330, 130, 25, 95, 285, 215];
+
+// Each person keeps one color everywhere. Shape still tells the role.
+function hue(id: string) {
+  let hash = 0;
+  for (const char of id) hash = (hash * 31 + char.codePointAt(0)!) >>> 0;
+  return hues[hash % hues.length];
+}
+
+export function Avatar({ person, size }: { person: Person; size: number }) {
+  return (
+    <span
+      aria-hidden
+      className={`mark v-avatar ${person.kind}`}
+      style={{ "--h": hue(person.id), "--size": `${size}px` } as CSSProperties}
+    >
+      {initial(person.name)}
+    </span>
+  );
+}
+
+export function Faces({ people, size }: { people: Person[]; size: number }) {
+  return (
+    <span aria-hidden className="v-faces">
+      {people.slice(0, 4).map((person) => (
+        <Avatar key={person.id} person={person} size={size} />
+      ))}
+    </span>
+  );
+}
+
+export function role(person: Person) {
+  return {
+    human: t("person", "사용자"),
+    coordinator: t("coordinator", "코디네이터"),
+    worker: t("worker", "작업자"),
+    system: t("system", "시스템"),
+  }[person.kind];
+}
+
+export function Says({ parts }: { parts: TextPart[] }) {
+  return parts.map((part, i) =>
+    typeof part === "string" ? (
+      part
+    ) : (
+      <bdi className="v-mention" key={i}>
+        @{part.mention.name}
+      </bdi>
+    ),
+  );
+}
+
+export function plain(parts: TextPart[]) {
+  return parts
+    .map((part) => (typeof part === "string" ? part : `@${part.mention.name}`))
+    .join("");
+}
+
+const clockFormat = new Intl.DateTimeFormat(language, { timeStyle: "short" });
+const dateFormat = new Intl.DateTimeFormat(language, {
+  month: "long",
+  day: "numeric",
+});
+const dayFormat = new Intl.RelativeTimeFormat(language, { numeric: "auto" });
+
+export const clock = (at: number) => clockFormat.format(at);
+
+export function daysAgo(at: number, now = Date.now()) {
+  const day = (time: number) => new Date(time).setHours(0, 0, 0, 0);
+  // Rounding absorbs the hour that daylight saving adds or removes.
+  return Math.round((day(now) - day(at)) / 86_400_000);
+}
+
+export function dayLabel(at: number) {
+  const days = daysAgo(at);
+  return days === 0 || days === 1
+    ? dayFormat.format(-days, "day")
+    : dateFormat.format(at);
+}
+
+export function Time({ at, short }: { at: number; short?: boolean }) {
+  return (
+    <time dateTime={new Date(at).toISOString()}>
+      {short && daysAgo(at) !== 0 ? dayLabel(at) : clock(at)}
+    </time>
+  );
+}
+
+export function IssueLink({ issue }: { issue: IssueItem }) {
+  return (
+    <a
+      className="v-issue"
+      href={issue.href}
+      aria-current={issue.current || undefined}
+    >
+      <span className="v-badge">
+        {issue.worker ? (
+          <Avatar person={issue.worker} size={32} />
+        ) : (
+          <span aria-hidden className="v-nobody" />
+        )}
+        <StatusGlyph status={issue.status} decorative />
+      </span>
+      <span className="v-two">
+        <span className="v-issue-title">
+          <span className="v-quiet">#{issue.number}</span>{" "}
+          <bdi>{issue.title}</bdi>
+        </span>
+        <span className="v-quiet v-cut">{issue.state}</span>
+      </span>
+    </a>
+  );
+}
+
+function ReplyButton({
+  reply,
+  onReply,
+}: {
+  reply: Reply;
+  onReply: () => unknown;
+}) {
+  const [asking, setAsking] = useState(false);
+  const [sending, setSending] = useState(false);
+  const { confirm } = reply;
+  const busy = reply.busy || sending;
+  const button = (
+    <Button
+      type="button"
+      size="sm"
+      variant={reply.primary ? "default" : "outline"}
+      disabled={busy || reply.disabled}
+      onClick={() => (confirm ? setAsking(true) : void onReply())}
+    >
+      {reply.label}
+    </Button>
+  );
+  if (!confirm) return button;
+  return (
+    <>
+      {button}
+      <Dialog open={asking} onOpenChange={setAsking}>
+        <DialogContent className="product" showCloseButton={false}>
+          <DialogTitle>{confirm.title}</DialogTitle>
+          <DialogDescription>{confirm.body}</DialogDescription>
+          {confirm.problem && <Problem>{confirm.problem}</Problem>}
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button autoFocus variant="outline">
+                {t("Cancel", "취소")}
+              </Button>
+            </DialogClose>
+            <Button
+              disabled={busy || reply.disabled}
+              onClick={async () => {
+                setSending(true);
+                // Only an explicit false means that it did not happen.
+                const done = await onReply();
+                setSending(false);
+                if (done !== false) setAsking(false);
+              }}
+            >
+              {reply.label}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+export function Replies({
+  replies,
+  onReply,
+}: {
+  replies: Reply[];
+  onReply: (id: string) => unknown;
+}) {
+  return (
+    <div className="v-replies">
+      {replies.map((reply) => (
+        <ReplyButton
+          key={reply.id}
+          reply={reply}
+          onReply={() => onReply(reply.id)}
+        />
+      ))}
+    </div>
+  );
+}

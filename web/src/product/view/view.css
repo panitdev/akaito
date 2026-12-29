@@ -1,0 +1,766 @@
+/* The conversation UI. Selectors start with v- so that the screens it replaces
+   keep their own rules until they are gone. */
+.v-frame {
+  --text: 400 15px/22px var(--font-geist-sans);
+  --bubble: var(--muted);
+  --line: color-mix(in oklch, var(--border), var(--foreground) 6%);
+  display: grid;
+  grid-template-columns: 76px auto minmax(0, 1fr);
+  height: 100dvh;
+  font: var(--text);
+  word-break: keep-all;
+}
+.v-frame :is(h1, h2) {
+  flex: 1;
+  min-width: 0;
+  font: var(--title);
+  font-size: 17px;
+}
+.v-frame h3 {
+  padding: 0 var(--s3) var(--s1);
+}
+.v-quiet {
+  font: var(--quiet);
+  color: var(--muted-foreground);
+}
+.v-quiet b {
+  font-weight: 600;
+  color: var(--foreground);
+}
+.v-cut {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v-two {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.v-line {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.v-line > :first-child {
+  flex: 1;
+}
+.v-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  height: 64px;
+  padding-inline: var(--s5) var(--s3);
+}
+.v-bar .v-avatar {
+  margin-right: var(--s1);
+}
+.v-link,
+.v-quiet a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--line);
+}
+.v-frame :is(.v-link, .v-quiet a):hover {
+  text-decoration-color: currentcolor;
+}
+.v-count {
+  flex: none;
+  min-width: 20px;
+  height: 20px;
+  padding-inline: 6px;
+  border-radius: var(--pill);
+  background: var(--attention-bg);
+  color: var(--attention);
+  font: var(--tiny);
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.v-selected {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: var(--r2);
+  background: var(--press);
+}
+
+/* People */
+.v-avatar {
+  user-select: none;
+}
+.v-faces {
+  flex: none;
+  display: flex;
+}
+.v-faces .v-avatar {
+  outline: 2px solid var(--background);
+}
+.v-faces .v-avatar + .v-avatar {
+  margin-left: -7px;
+}
+.v-mention {
+  font-weight: 600;
+}
+
+/* Rail */
+.v-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s3) var(--s2);
+  background: var(--sidebar);
+}
+.v-rail > a {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 2px;
+  width: 60px;
+  height: 56px;
+  border-radius: var(--r2);
+  font: var(--tiny);
+  color: var(--muted-foreground);
+  transition: color var(--fast);
+}
+.v-rail > a:is(:hover, [aria-current]) {
+  color: var(--foreground);
+}
+.v-rail > a .v-count {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+}
+.v-wide {
+  margin-top: auto;
+}
+.v-account {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+/* Rooms */
+.v-rooms {
+  display: flex;
+  flex-direction: column;
+  width: 304px;
+  min-height: 0;
+  background: var(--sidebar);
+  border-right: 1px solid var(--border);
+}
+.v-search {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  height: 38px;
+  margin: 0 var(--s4) var(--s3);
+  padding-inline: var(--s3);
+  border-radius: var(--pill);
+  background: var(--press);
+  color: var(--muted-foreground);
+}
+.v-search:focus-within {
+  outline: 2px solid var(--foreground);
+}
+.v-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  font: var(--quiet);
+  color: var(--foreground);
+  outline: none;
+}
+.v-search input::placeholder {
+  color: var(--muted-foreground);
+}
+.v-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 0 var(--s2) var(--s4);
+}
+.v-roomlink {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r2);
+}
+.v-name {
+  font-weight: 600;
+}
+:is(.v-roomlink, .v-threads a, .v-issue, .v-exchange > button) {
+  transition: background var(--fast);
+}
+:is(.v-roomlink, .v-issue, .v-exchange > button):hover {
+  background: var(--muted);
+}
+:is(.v-roomlink, .v-threads a, .v-issue, .v-exchange button):focus-visible {
+  outline-offset: -2px !important;
+}
+.v-threads {
+  margin-left: 33px;
+  padding-block: 2px var(--s2);
+}
+/* A thread leaves the room's mark and ends at each issue. */
+.v-threads li {
+  position: relative;
+  padding-left: 18px;
+}
+.v-threads li::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 13px;
+  height: 19px;
+  border: solid var(--line);
+  border-width: 0 0 2px 2px;
+  border-bottom-left-radius: 10px;
+}
+.v-threads li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-left: 2px solid var(--line);
+}
+.v-threads li[data-status="running"]::before {
+  z-index: 1;
+  border-color: var(--thread);
+}
+.v-threads a {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  height: 38px;
+  padding-inline: var(--s2);
+  border-radius: var(--pill);
+  font: var(--text);
+  font-size: 14px;
+}
+.v-threads a:is(:hover, [aria-current]) {
+  background: var(--press);
+}
+.v-threads a[data-group="needs_you"] {
+  font-weight: 600;
+}
+
+/* Room */
+.v-content {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--background);
+}
+.v-warning {
+  flex: none;
+  padding: var(--s2) var(--s5);
+  background: var(--attention-bg);
+  font: var(--quiet);
+}
+.v-frame main.v-room {
+  position: relative;
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  overflow: hidden;
+}
+.v-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.v-main > :not(.v-bar) {
+  transform: translateX(var(--shift, 0));
+}
+.v-side {
+  position: relative;
+  inset: 0 0 0 auto;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  width: 340px;
+  background: var(--background);
+  border-left: 1px solid var(--border);
+}
+.v-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 0 var(--s3) var(--s5);
+}
+.v-panel > p {
+  padding-inline: var(--s3);
+}
+.v-place {
+  margin-top: auto;
+}
+.v-issue {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-height: 52px;
+  padding: 6px var(--s3);
+  border-radius: var(--r2);
+}
+.v-issue[aria-current] {
+  background: var(--press);
+}
+.v-issue-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.v-issue-title .v-quiet {
+  font: inherit;
+  font-weight: 400;
+}
+.v-badge {
+  position: relative;
+  flex: none;
+  display: flex;
+}
+.v-badge .st {
+  position: absolute;
+  right: -5px;
+  bottom: -4px;
+  width: 18px;
+  height: 18px;
+  padding: 2px;
+  border-radius: 50%;
+  background: var(--background);
+  stroke-width: 2;
+}
+.v-nobody {
+  width: 32px;
+  height: 32px;
+  border: 1.5px dashed var(--line);
+  border-radius: 50%;
+}
+
+/* Conversation */
+.v-frame .v-log {
+  --cui-chat-thinking: var(--muted-foreground);
+  padding: var(--s2) max(var(--s5), (100% - 760px) / 2) var(--s3);
+  mask-image: none;
+  font: inherit;
+  scrollbar-width: thin;
+}
+.v-log:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: -2px;
+}
+.v-frame .v-log > * + :not(.cui-chat-jump) {
+  margin-top: 18px;
+}
+.v-frame .v-log > .v-event + .v-event {
+  margin-top: var(--s1);
+}
+.v-day::first-letter {
+  text-transform: uppercase;
+}
+.v-day,
+.v-empty {
+  text-align: center;
+}
+.v-event {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+  text-align: center;
+}
+.v-earlier {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+  padding: var(--s2) var(--s4);
+}
+.v-theirs {
+  display: flex;
+  gap: var(--s3);
+}
+.v-said,
+.v-mine {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+.v-said {
+  flex: 1;
+  container-type: inline-size;
+}
+.v-mine {
+  align-items: flex-end;
+}
+.v-frame .v-mine .cui-chat-user-message {
+  max-width: min(560px, 82%);
+  padding: 10px var(--s4);
+  border-radius: var(--r3) var(--r3) 6px var(--r3);
+  background: var(--you);
+  line-height: inherit;
+}
+.v-frame .v-bubble {
+  width: fit-content;
+  max-width: min(560px, 100cqi);
+}
+.v-frame .v-bubble {
+  padding: 10px var(--s4);
+  border-radius: 6px var(--r3) var(--r3) var(--r3);
+  background: var(--bubble);
+  line-height: inherit;
+}
+/* Charlotte pads the text inside the bubble as well. */
+.v-frame .v-bubble .cui-chat-prose,
+.v-frame .v-bubble.cui-chat-prose > div {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  line-height: inherit;
+}
+.v-code {
+  max-width: min(560px, 100%);
+  overflow-x: auto;
+  padding: 10px var(--s4);
+  border: 1px solid var(--border);
+  border-radius: var(--r2);
+  white-space: pre;
+}
+.v-card {
+  width: min(440px, 100%);
+  padding: var(--s1);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--r2) + var(--s1));
+}
+.v-replies {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.v-exchange {
+  margin-left: 42px;
+}
+.v-exchange > button {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 40px;
+  padding: var(--s1) var(--s3) var(--s1) 6px;
+  border-radius: var(--pill);
+  font: var(--quiet);
+  text-align: left;
+  cursor: pointer;
+}
+.v-more {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-weight: 600;
+}
+.v-more svg {
+  width: 16px;
+  height: 16px;
+}
+.v-fold {
+  overflow: hidden;
+}
+.v-fold ul {
+  display: grid;
+  gap: var(--s3);
+  margin: var(--s2) 0 0 19px;
+  padding-left: var(--s4);
+  border-left: 2px solid var(--line);
+}
+.v-fold p {
+  font-size: 14px;
+}
+
+/* Under the log */
+.v-foot {
+  flex: none;
+  display: grid;
+  gap: var(--s2);
+  width: 100%;
+  max-width: calc(760px + 2 * var(--s5));
+  margin-inline: auto;
+  padding: 0 var(--s5) var(--s3);
+}
+.v-live {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 20px;
+}
+.v-dots {
+  display: flex;
+  gap: 3px;
+}
+.v-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--thread);
+  animation: v-dot 1.4s infinite;
+}
+.v-dots i:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.v-dots i:nth-child(3) {
+  animation-delay: 0.4s;
+}
+@keyframes v-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+.v-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  min-height: 48px;
+  padding: 6px var(--s2) 6px var(--s4);
+  border-radius: var(--r3);
+  background: var(--muted);
+  font: var(--quiet);
+}
+.v-notice > :first-child {
+  flex: 1 1 200px;
+}
+.v-notice [data-variant="outline"] {
+  background: var(--background);
+}
+.v-notice > .v-link {
+  padding: var(--s2);
+}
+.v-frame .v-compose {
+  max-width: none;
+  padding: 0;
+}
+.v-frame .v-compose > * {
+  margin-bottom: 0;
+}
+.v-frame .v-compose > .v-box {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--s1);
+  min-height: 52px;
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: 26px;
+}
+.v-box:has(textarea:focus) {
+  outline: 2px solid var(--foreground);
+  outline-offset: -1px;
+}
+.v-frame .v-box form {
+  flex: 1;
+  min-width: 0;
+  align-items: flex-end;
+  padding: 0 0 0 var(--s2);
+  border: 0;
+  outline: none;
+  background: none;
+}
+.v-frame .v-box form:focus-within {
+  outline: none;
+}
+.v-frame .v-box textarea {
+  padding-block: 7px;
+  outline: none;
+}
+.v-frame .v-compose .v-box .v-to {
+  width: auto;
+  height: 36px;
+  padding: 0 var(--s2);
+  border-radius: var(--pill);
+  background: var(--muted);
+  color: var(--foreground);
+}
+.v-frame .v-compose > .v-note {
+  min-height: 20px;
+  padding: 2px var(--s4) 0;
+}
+.v-frame .v-compose > .v-mentions {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + var(--s1));
+  z-index: 2;
+  display: grid;
+  min-width: 240px;
+  max-width: 100%;
+  max-height: 40dvh;
+  overflow-y: auto;
+  padding: var(--s1);
+  border: 1px solid var(--border);
+  border-radius: var(--r2);
+  background: var(--card);
+}
+.v-frame .v-compose .v-mentions button {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 40px;
+  padding: 0 var(--s3);
+  border-radius: var(--r1);
+  background: none;
+  color: var(--foreground);
+  text-align: left;
+}
+.v-frame .v-compose .v-mentions button[aria-selected="true"] {
+  background: var(--muted);
+}
+
+/* Which width shows what */
+@media (min-width: 821px) {
+  .v-frame .v-phone {
+    display: none;
+  }
+}
+@media (min-width: 1181px) {
+  .v-frame .v-cover-only {
+    display: none;
+  }
+}
+@media (max-width: 1180px) {
+  .v-rooms {
+    width: 264px;
+  }
+  .v-side {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 2;
+    box-shadow: 0 0 40px oklch(0 0 0 / 0.16);
+  }
+}
+@media (max-width: 820px) {
+  .v-frame {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .v-rooms {
+    width: auto;
+    border: 0;
+    background: var(--background);
+  }
+  .v-wide,
+  .v-frame[data-screen="list"] > .v-content,
+  .v-frame[data-screen="room"] > :not(.v-content) {
+    display: none;
+  }
+  .v-frame[data-screen="room"] {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .v-rail {
+    grid-row: 2;
+    flex-direction: row;
+    gap: var(--s1);
+    margin: var(--s2) var(--s4) var(--s4);
+    padding: 5px;
+    border: 1px solid var(--border);
+    border-radius: var(--pill);
+  }
+  .v-rail > a {
+    display: flex;
+    justify-content: center;
+    gap: var(--s2);
+    flex: 1;
+    height: 48px;
+    border-radius: var(--pill);
+    font: var(--strong);
+  }
+  .v-rail .v-selected {
+    border-radius: var(--pill);
+  }
+  .v-rail > a .v-count {
+    position: static;
+  }
+  .v-rooms h1 {
+    font-size: 26px;
+    line-height: 36px;
+  }
+  .v-rooms .v-bar {
+    padding-inline: var(--s4) var(--s3);
+  }
+  .v-search {
+    height: 44px;
+  }
+  .v-search input {
+    font-size: var(--input-size);
+  }
+  .v-threads a {
+    height: 44px;
+  }
+  .v-threads li::before {
+    height: 22px;
+  }
+  .v-room .v-bar {
+    padding-inline: var(--s1) var(--s2);
+  }
+  .v-room .v-side .v-bar {
+    padding-left: var(--s5);
+  }
+  .v-side {
+    width: 100%;
+    border: 0;
+    box-shadow: none;
+  }
+  .v-frame .v-log {
+    padding-inline: var(--s4);
+  }
+  .v-exchange {
+    margin-left: 0;
+  }
+  .v-exchange > button {
+    min-height: 44px;
+    border-radius: var(--r2);
+  }
+  .v-foot {
+    padding-inline: var(--s3);
+  }
+  .v-frame .v-link,
+  .v-frame .v-compose .v-mentions button {
+    min-height: 44px;
+  }
+  .v-frame .v-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+  }
+  .v-frame .v-compose > .v-box {
+    padding: 4px;
+  }
+  .v-frame .v-box :is(.v-to, button[data-size]) {
+    height: 44px;
+  }
+}
