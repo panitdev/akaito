@@ -73,6 +73,12 @@ GPT the containers. A request for the other side's files is one line here.
   after `cargo build --workspace --locked`.
 - The populated upgrade uses SQLite in-memory temporary storage and checks
   table root pages and foreign keys. The production image check is separate.
+- Claude ran every check again with the same results. The production image
+  with 512 MB took a database at 0012 with 200,066 messages to 0018 in under a
+  second. Messages are identical and the integrity checks are clean.
+- CI found a race in the room: "New issue" stood in the header until the issue
+  list arrived, so an early press was lost. It now waits for the list. The test
+  fails without the fix, and 40 repeated runs under load pass with it.
 
 ## Desktop app follows the web · 2026-12-30
 

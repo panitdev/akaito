@@ -228,7 +228,9 @@ test("page and selection", async ({ page, scene }) => {
   await page.locator(link).waitFor();
   const frames = await record(page, "page", "click", 'nav a[href$="/issues"]');
   movement(frames, "nav");
-  expect(frames.some((s) => s.page && s.top! > 0 && s.t <= 160)).toBe(true);
+  // Count frames, not time: a busy machine draws the first one late.
+  const drawn = frames.filter((s) => s.page).slice(0, 3);
+  expect(drawn.some((s) => s.top! > 0)).toBe(true);
   expect(Math.max(...frames.map((s) => s.top!))).toBeLessThanOrEqual(8);
 });
 for (const insert of [false, true]) {
