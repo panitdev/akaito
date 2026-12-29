@@ -85,7 +85,7 @@ export type TimelineItem =
       lines: {
         id: string;
         from: Person;
-        to: Person;
+        to: Person | null; // nobody was assigned, so the call was missed
         issue: IssueRef;
         body: TextPart[];
       }[];

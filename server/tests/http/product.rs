@@ -682,3 +682,110 @@ async fn provider_routes_check_session_workspace_csrf_and_identity() {
     send(&app, write(&ws, Method::DELETE), 200).await;
     assert_eq!(get(&app, &path, &cookie).await, list);
 }
+
+#[tokio::test]
+async fn human_recipients_are_unique_scoped_and_only_comments_and_chat_route_mentions() {
+    let root = tempdir().unwrap();
+    let (app, pool, cookie, ws) = setup(root.path()).await;
+    let team = Team::create(&pool, &ws, 1).await;
+    let sibling = Team::create(&pool, &ws, 2).await;
+    let other = TestWorkspace::create(&pool, pyratite::IdentityId::new()).await;
+    let foreign = Team::create(&pool, &other, 1).await;
+    let post = |action| submit(&app, ws.action(&cookie, Uuid::new_v4(), action));
+    let issue = team.issue;
+    let body = "@개발1 @Tansy @ＴＡＮＳＹ @개발2";
+    let input = json!({"action":"comment","stream":"comments","issue_id":issue,"body":body});
+    let key = Uuid::new_v4();
+    let retry = || submit(&app, ws.action(&cookie, key, input.clone()));
+    let sent = retry().await;
+    assert_eq!(
+        sent,
+        json!({"department_id":team.id,"issue_id":issue,
+        "message_id":sent["message_id"],"run_id":team.worker_run,"delivery":"queued"})
+    );
+    let comment_path = ws.path(&format!("issues/{issue}?stream=comments"));
+    let lead = json!({"id":team.coordinator_id,"name":"개발1","kind":"coordinator"});
+    let worker = json!({"id":team.worker_id,"name":"Tansy","kind":"worker"});
+    for state in ["pending", "missed"] {
+        if state == "missed" {
+            post(json!({"action":"stop_run","target_run_id":team.coordinator_run})).await;
+        }
+        assert_eq!(retry().await, sent);
+        let detail = get(&app, &comment_path, &cookie).await;
+        let comments = items(&detail["thread"]["messages"]);
+        assert_eq!(comments.len(), 1);
+        assert_eq!(comments[0]["id"], sent["message_id"]);
+        assert_eq!(comments[0]["mentions"].as_array().unwrap().len(), 3);
+        assert_eq!(
+            comments[0]["addressed_to"],
+            json!([
+                {"actor":lead,"state":state},{"actor":worker,"state":"pending"}
+            ])
+        );
+    }
+    let note =
+        post(json!({"action":"thread_comment","stream":"comments","issue_id":issue,"body":body}))
+            .await;
+    assert_eq!(note["delivery"], "none");
+    let log =
+        post(json!({"action":"comment","stream":"log","issue_id":issue,"body":"@개발1"})).await;
+    assert_eq!(log["run_id"], json!(team.worker_run));
+    let agent = tool(
+        &pool,
+        &team.worker,
+        Uuid::new_v4(),
+        json!({"tool":"comment","issue_id":issue,"body":body}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(agent["delivery"], "none");
+    let detail = get(&app, &comment_path, &cookie).await;
+    let comments = items(&detail["thread"]["messages"]);
+    assert_eq!(comments.len(), 3);
+    assert!(
+        comments[1..]
+            .iter()
+            .all(|m| m.get("addressed_to").is_none())
+    );
+
+    let room = post(json!({"action":"chat","department_id":team.id,"body":"@Tansy @tansy"})).await;
+    assert_eq!(room["run_id"], Value::Null);
+    let detail = get(&app, &ws.path(&format!("departments/{}", team.id)), &cookie).await;
+    let last = items(&detail["thread"]["messages"]).last().unwrap();
+    assert_eq!(last["id"], room["message_id"]);
+    assert_eq!(
+        last["addressed_to"],
+        json!([{"actor":worker,"state":"pending"}])
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM agent_call WHERE department_id <> ?")
+            .bind(team.id.to_string())
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0
+    );
+    for target in [sibling.worker_id, foreign.worker_id] {
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM agent_call WHERE target_actor_id = ?"
+            )
+            .bind(target.to_string())
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+            0
+        );
+    }
+    reject(
+        &app,
+        ws.action(
+            &cookie,
+            Uuid::new_v4(),
+            json!({"action":"chat","department_id":foreign.id,"body":"@Tansy"}),
+        ),
+        404,
+        "not_found",
+    )
+    .await;
+}

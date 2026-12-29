@@ -213,7 +213,10 @@ function ExchangeRow({ item }: { item: Exchange }) {
                         <bdi>{line.from.name}</bdi>
                       </b>
                       {" → "}
-                      <bdi>{line.to.name}</bdi>{" "}
+                      <bdi>
+                        {line.to?.name ??
+                          t("No worker assigned", "배정된 작업자 없음")}
+                      </bdi>{" "}
                       <a href={line.issue.href} title={line.issue.title}>
                         #{line.issue.number}
                       </a>

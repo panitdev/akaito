@@ -6,8 +6,15 @@ import {
   useConversationRun,
   useReplies,
 } from "./conversation";
-import { useAction, useDepartment, useDraft, useWorkspace } from "./data";
+import {
+  useAction,
+  useCalls,
+  useDepartment,
+  useDraft,
+  useWorkspace,
+} from "./data";
 import { IssuePane } from "./issue";
+import { recipients } from "./issue-composer";
 import { statusLabel } from "./labels";
 import { useWaiting } from "./lists";
 import { useNewIssue } from "./lists-create";
@@ -33,6 +40,7 @@ export function DepartmentView({ route, from }: Props) {
   const { departmentId } = route;
   const workspaceId = index.workspace.id;
   const detail = useDepartment(departmentId);
+  const calls = useCalls(departmentId);
   const { data } = detail;
   const department =
     data?.department ?? index.departments.find((d) => d.id === departmentId);
@@ -67,6 +75,7 @@ export function DepartmentView({ route, from }: Props) {
     adaptRoom(index, data, {
       ...waiting.options,
       ...progress.options,
+      calls: calls.data?.items,
       currentId,
     });
   const home = href(workspaceId, { kind: "home", departmentId });
@@ -90,6 +99,14 @@ export function DepartmentView({ route, from }: Props) {
     make.error ??
     undefined;
   const members = room?.members ?? [];
+  const to =
+    coordinator &&
+    recipients(
+      draft,
+      coordinator.name,
+      department?.name ?? coordinator.name,
+      members.filter((m) => m.kind === "worker").map((m) => m.name),
+    );
   const notices =
     room?.notices.map((n) => ({
       ...n,
@@ -154,7 +171,7 @@ export function DepartmentView({ route, from }: Props) {
     onDraft,
     to: coordinator ?? null,
     recipients: members,
-    mentions: [],
+    mentions: members,
     onTo(id) {
       const issue = room?.issues.find((i) => i.worker?.id === id);
       if (!issue || send.busy) return;
@@ -168,8 +185,10 @@ export function DepartmentView({ route, from }: Props) {
         : "ready",
     note: coordinator
       ? t(
-          "To " + coordinator.name + " · coordinator",
-          coordinator.name + " · 코디네이터에게 전달",
+          "To " + to + (to === coordinator.name ? " · coordinator" : ""),
+          to === coordinator.name
+            ? to + " · 코디네이터에게 전달"
+            : to + "에게 전달",
         )
       : undefined,
     problem,
@@ -227,11 +246,12 @@ export function DepartmentView({ route, from }: Props) {
         earlier={
           data
             ? [
-                ...(earlier(detail, data.thread, [
+                ...earlier(detail, data.thread, [
                   "messages",
                   "attempts",
                   "activity",
-                ]) ?? []),
+                ]),
+                ...earlier(calls, { calls: calls.data }, ["calls"]),
                 ...progress.pages,
                 ...waiting.more,
               ]
@@ -255,11 +275,20 @@ export function DepartmentView({ route, from }: Props) {
         }
         composer={composer}
         problem={
-          detail.error ?? progress.problem ?? progress.historyError ?? undefined
+          detail.error ??
+          progress.problem ??
+          progress.historyError ??
+          (calls.error
+            ? t(
+                "Couldn’t load agent calls.",
+                "에이전트 간 호출을 불러올 수 없습니다.",
+              )
+            : undefined)
         }
         onRetry={() => {
           detail.refresh();
           progress.current.refresh();
+          if (calls.error) calls.refresh();
         }}
         onNew={data ? create.onNew : undefined}
         onReply={(itemId, id) => {

@@ -27,6 +27,35 @@ GPT the containers. A request for the other side's files is one line here.
 - For GPT: a result in an issue's own work log carries no `replies`. The same
   actions are above it. Approvals keep theirs.
 
+## Agents reach each other (S1 to S4) · 2026-12-30
+
+- Codex wrote the server steps and their wiring, Claude reviewed and committed
+  them: a coordinator messages its workers (S1), a room shows calls between
+  agents (S2), a worker asks its coordinator (S3), and mentions decide who gets
+  a person's message (S4). Migrations 0013 to 0016 add to tables and rebuild
+  none.
+- An issue comment goes to each agent it mentions, or to the coordinator. A
+  work-log comment goes to the worker. The composer names who gets it.
+- A missed call without an assigned worker also shows in the opened list.
+- `cargo fmt`, `cargo clippy -- -D warnings` and `cargo test --workspace` pass.
+- Production image built from this tree and started with
+  `scripts/check-image.sh`. In the same image with 512 MB, a database at 0012
+  with 200,066 messages reached 0016 in under a second. Messages are identical,
+  `integrity_check` and `foreign_key_check` are clean, and it starts again.
+
+## Conversation motion · 2026-12-30
+
+- The owner tried the app: switching rooms had no exit and replies looked like
+  height and clipping. A room now leaves before the next one shows. Charlotte
+  draws its own bubble again. An arriving message has its full height at once
+  and rises with the ones above it. A reply is one row from its first words
+  until it is saved.
+- `tests/arrive.spec.ts` samples the drawn frames: nothing is cut off, steps
+  back or leaves the end of the log, also above a waiting approval.
+- `bun run format:check`, `lint` and `build` pass. `bun run test`: 215 passed.
+  `bun run test:integration` with this server and daemon: 6 passed.
+- Not verified: a screen reader.
+
 ## Conversation UI · step 4, real data · 2026-12-30
 
 - The app uses the new screens: Codex wrote the containers and moved the browser

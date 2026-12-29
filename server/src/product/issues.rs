@@ -199,59 +199,130 @@ impl Scope {
         )
         .await?;
 
-        // Legacy comments are stored in log, but only an explicit log post
-        // addresses an idle worker without a mention.
-        let start_idle = mentioned || stream == Some(MessageStream::Log);
-        // A delivery target differs from the run that authored a comment.
-        // Agent deliveries live in agent_call, never in message.delivery.
-        // Honor a thread-only post even if Stop finished or a new run began.
-        let (delivery, run_id) = if self.kind == ActorKind::Human && !thread_only {
-            match self.active_run(department_id, issue_id).await? {
-                Some((id, RunStatus::Unknown)) => {
-                    if issue.is_none() || start_idle {
-                        self.check_run_machine(&id).await?;
-                    }
-                    (Delivery::None, None)
-                }
-                Some((_, RunStatus::Canceling)) => (Delivery::None, None),
-                Some((id, _)) => (Delivery::Queued, Some(id)),
-                None => match issue {
-                    Some(_) if !start_idle => (Delivery::None, None),
-                    Some(issue) => {
-                        let id = self.start_attempt(issue, false, Some(&message_id)).await?;
-                        (Delivery::Prompt, Some(id))
-                    }
-                    None => {
-                        let id = self
-                            .queue_run(department_id, None, Some(&message_id))
-                            .await?;
-                        (Delivery::Prompt, Some(id))
-                    }
-                },
-            }
-        } else {
-            (Delivery::None, None)
+        let mut receipt = Receipt {
+            department_id: department_id.to_owned(),
+            issue_id: issue_id.map(str::to_owned),
+            message_id: Some(message_id.clone()),
+            run_id: None,
+            delivery: Some(Delivery::None),
         };
-        if let Some(id) = &run_id {
+        if self.kind != ActorKind::Human || thread_only {
+            return Ok(receipt);
+        }
+
+        if stream == Some(MessageStream::Comments) || (issue.is_none() && mentioned) {
+            // One current worker per issue. The department and coordinator
+            // names both resolve to the home target (a null issue ID).
+            let mut targets: Vec<Option<String>> = sqlx::query_scalar(
+                "SELECT a.issue_id FROM message_mention n JOIN actor a
+                   ON a.workspace_id = n.workspace_id AND a.id = n.actor_id
+                 WHERE n.workspace_id = ? AND n.message_id = ? AND a.department_id = ?
+                   AND a.retired_at IS NULL
+                 GROUP BY a.id ORDER BY min(n.start)",
+            )
+            .bind(&self.workspace_id)
+            .bind(&message_id)
+            .bind(department_id)
+            .fetch_all(&mut *self.tx)
+            .await?;
+            if targets.is_empty() {
+                targets.push(None);
+            }
+            for (index, target) in targets.iter().enumerate() {
+                let worker = match target {
+                    Some(id) => Some(
+                        self.issue_target(id.parse().map_err(|_| ErrorCode::Internal)?)
+                            .await?,
+                    ),
+                    None => None,
+                };
+                let (run, mode) = self
+                    .human_input(department_id, worker.as_ref(), &message_id, true)
+                    .await?;
+                let mut prefix = String::new();
+                if let Some(source) = issue_id
+                    && target.is_none()
+                {
+                    // Preserve the entire human body even at the wire limit.
+                    let source = format!("issue_id: {source}\n");
+                    if source.len() + body.chars().count() <= akaito_protocol::MAX_TEXT_CHARS {
+                        prefix = source;
+                    }
+                }
+                let input_id = (index > 0 && mode == Some(Delivery::Queued))
+                    .then(|| Uuid::new_v4().to_string());
+                self.record_call(
+                    &receipt,
+                    target.as_deref(),
+                    run.as_deref(),
+                    mode,
+                    &prefix,
+                    input_id,
+                )
+                .await?;
+                // The legacy fields describe only this conversation's run.
+                if target.as_deref() == issue_id && mode.is_some() {
+                    receipt.run_id = run;
+                    receipt.delivery = mode;
+                }
+            }
+            return Ok(receipt);
+        }
+
+        // Plain chat, explicit work log and legacy comments keep their
+        // original delivery binding. Only a mention starts idle legacy work.
+        let start = issue.is_none() || mentioned || stream == Some(MessageStream::Log);
+        let (run, mode) = self
+            .human_input(department_id, issue, &message_id, start)
+            .await?;
+        if let Some(delivery) = mode {
             sqlx::query(
                 "UPDATE message SET delivery = ?, delivery_run_id = ?
                  WHERE workspace_id = ? AND conversation_id = ? AND id = ?",
             )
             .bind(delivery)
-            .bind(id)
+            .bind(&run)
             .bind(&self.workspace_id)
             .bind(conversation_id)
             .bind(&message_id)
             .execute(&mut *self.tx)
             .await?;
+            receipt.run_id = run;
+            receipt.delivery = mode;
         }
-        Ok(Receipt {
-            department_id: department_id.to_owned(),
-            issue_id: issue_id.map(str::to_owned),
-            message_id: Some(message_id),
-            run_id,
-            delivery: Some(delivery),
-        })
+        Ok(receipt)
+    }
+
+    async fn human_input(
+        &mut self,
+        department: &str,
+        issue: Option<&Issue>,
+        message: &str,
+        start: bool,
+    ) -> Result<(Option<String>, Option<Delivery>), ErrorCode> {
+        Ok(
+            match self
+                .active_run(department, issue.map(|i| i.id.as_str()))
+                .await?
+            {
+                Some((id, RunStatus::Unknown)) => {
+                    if start {
+                        self.check_run_machine(&id).await?;
+                    }
+                    (Some(id), None)
+                }
+                Some((id, RunStatus::Canceling)) => (Some(id), None),
+                Some((id, _)) => (Some(id), Some(Delivery::Queued)),
+                None if !start => (None, None),
+                None => {
+                    let id = match issue {
+                        Some(issue) => self.start_attempt(issue, false, Some(message)).await?,
+                        None => self.queue_run(department, None, Some(message)).await?,
+                    };
+                    (Some(id), Some(Delivery::Prompt))
+                }
+            },
+        )
     }
 
     // Count admitted calls, including those later missed by the target.
@@ -267,7 +338,7 @@ impl Scope {
              ) OR EXISTS (
                  SELECT 1 FROM (
                      SELECT message_id FROM agent_call
-                     WHERE workspace_id = ?1 AND department_id = ?3 AND mode IS NOT NULL
+                     WHERE workspace_id = ?1 AND department_id = ?3 AND caller_run_id IS NOT NULL AND mode IS NOT NULL
                      ORDER BY seq DESC LIMIT 1 OFFSET 3
                  ) fourth JOIN message m ON m.workspace_id = ?1 AND m.id = fourth.message_id
                  WHERE NOT EXISTS (
@@ -376,32 +447,54 @@ impl Scope {
             .execute(&mut *self.tx)
             .await?;
         }
+        self.record_call(
+            &receipt,
+            target_issue.map(|_| issue.id.as_str()),
+            run.as_deref(),
+            mode,
+            &prefix,
+            None,
+        )
+        .await?;
+        receipt.run_id = mode.and(run);
+        receipt.delivery = Some(mode.unwrap_or(Delivery::Missed));
+        Ok(receipt)
+    }
+
+    async fn record_call(
+        &mut self,
+        receipt: &Receipt,
+        target_issue: Option<&str>,
+        run: Option<&str>,
+        mode: Option<Delivery>,
+        prefix: &str,
+        input_id: Option<String>,
+    ) -> Result<(), ErrorCode> {
         // An over-limit call can precede the first assignment. Do not
         // create a worker or a run just to record a missed delivery.
         sqlx::query(
             "INSERT INTO agent_call (workspace_id, department_id, message_id, caller_run_id,
                 target_actor_id, target_run_id, state, input_prefix, mode, created_at, finished_at,
-                open_question)
+                open_question, input_id)
              VALUES (?1, ?2, ?3, ?4,
                  (SELECT id FROM actor WHERE workspace_id = ?1 AND department_id = ?2
                     AND issue_id IS ?5 AND retired_at IS NULL),
                  ?6, CASE WHEN ?8 IS NULL THEN 'missed' ELSE 'pending' END, ?7, ?8, ?9,
-                 CASE WHEN ?8 IS NULL THEN ?9 END, ?5 IS NULL AND ?8 IS NOT NULL)",
+                 CASE WHEN ?8 IS NULL THEN ?9 END, ?4 IS NOT NULL AND ?5 IS NULL AND ?8 IS NOT NULL, ?10)",
         )
         .bind(&self.workspace_id)
-        .bind(&issue.department_id)
-        .bind(message)
+        .bind(&receipt.department_id)
+        .bind(&receipt.message_id)
         .bind(&self.run_id)
-        .bind(target_issue.map(|id| id.to_string()))
-        .bind(&run)
+        .bind(target_issue)
+        .bind(run)
         .bind(prefix)
         .bind(mode)
         .bind(self.now)
+        .bind(input_id)
         .execute(&mut *self.tx)
         .await?;
-        receipt.run_id = mode.and(run);
-        receipt.delivery = Some(mode.unwrap_or(Delivery::Missed));
-        Ok(receipt)
+        Ok(())
     }
 
     pub async fn start_issue(&mut self, issue_id: Uuid, fresh: bool) -> Result<Receipt, ErrorCode> {

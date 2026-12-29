@@ -141,6 +141,10 @@ client can identify earlier wake-ups in loaded history.
   Stop revokes tool authority immediately and interrupts the local stream.
   Startup interrupts previously claimed runs. Queued work remains queued
   until claimed.
+- A [human issue comment](product.md#issue-messages) addressed to the
+  coordinator starts a home run or joins the active run's queue. The
+  message stays in the issue. A room message addressed only to workers
+  cannot start or steer the coordinator.
 - A [worker question](product.md#questions-from-a-worker) can queue one
   home run or supply the next input. The builtin consumes it in the same
   transaction as the turn start. It needs no machine wake-up request.

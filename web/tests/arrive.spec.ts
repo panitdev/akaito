@@ -99,7 +99,7 @@ for (const waiting of [false, true])
     await page.evaluate((id) => {
       const rows: Record<string, number>[] = [];
       Object.assign(window, { rows });
-      const read = () => {
+      const sample = () => {
         const turn = document.querySelector('[data-item="' + id + '"]');
         const log = document.querySelector(".v-room .v-log")!;
         const box = (q: string) =>
@@ -118,7 +118,16 @@ for (const waiting of [false, true])
               ),
             left: log.scrollHeight - log.clientHeight - log.scrollTop,
           });
-        // Read what was drawn, after the log has followed its end.
+      };
+      // Read where it starts, then what each frame has drawn after the log
+      // followed its end.
+      const start = new MutationObserver(() => {
+        sample();
+        if (rows.length) start.disconnect();
+      });
+      start.observe(document.body, { childList: true, subtree: true });
+      const read = () => {
+        sample();
         requestAnimationFrame(() => setTimeout(read));
       };
       read();

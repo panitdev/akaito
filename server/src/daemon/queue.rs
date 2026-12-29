@@ -174,9 +174,24 @@ async fn input(
         }
         _ => Vec::new(),
     };
+    // The history cursor and queue use the source message. Only the
+    // daemon journal needs a distinct ID for another recipient.
+    let input_id: Option<String> = if is_call {
+        sqlx::query_scalar(
+            "SELECT input_id FROM agent_call
+             WHERE workspace_id = ? AND message_id = ? AND target_run_id = ?",
+        )
+        .bind(workspace)
+        .bind(&message)
+        .bind(&run)
+        .fetch_one(&mut *db)
+        .await?
+    } else {
+        None
+    };
     Ok(Some(Job::Input {
         run_id: uuid(&run)?,
-        message_id: uuid(&message)?,
+        message_id: uuid(input_id.as_deref().unwrap_or(&message))?,
         mode: if delivery == Delivery::Prompt {
             InputMode::Prompt
         } else {
@@ -302,7 +317,7 @@ pub async fn input_ack(
             "UPDATE agent_call AS c
              SET state = CASE WHEN state = 'pending' THEN 'delivered' ELSE state END,
                  finished_at = coalesce(finished_at, ?)
-             WHERE c.workspace_id = ? AND c.target_run_id = ? AND c.message_id = ?
+             WHERE c.workspace_id = ? AND c.target_run_id = ? AND coalesce(c.input_id, c.message_id) = ?
                AND c.mode IN ('prompt', 'steer')
                AND EXISTS (
                    SELECT 1 FROM run r JOIN runtime_session s

@@ -27,10 +27,12 @@ import type {
 } from "./model";
 import {
   collect,
+  readCalls,
   readIndex,
   readProgress,
   readThread,
   threadLimit,
+  type CallHistory,
   type Progress,
 } from "./queries";
 
@@ -97,8 +99,7 @@ function errorText(reason: unknown, writing = false) {
 }
 
 type Source = { client: Client; changes: EventTarget };
-type Stream = keyof Thread;
-type QueryState<T> = {
+type QueryState<T, Stream> = {
   key: string | null;
   data: T | null;
   error: string | null;
@@ -107,7 +108,7 @@ type QueryState<T> = {
 
 // One in-flight read per mounted query. Fold repeated refreshes into one
 // follow-up and never run a timer while that read or its page chain is busy.
-function useQuery<T>(
+function useQuery<T, Stream extends string = keyof Thread>(
   source: Source,
   paused: boolean,
   key: string | null,
@@ -115,7 +116,7 @@ function useQuery<T>(
   read: (previous: T | null, signal: AbortSignal, older?: Stream) => Promise<T>,
   delay: (data: T) => number | null,
 ) {
-  const initial: QueryState<T> = {
+  const initial: QueryState<T, Stream> = {
     key,
     data: null,
     error: null,
@@ -427,6 +428,23 @@ export function useDepartment(departmentId: string | null) {
         older,
       ),
     () => 1200,
+  );
+}
+
+export function useCalls(departmentId: string) {
+  const { source, index } = useScope();
+  return useQuery<CallHistory | null, "calls">(
+    source,
+    index.paused,
+    departmentId,
+    "live",
+    (previous, signal, older) =>
+      readCalls(
+        (before) => source.client.calls(departmentId, { before }, signal),
+        previous,
+        !!older,
+      ),
+    (page) => (page ? 1200 : null),
   );
 }
 
