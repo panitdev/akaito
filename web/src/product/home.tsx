@@ -14,6 +14,7 @@ import {
   useWorkspace,
 } from "./data";
 import { IssuePane } from "./issue";
+import { recipients } from "./issue-composer";
 import { statusLabel } from "./labels";
 import { useWaiting } from "./lists";
 import { useNewIssue } from "./lists-create";
@@ -98,6 +99,14 @@ export function DepartmentView({ route, from }: Props) {
     make.error ??
     undefined;
   const members = room?.members ?? [];
+  const to =
+    coordinator &&
+    recipients(
+      draft,
+      coordinator.name,
+      department?.name ?? coordinator.name,
+      members.filter((m) => m.kind === "worker").map((m) => m.name),
+    );
   const notices =
     room?.notices.map((n) => ({
       ...n,
@@ -162,7 +171,7 @@ export function DepartmentView({ route, from }: Props) {
     onDraft,
     to: coordinator ?? null,
     recipients: members,
-    mentions: [],
+    mentions: members,
     onTo(id) {
       const issue = room?.issues.find((i) => i.worker?.id === id);
       if (!issue || send.busy) return;
@@ -176,8 +185,10 @@ export function DepartmentView({ route, from }: Props) {
         : "ready",
     note: coordinator
       ? t(
-          "To " + coordinator.name + " · coordinator",
-          coordinator.name + " · 코디네이터에게 전달",
+          "To " + to + (to === coordinator.name ? " · coordinator" : ""),
+          to === coordinator.name
+            ? to + " · 코디네이터에게 전달"
+            : to + "에게 전달",
         )
       : undefined,
     problem,

@@ -6,19 +6,32 @@ import { t } from "./view/parts";
 import type { ComposerProps, MentionTarget } from "./view/types";
 
 // Use whole, delimited tokens, including the quoted forms the menu inserts.
-// Never start a run for a prefix of an email address or a longer name.
-function mentionsWorker(body: string, worker: string) {
+// Never name a recipient for a prefix of an email address or a longer name.
+export function mentioned(body: string, names: string[]) {
   const key = (value: string) =>
     value.normalize("NFKC").toLowerCase().trim().replace(/\s+/gu, " ");
   const tokens =
     /(?:^|[\s,;，、；،؛([{<“‘「『【（《]|(?:^|\s)["'])@(?:"((?:[^"\\\r\n]|\\["\\])*)"|([\p{L}\p{M}\p{N}\u200c\u200d]+))(?=["'>…\p{Terminal_Punctuation}\p{Pe}\p{Pf}]*(?:\s|$)|[,;，、；،؛]@)/gu;
   // A quoted local part may itself contain a complete-looking mention.
   const prose = body.replace(/"(?:[^"\\\r\n]|\\.)*"@/gu, "_@");
-  for (const match of prose.matchAll(tokens)) {
-    if (key(match[2] ?? match[1].replace(/\\(["\\])/g, "$1")) === key(worker))
-      return true;
-  }
-  return false;
+  const found = new Set<string>();
+  for (const match of prose.matchAll(tokens))
+    found.add(key(match[2] ?? match[1].replace(/\\(["\\])/g, "$1")));
+  return names.filter((name) => found.has(key(name)));
+}
+
+// The server sends a message to each agent it mentions, or to the coordinator.
+export function recipients(
+  body: string,
+  coordinator: string,
+  department: string,
+  workers: string[],
+) {
+  const names = mentioned(body, [department, coordinator, ...workers]);
+  const to = workers.filter((name) => names.includes(name));
+  if (!to.length || names.some((name) => !workers.includes(name)))
+    to.unshift(coordinator);
+  return to.join(", ");
 }
 
 function hint(
@@ -98,11 +111,17 @@ export function useIssueComposer(
     !lengthProblem && action.isRetry({ ...base, action: "thread_comment" });
   const retryWork =
     !lengthProblem && action.isRetry({ ...base, action: "comment" });
-  const mentioned = worker && mentionsWorker(draft, worker.name);
-  const note =
-    retryNote || (!retryWork && (held || hold || (!log && !mentioned)));
+  const note = retryNote || (!retryWork && (held || hold));
   const blocked = !!lengthProblem || (hold && retryWork);
   const department = departments.find((d) => d.id === issue.department_id);
+  const to =
+    department &&
+    recipients(
+      draft,
+      department.coordinator.name,
+      issue.department_name,
+      worker ? [worker.name] : [],
+    );
   const mentions: MentionTarget[] = [];
   if (!hold) {
     if (department) mentions.push(department.coordinator);
@@ -129,18 +148,16 @@ export function useIssueComposer(
             "This comment won’t start work or be delivered now. Later runs may see it in the history.",
             "이 댓글은 작업을 시작하거나 바로 전달되지 않습니다. 이후 실행에서 기록을 볼 수 있습니다.",
           )
-        : note
-          ? worker
-            ? t(
-                "Mention @" +
-                  worker.name +
-                  " to notify the worker. Otherwise nobody is notified.",
-                "@" +
-                  worker.name +
-                  "님을 멘션하면 전달됩니다. 그 외에는 알림 없이 저장됩니다.",
-              )
-            : t("Saved without notifying anyone.", "알림 없이 저장됩니다.")
-          : hint(issue, machine, canSteer),
+        : log
+          ? hint(issue, machine, canSteer)
+          : to &&
+            t("To " + to + ".", to + "에게 전달됩니다.") +
+              (worker && !mentioned(draft, [worker.name]).length
+                ? t(
+                    " Mention @" + worker.name + " to reach the worker.",
+                    " 작업자에게 보내려면 @" + worker.name + "님을 멘션하세요.",
+                  )
+                : ""),
     async onSend(body) {
       if (blocked || action.busy || tooLong(body)) return false;
       const receipt = await action.submit({

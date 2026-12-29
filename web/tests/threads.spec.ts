@@ -390,7 +390,7 @@ test("a comment submitted while stopping stays in the thread on retry after Stop
   expect(scene.posts[1].headers()["idempotency-key"]).toBe(
     scene.posts[0].headers()["idempotency-key"],
   );
-  await expect(draft).toHaveAccessibleDescription(/Mention.*notify/);
+  await expect(draft).toHaveAccessibleDescription(/Mention.*reach/);
 });
 
 test.describe("reply that starts streaming", () => {

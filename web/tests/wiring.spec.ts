@@ -59,7 +59,7 @@ test("the recipient moves the room draft into the right work log and leaves comm
   expect(scene.posts).toHaveLength(0);
 });
 
-test("only worker mentions deliver activity, and work log sends carry their own retry keys", async ({
+test("comments always go to their recipients, and work log sends carry their own retry keys", async ({
   page,
   scene,
 }) => {
@@ -83,6 +83,15 @@ test("only worker mentions deliver activity, and work log sends carry their own 
   };
   await scene.goto("issue");
   const field = page.locator(".v-page textarea");
+  for (const [body, to] of [
+    ["", /^To Backend\. Mention @Tansy to reach the worker/],
+    ["@Tansy.example.com", /^To Backend\. Mention/],
+    ["@Tansy please", /^To Tansy\.$/],
+    ["@Tansy and @Backend", /^To Backend, Tansy\.$/],
+  ] as const) {
+    await field.fill(body);
+    await expect(field).toHaveAccessibleDescription(to);
+  }
   for (const body of [
     "@Backend take a look",
     "@Tansy.example.com",
@@ -103,13 +112,13 @@ test("only worker mentions deliver activity, and work log sends carry their own 
   await expect(field).toHaveValue("");
   expect(scene.posts.map((r) => r.postDataJSON())).toEqual([
     {
-      action: "thread_comment",
+      action: "comment",
       stream: "comments",
       issue_id: issue.id,
       body: "@Backend take a look",
     },
     {
-      action: "thread_comment",
+      action: "comment",
       stream: "comments",
       issue_id: issue.id,
       body: "@Tansy.example.com",
@@ -268,4 +277,35 @@ test("previous decisions load into the work log without offering another choice"
   await expect(card).toContainText("You denied this request.");
   await expect(card.getByRole("button")).toHaveCount(0);
   expect(scene.posts).toHaveLength(0);
+});
+
+test("a room message says and reaches the worker it mentions", async ({
+  page,
+  scene,
+}) => {
+  scene.onPost = (_, route) =>
+    route.fulfill({
+      json: {
+        department_id: ids.backend,
+        issue_id: null,
+        message_id: crypto.randomUUID(),
+        run_id: null,
+        delivery: "none",
+      },
+    });
+  await scene.goto("home");
+  const field = page.locator(".v-room > .v-main textarea");
+  await expect(field).toHaveAccessibleDescription("To Backend · coordinator");
+  await field.fill("@Tan");
+  await page.getByRole("option", { name: /Tansy/ }).click();
+  await expect(field).toHaveValue("@Tansy ");
+  await field.pressSequentially("please look");
+  await expect(field).toHaveAccessibleDescription("To Tansy");
+  await field.press("Enter");
+  await expect.poll(() => scene.posts.length).toBe(1);
+  expect(scene.posts[0].postDataJSON()).toEqual({
+    action: "chat",
+    department_id: ids.backend,
+    body: "@Tansy please look",
+  });
 });
