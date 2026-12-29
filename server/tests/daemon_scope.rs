@@ -3,7 +3,7 @@ pub mod support;
 use akaito_server::{
     daemon::{Connection, owner},
     product::{
-        ErrorCode::{NotFound, Unauthorized},
+        ErrorCode::{Internal, NotFound, Unauthorized},
         HumanAction,
         departments::{DepartmentSettings, Runtime},
         dispatch::{ToolReply, agent, human},
@@ -440,4 +440,113 @@ async fn revoked_defaults_and_retained_checkouts_refuse_new_work_but_human_recei
             .await
             .unwrap();
     assert_eq!(target, new.daemon_id.to_string());
+}
+
+#[tokio::test]
+async fn revoked_unknown_worker_misses_only_its_own_delivery() {
+    let (_dir, pool) = database().await;
+    let ws = TestWorkspace::create(&pool, IdentityId::new()).await;
+    let w = ws.workspace_id;
+    let old = pair(&pool, w, ws.daemon_id).await;
+    let team = Team::create(&pool, &ws, 1).await;
+    let call = |action| human(&pool, ws.identity, w, Uuid::new_v4(), action);
+    let (_, repository_id) = add_machine(&pool, w, Uuid::new_v4()).await;
+    let department_id = team.id;
+    let mut tx = pool.begin().await.unwrap();
+    finish_run(
+        &mut tx,
+        w,
+        ws.daemon_id,
+        team.coordinator_run,
+        RunStatus::Succeeded,
+        None,
+        "Done",
+    )
+    .await
+    .unwrap();
+    finish_run(
+        &mut tx,
+        w,
+        ws.daemon_id,
+        team.worker_run,
+        RunStatus::Unknown,
+        None,
+        "",
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    call(HumanAction::UpdateDepartment {
+        department_id,
+        settings: DepartmentSettings {
+            name: "Backend".into(),
+            coordinator: None,
+            coordinator_name: None,
+            repository_id,
+            runtime: Runtime::Fake,
+            run_limit: 2.try_into().unwrap(),
+        },
+    })
+    .await
+    .unwrap();
+    let chat = |body: &str| HumanAction::Chat {
+        department_id,
+        body: body.into(),
+    };
+    let home = call(chat("Hello")).await.unwrap().run_id.unwrap();
+    revoke(&pool, old).await;
+    let issue_id = team.issue;
+    for action in [
+        HumanAction::StartIssue {
+            issue_id,
+            fresh: false,
+        },
+        chat("@Tansy"),
+        HumanAction::Comment {
+            issue_id,
+            body: "@Tansy".into(),
+            stream: None,
+        },
+    ] {
+        assert_eq!(call(action).await, Err(NotFound));
+    }
+    let body = "@Backend @Tansy";
+    // A failed write is still a transaction failure, even on the missed row.
+    sqlx::query(
+        "CREATE TRIGGER fail_missed BEFORE INSERT ON agent_call WHEN NEW.state = 'missed'
+         BEGIN SELECT RAISE(ABORT, 'failed delivery write'); END",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(call(chat(body)).await, Err(Internal));
+    let saved: i64 = sqlx::query_scalar("SELECT count(*) FROM message WHERE body = ?")
+        .bind(body)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(saved, 0);
+    sqlx::query("DROP TRIGGER fail_missed")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let receipt = call(chat(body)).await.unwrap();
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT c.target_run_id, c.state FROM agent_call c JOIN message m
+         ON m.workspace_id = c.workspace_id AND m.id = c.message_id
+         WHERE m.id = ? AND m.body = ? ORDER BY c.seq",
+    )
+    .bind(receipt.message_id)
+    .bind(body)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        rows,
+        [
+            (home, "pending".into()),
+            (team.worker_run.to_string(), "missed".into())
+        ]
+    );
 }

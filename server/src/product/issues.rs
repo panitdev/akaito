@@ -538,7 +538,13 @@ impl Scope {
                     None => None,
                 };
                 let (run, mode) = self
-                    .human_input(department_id, worker.as_ref(), &message_id, true)
+                    .human_input(
+                        department_id,
+                        worker.as_ref(),
+                        &message_id,
+                        true,
+                        targets.len() > 1,
+                    )
                     .await?;
                 let mut prefix = String::new();
                 if let Some(source) = issue_id
@@ -574,7 +580,7 @@ impl Scope {
         // original delivery binding. Only a mention starts idle legacy work.
         let start = issue.is_none() || mentioned || stream == Some(MessageStream::Log);
         let (run, mode) = self
-            .human_input(department_id, issue, &message_id, start)
+            .human_input(department_id, issue, &message_id, start, false)
             .await?;
         if let Some(delivery) = mode {
             sqlx::query(
@@ -600,6 +606,7 @@ impl Scope {
         issue: Option<&Issue>,
         message: &str,
         start: bool,
+        multiple: bool,
     ) -> Result<(Option<String>, Option<Delivery>), ErrorCode> {
         Ok(
             match self
@@ -608,7 +615,9 @@ impl Scope {
             {
                 Some((id, RunStatus::Unknown)) => {
                     if start {
-                        self.check_run_machine(&id).await?;
+                        // A revoked machine cannot receive input. For a group
+                        // message keep the missed call and deliver to the others.
+                        self.check_run_machine(&id, multiple).await?;
                     }
                     (Some(id), None)
                 }
@@ -810,7 +819,7 @@ impl Scope {
             .await?
         {
             Some((id, RunStatus::Unknown)) => {
-                self.check_run_machine(&id).await?;
+                self.check_run_machine(&id, false).await?;
                 return Err(ErrorCode::RunUnknown);
             }
             Some(_) if fresh => return Err(ErrorCode::RunActive),
@@ -825,14 +834,19 @@ impl Scope {
 
     // An unknown run still owns its session and checkout. Its machine
     // can differ from the department's current repository setting.
-    async fn check_run_machine(&mut self, run_id: &str) -> Result<(), ErrorCode> {
+    async fn check_run_machine(
+        &mut self,
+        run_id: &str,
+        allow_revoked: bool,
+    ) -> Result<(), ErrorCode> {
         sqlx::query(
             "SELECT 1 FROM run r
              JOIN daemon d ON d.workspace_id = r.workspace_id AND d.id = r.daemon_id
-             WHERE r.workspace_id = ? AND r.id = ? AND d.revoked_at IS NULL",
+             WHERE r.workspace_id = ? AND r.id = ? AND (d.revoked_at IS NULL OR ?)",
         )
         .bind(&self.workspace_id)
         .bind(run_id)
+        .bind(allow_revoked)
         .fetch_one(&mut *self.tx)
         .await?;
         Ok(())
