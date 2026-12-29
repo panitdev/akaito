@@ -185,13 +185,9 @@ export function Segments({
   );
 }
 
-export function IssueLink({ issue }: { issue: IssueItem }) {
+function IssueLines({ issue }: { issue: IssueItem }) {
   return (
-    <a
-      className="v-issue"
-      href={issue.href}
-      aria-current={issue.current || undefined}
-    >
+    <>
       <span className="v-badge">
         {issue.worker ? (
           <Avatar person={issue.worker} size={32} />
@@ -207,7 +203,40 @@ export function IssueLink({ issue }: { issue: IssueItem }) {
         </span>
         <span className="v-quiet v-cut">{issue.state}</span>
       </span>
+    </>
+  );
+}
+
+export function IssueLink({ issue }: { issue: IssueItem }) {
+  return (
+    <a
+      className="v-issue"
+      href={issue.href}
+      aria-current={issue.current || undefined}
+    >
+      <IssueLines issue={issue} />
     </a>
+  );
+}
+
+export function IssueChoice({
+  issue,
+  disabled,
+  onChoose,
+}: {
+  issue: IssueItem;
+  disabled: boolean;
+  onChoose: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="v-issue"
+      disabled={disabled}
+      onClick={onChoose}
+    >
+      <IssueLines issue={issue} />
+    </button>
   );
 }
 

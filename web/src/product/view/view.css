@@ -927,6 +927,23 @@
 .v-related .v-issue {
   margin-left: calc(-1 * var(--s3));
 }
+.v-picker .v-search {
+  margin: 0;
+}
+/* A fixed height keeps the dialog still while the list narrows. */
+.v-picks {
+  height: min(312px, 40dvh);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  margin-inline: calc(-1 * var(--s2));
+}
+.v-picks .v-issue {
+  width: 100%;
+  text-align: start;
+}
+.v-picks p:not(:empty) {
+  padding: var(--s2) var(--s3);
+}
 .v-folded {
   padding: var(--s1);
   border: 1px solid var(--border);

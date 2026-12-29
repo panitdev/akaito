@@ -1,5 +1,13 @@
 import { Button } from "@charlotte-ui/button";
 import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogFooter,
+  DialogTitle,
+  DialogTrigger,
+} from "@charlotte-ui/dialog";
+import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
@@ -13,12 +21,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@charlotte-ui/select";
-import { Plus, X } from "lucide-react";
+import { Plus, Search, X } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { Problem } from "../../feedback";
 import { statusLabel } from "../labels";
 import { StatusGlyph } from "../shared";
-import { Avatar, IssueLink, t } from "./parts";
+import { Conditions } from "./conversation";
+import { Avatar, IssueChoice, IssueLink, t } from "./parts";
 import type { Field, LoadedIssuePageProps, Priority, Status } from "./types";
 
 type Properties = LoadedIssuePageProps["properties"];
@@ -242,6 +251,82 @@ function Labels({ labels }: { labels: NonNullable<Properties["labels"]> }) {
   );
 }
 
+type Add = NonNullable<NonNullable<Properties["related"]>["add"]>;
+
+function AddRelated({ add }: { add: Add }) {
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  function show(next: boolean) {
+    setOpen(next);
+    if (!next) add.onQuery("");
+  }
+  const title = t("Add a related issue", "관련 이슈 더하기");
+  const find = t("Find an issue", "이슈 찾기");
+  return (
+    <Dialog open={open} onOpenChange={show}>
+      <DialogTrigger asChild>
+        <Button variant="ghost" size="icon-sm" aria-label={title}>
+          <Plus aria-hidden />
+        </Button>
+      </DialogTrigger>
+      <DialogContent
+        className="product v-picker"
+        aria-describedby={undefined}
+        showCloseButton={false}
+      >
+        <DialogTitle>{title}</DialogTitle>
+        <label className="v-search">
+          <Search size={16} aria-hidden />
+          <input
+            autoFocus
+            type="search"
+            value={add.query}
+            onChange={(event) => add.onQuery(event.target.value)}
+            aria-label={find}
+            placeholder={find}
+          />
+        </label>
+        <Conditions problem={add.problem} onRetry={add.onRetry} />
+        <div className="v-picks">
+          <ul>
+            {add.found.map((issue) => (
+              <li key={issue.id}>
+                <IssueChoice
+                  issue={issue}
+                  disabled={saving}
+                  onChoose={async () => {
+                    setSaving(true);
+                    const added = await add.onAdd(issue.id);
+                    setSaving(false);
+                    if (added) show(false);
+                  }}
+                />
+              </li>
+            ))}
+          </ul>
+          <p className="v-quiet" role="status">
+            {add.loading
+              ? t("Loading issues…", "이슈를 불러오고 있어요…")
+              : !add.found.length && !add.problem
+                ? t("No issues found.", "찾은 이슈가 없어요.")
+                : add.partial
+                  ? t(
+                      "Type to find more issues.",
+                      "이슈가 더 있어요. 검색해서 찾아 주세요.",
+                    )
+                  : null}
+          </p>
+        </div>
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button variant="outline">{t("Cancel", "취소")}</Button>
+          </DialogClose>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 // The same rows beside the content and, on a narrow screen, under the title.
 export function PropertyList({ properties }: { properties: Properties }) {
   const { status, priority, worker, labels, room, related, facts } = properties;
@@ -301,20 +386,11 @@ export function PropertyList({ properties }: { properties: Properties }) {
           </Row>
         ))}
       </dl>
-      {related && (!!related.items.length || related.onAdd) && (
+      {related && (!!related.items.length || related.add) && (
         <section className="v-related">
           <header className="v-line">
             <h3>{t("Related issues", "관련 이슈")}</h3>
-            {related.onAdd && (
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={t("Add a related issue", "관련 이슈 더하기")}
-                onClick={related.onAdd}
-              >
-                <Plus aria-hidden />
-              </Button>
-            )}
+            {related.add && <AddRelated add={related.add} />}
           </header>
           {related.items.map((issue) => (
             <div className="v-line" key={issue.id}>
@@ -334,6 +410,7 @@ export function PropertyList({ properties }: { properties: Properties }) {
               )}
             </div>
           ))}
+          {related.problem && <Problem>{related.problem}</Problem>}
         </section>
       )}
     </>

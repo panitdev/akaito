@@ -535,7 +535,16 @@ export function sample(language: "en" | "ko", now = Date.now()) {
         onChange: async () => true,
       },
       room: { name: backend.name, href: "#room" },
-      related: { items: [credentials], onAdd: nothing, onRemove: nothing },
+      related: {
+        items: [credentials],
+        onRemove: nothing,
+        add: {
+          query: "",
+          onQuery: nothing,
+          found: [duplicate, reconnect, history, reading, scrolling, deploy],
+          onAdd: async () => true,
+        },
+      },
       facts: [
         { label: t("Repository", "저장소"), value: "orders-api" },
         { label: t("Branch", "브랜치"), value: "akaito/issue-12" },

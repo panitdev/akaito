@@ -220,8 +220,15 @@ export type LoadedIssuePageProps = {
     room: { name: string; href: string };
     related?: {
       items: IssueItem[];
-      onAdd?: () => void;
       onRemove?: (id: string) => void;
+      problem?: string; // of the last removal
+      add?: Load & {
+        query: string;
+        onQuery: (query: string) => void; // "" when the picker closes
+        found: IssueItem[]; // neither this issue nor one already related
+        partial?: boolean; // there are more matches than shown
+        onAdd: (id: string) => Promise<boolean>; // false: it did not happen
+      };
     };
     facts: { label: string; value: string }[]; // repository, branch, machine
   };

@@ -20,6 +20,7 @@ function Screen({ name }: { name: string }) {
   const [panel, setPanel] = useState(
     () => matchMedia("(min-width: 1181px)").matches,
   );
+  const [query, setQuery] = useState("");
   const [by, setBy] = useState<"state" | "room">("state");
   const [said, setSaid] = useState<TimelineItem[]>([]);
   const room = (props: RoomProps) => (
@@ -74,11 +75,28 @@ function Screen({ name }: { name: string }) {
     case "issue":
     case "issue-log": {
       const page = data.issuePage;
+      const { related } = page.properties;
       const pane = name === "issue" ? page.activity : page.log;
       const composer = { ...pane.composer, draft, onDraft: setDraft };
       return (
         <IssuePage
           {...page}
+          properties={{
+            ...page.properties,
+            related: related?.add && {
+              ...related,
+              add: {
+                ...related.add,
+                query,
+                onQuery: setQuery,
+                found: related.add.found.filter((issue) =>
+                  `#${issue.number} ${issue.title}`
+                    .toLowerCase()
+                    .includes(query.toLowerCase()),
+                ),
+              },
+            },
+          }}
           tab={name === "issue" ? "activity" : "log"}
           activity={{ ...page.activity, composer }}
           log={{ ...page.log, composer }}
