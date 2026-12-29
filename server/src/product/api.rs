@@ -16,8 +16,8 @@ use super::{
     ErrorCode, HumanAction, Receipt, dispatch,
     scope::Scope,
     views::{
-        CallQuery, CallView, DepartmentDetail, DepartmentQuery, DepartmentView, IssueDetail,
-        IssueQuery, IssueView, Page, ThreadQuery,
+        CallQuery, CallView, CandidateQuery, DepartmentDetail, DepartmentQuery, DepartmentView,
+        IssueDetail, IssueQuery, IssueView, Page, ThreadQuery,
     },
 };
 use crate::workspace::expected_owner;
@@ -31,6 +31,7 @@ pub(crate) fn routes() -> Router<SqlitePool> {
         .route("/departments/{id}/calls", get(calls))
         .route("/issues", get(issues))
         .route("/issues/{id}", get(issue))
+        .route("/issues/{id}/candidates", get(candidates))
 }
 
 type Ids<T> = Result<Path<T>, PathRejection>;
@@ -129,4 +130,16 @@ async fn issue(
     let Query(query) = params.map_err(|_| ErrorCode::InvalidInput)?;
     let mut scope = Scope::owner_read(&pool, identity.id, workspace_id).await?;
     scope.issue_detail(id, query).await.map(Json)
+}
+
+async fn candidates(
+    Extension(identity): Extension<Identity>,
+    State(pool): State<SqlitePool>,
+    path: Ids<(Uuid, Uuid)>,
+    params: Params<CandidateQuery>,
+) -> Result<Json<Page<IssueView>>, ErrorCode> {
+    let Path((workspace_id, id)) = path.map_err(|_| ErrorCode::InvalidInput)?;
+    let Query(query) = params.map_err(|_| ErrorCode::InvalidInput)?;
+    let mut scope = Scope::owner_read(&pool, identity.id, workspace_id).await?;
+    scope.candidates(id, query).await.map(Json)
 }

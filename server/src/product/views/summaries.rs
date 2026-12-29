@@ -155,6 +155,63 @@ impl Scope {
         Ok(page(rows, issue)?)
     }
 
+    pub async fn candidates(
+        &mut self,
+        id: Uuid,
+        query: super::CandidateQuery,
+    ) -> Result<Page<IssueView>, ErrorCode> {
+        if self.kind != ActorKind::Human {
+            return Err(ErrorCode::Forbidden);
+        }
+        let id = id.to_string();
+        sqlx::query("SELECT 1 FROM issue WHERE workspace_id = ? AND id = ?")
+            .bind(&self.workspace_id)
+            .bind(&id)
+            .fetch_one(&mut *self.tx)
+            .await?;
+        let q = query.q.trim();
+        if q.chars().count() > 240 || q.contains(char::is_control) {
+            return Err(ErrorCode::InvalidInput);
+        }
+        let number = q.strip_prefix('#').unwrap_or(q).parse::<i64>().ok();
+        let filter = "AND id <> ?2 AND id NOT IN (
+            SELECT related_id FROM related_issue WHERE workspace_id = ?1 AND issue_id = ?2
+        ) AND (number = ?3 OR instr(lower(title), lower(?4)) > 0)";
+        let before = query.before.map(|value| value.to_string());
+        let created_at: Option<i64> = match &before {
+            Some(cursor) => Some(
+                sqlx::query_scalar(&format!(
+                    "SELECT created_at FROM issue WHERE workspace_id = ?1 {filter} AND id = ?5"
+                ))
+                .bind(&self.workspace_id)
+                .bind(&id)
+                .bind(number)
+                .bind(q)
+                .bind(cursor)
+                .fetch_one(&mut *self.tx)
+                .await?,
+            ),
+            None => None,
+        };
+        let range = if before.is_some() {
+            "AND (created_at,id) < (?5,?6)"
+        } else {
+            ""
+        };
+        let selection = format!("{filter} {range} ORDER BY created_at DESC, id DESC LIMIT ?7");
+        let rows = sqlx::query(&issue_query(None, &selection))
+            .bind(&self.workspace_id)
+            .bind(&id)
+            .bind(number)
+            .bind(q)
+            .bind(created_at)
+            .bind(before)
+            .bind(PAGE_SIZE + 1)
+            .fetch_all(&mut *self.tx)
+            .await?;
+        Ok(page(rows, issue)?)
+    }
+
     pub async fn issue_detail(
         &mut self,
         id: Uuid,
@@ -197,7 +254,7 @@ impl Scope {
         .bind(&issue.id)
         .fetch_one(&mut *self.tx)
         .await?;
-        let thread = self
+        let mut thread = self
             .thread(
                 &issue.department_id,
                 Some(&issue.id),
@@ -205,7 +262,59 @@ impl Scope {
                 query,
             )
             .await?;
+        let (related, related_numbers) = if self.kind == ActorKind::Human {
+            let rows = sqlx::query(&issue_query(
+                None,
+                "AND id IN (SELECT related_id FROM related_issue
+                            WHERE workspace_id = ?1 AND issue_id = ?2)",
+            ))
+            .bind(&self.workspace_id)
+            .bind(&issue.id)
+            .fetch_all(&mut *self.tx)
+            .await?;
+            (Some(page(rows, self::issue)?.items), None)
+        } else {
+            // A relationship never widens the caller's read scope, even
+            // through a title snapshot retained after removing the link.
+            for event in &mut thread.activity.items {
+                if matches!(event.action.as_str(), "relation_added" | "relation_removed") {
+                    for value in event.before.iter_mut().chain(event.after.iter_mut()) {
+                        if let Some(end) = value.find(' ') {
+                            value.truncate(end);
+                        }
+                    }
+                }
+            }
+            let numbers = crate::product::issues::related_numbers(
+                &mut self.tx,
+                &self.workspace_id,
+                &issue.id,
+            )
+            .await?;
+            (None, Some(numbers))
+        };
+        let known_labels = if self.kind == ActorKind::Human {
+            Some(
+                sqlx::query_scalar(
+                    "SELECT name FROM label WHERE workspace_id = ? ORDER BY name_key",
+                )
+                .bind(&self.workspace_id)
+                .fetch_all(&mut *self.tx)
+                .await?,
+            )
+        } else {
+            None
+        };
         Ok(IssueDetail {
+            labels: crate::product::issues::issue_labels(
+                &mut self.tx,
+                &self.workspace_id,
+                &issue.id,
+            )
+            .await?,
+            known_labels,
+            related,
+            related_numbers,
             issue,
             body: detail.try_get("body")?,
             repository: repository(&detail)?,
@@ -231,13 +340,13 @@ fn issue_query(department: Option<&str>, selection: &str) -> String {
     let scope = issue_scope(department);
     format!(
         "WITH selected AS (
-             SELECT workspace_id, id, department_id, number, title, status, opened_by,
+             SELECT workspace_id, id, department_id, number, title, status, priority, opened_by,
                     run_id, initiated_by, origin_message_id, created_at, updated_at
              FROM issue
              WHERE {scope} {selection}
          )
          SELECT i.id, i.department_id, d.name AS department_name, i.number, i.title,
-                i.status, i.run_id, i.origin_message_id, i.created_at, i.updated_at,
+                i.status, i.priority, i.run_id, i.origin_message_id, i.created_at, i.updated_at,
                 a.id AS actor_id, a.kind AS actor_kind, a.name AS actor_name,
                 a.department_id AS actor_department_id, i.initiated_by, h.name AS initiator_name,
                 w.id AS worker_id, w.name AS worker_name, {RUN_COLUMNS}
@@ -304,6 +413,7 @@ fn issue(row: &SqliteRow) -> sqlx::Result<IssueView> {
         department_name: row.try_get("department_name")?,
         number: row.try_get("number")?,
         title: row.try_get("title")?,
+        priority: row.try_get("priority")?,
         status: row.try_get("status")?,
         opened_by: actor(row)?,
         run_id: row.try_get("run_id")?,

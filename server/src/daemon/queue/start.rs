@@ -71,7 +71,10 @@ async fn context(
     let row = sqlx::query(
         "SELECT r.repository_id, r.session_id, r.department_id, d.name AS department_name,
                 r.actor_id, a.name AS actor_name, s.runtime, s.conversation_id,
-                r.issue_id, r.worktree_id, i.number, i.title, i.body,
+                r.issue_id, r.worktree_id, i.number, i.title, i.body, i.priority,
+                EXISTS(SELECT 1 FROM activity e WHERE e.workspace_id = i.workspace_id
+                       AND e.department_id = i.department_id AND e.issue_id = i.id
+                       AND e.action IN ('priority_changed','label_added','label_removed','relation_added','relation_removed')) AS edited,
                 r.origin_message_id,
                 (SELECT origin.body FROM pending_run_input origin
                  WHERE origin.workspace_id = r.workspace_id AND origin.id = r.origin_message_id
@@ -105,6 +108,38 @@ async fn context(
     };
     let origin: Option<&str> = row.try_get("origin_message_id")?;
     let department: &str = row.try_get("department_id")?;
+    let mut recent = history::initial(
+        db,
+        workspace,
+        row.try_get("conversation_id")?,
+        reserved.run_id,
+        issue.is_none().then_some(department),
+        origin,
+    )
+    .await?;
+    // v2 daemons reject additional IssueContext fields. Keep title, body
+    // and prompt intact. Once edited, include even an empty set on resume.
+    if let Some(target) = &issue
+        && row.try_get::<bool, _>("edited")?
+    {
+        let labels =
+            crate::product::issues::issue_labels(db, workspace, &target.id.to_string()).await?;
+        let related_numbers =
+            crate::product::issues::related_numbers(db, workspace, &target.id.to_string()).await?;
+        let priority: &str = row.try_get("priority")?;
+        if recent.len() == akaito_protocol::MAX_RECENT {
+            recent.remove(0);
+        }
+        // Delivery receipts locate real messages by offset from the end.
+        recent.insert(
+            0,
+            akaito_protocol::RecentMessage {
+                role: akaito_protocol::ActorKind::System,
+                name: "Akaito".into(),
+                text: serde_json::json!({"priority":priority,"labels":labels, "related_numbers":related_numbers}).to_string(),
+            },
+        );
+    }
     Ok(Start {
         command_id: reserved.command_id,
         run_id: reserved.run_id,
@@ -124,15 +159,7 @@ async fn context(
         prompt: row
             .try_get::<Option<String>, _>("prompt")?
             .unwrap_or_else(|| "Work on the assigned issue.".into()),
-        recent: history::initial(
-            db,
-            workspace,
-            row.try_get("conversation_id")?,
-            reserved.run_id,
-            issue.is_none().then_some(department),
-            origin,
-        )
-        .await?,
+        recent,
         last_result: row.try_get("last_result")?,
         issue,
     })

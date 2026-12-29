@@ -27,6 +27,48 @@ pub enum MessageStream {
     Log,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(rename_all = "snake_case")]
+pub enum Priority {
+    None,
+    Urgent,
+    High,
+    Medium,
+    Low,
+}
+
+pub(crate) async fn issue_labels(
+    db: &mut sqlx::SqliteConnection,
+    workspace: &str,
+    id: &str,
+) -> Result<Vec<String>, ErrorCode> {
+    Ok(sqlx::query_scalar(
+        "SELECT l.name FROM issue_label i JOIN label l USING (workspace_id, name_key)
+       WHERE i.workspace_id = ? AND i.issue_id = ? ORDER BY i.name_key",
+    )
+    .bind(workspace)
+    .bind(id)
+    .fetch_all(db)
+    .await?)
+}
+
+pub(crate) async fn related_numbers(
+    db: &mut sqlx::SqliteConnection,
+    workspace: &str,
+    id: &str,
+) -> Result<Vec<i64>, ErrorCode> {
+    Ok(sqlx::query_scalar(
+        "SELECT i.number FROM related_issue r JOIN issue i
+           ON i.workspace_id = r.workspace_id AND i.id = r.related_id
+         WHERE r.workspace_id = ? AND r.issue_id = ? ORDER BY i.number",
+    )
+    .bind(workspace)
+    .bind(id)
+    .fetch_all(db)
+    .await?)
+}
+
 #[derive(sqlx::FromRow)]
 struct Issue {
     id: String,
@@ -125,6 +167,265 @@ impl Scope {
         .bind(&self.issue_id)
         .fetch_one(&mut *self.tx)
         .await?)
+    }
+
+    async fn editable_issue(&mut self, id: Uuid) -> Result<Issue, ErrorCode> {
+        if self.kind != ActorKind::Human {
+            return Err(ErrorCode::Forbidden);
+        }
+        self.issue_target(id).await
+    }
+
+    pub(super) async fn set_priority(
+        &mut self,
+        id: Uuid,
+        priority: Priority,
+    ) -> Result<Receipt, ErrorCode> {
+        let issue = self.editable_issue(id).await?;
+        let old: String =
+            sqlx::query_scalar("SELECT priority FROM issue WHERE workspace_id = ? AND id = ?")
+                .bind(&self.workspace_id)
+                .bind(&issue.id)
+                .fetch_one(&mut *self.tx)
+                .await?;
+        let changed: Option<String> = sqlx::query_scalar(
+            "UPDATE issue SET priority = ?1, updated_at = ?2
+            WHERE workspace_id = ?3 AND id = ?4 AND priority <> ?1 RETURNING priority",
+        )
+        .bind(priority)
+        .bind(self.now)
+        .bind(&self.workspace_id)
+        .bind(&issue.id)
+        .fetch_optional(&mut *self.tx)
+        .await?;
+        if let Some(next) = changed {
+            self.activity(
+                &issue.department_id,
+                Some(&issue.id),
+                "priority_changed",
+                Some(&old),
+                Some(&next),
+            )
+            .await?;
+        }
+        Ok(issue.receipt(None))
+    }
+
+    pub(super) async fn change_label(
+        &mut self,
+        id: Uuid,
+        label: &str,
+        add: bool,
+    ) -> Result<Receipt, ErrorCode> {
+        let issue = self.editable_issue(id).await?;
+        let name = label.trim();
+        if name.is_empty()
+            || name.chars().count() > 40
+            || name.contains(char::is_control)
+            || name.contains(['\u{2028}', '\u{2029}'])
+        {
+            return Err(ErrorCode::InvalidInput);
+        }
+        let key = crate::workspace::name_key(name);
+        if key.is_empty() {
+            return Err(ErrorCode::InvalidInput);
+        }
+        // The same writer lock covers both counts, the spelling chosen by
+        // the first user, and cleanup when the last issue drops the label.
+        let (known, attached): (Option<String>, bool) = sqlx::query_as(
+            "SELECT (SELECT name FROM label WHERE workspace_id = ?1 AND name_key = ?2),
+                    EXISTS(SELECT 1 FROM issue_label
+                           WHERE workspace_id = ?1 AND name_key = ?2 AND issue_id = ?3)",
+        )
+        .bind(&self.workspace_id)
+        .bind(&key)
+        .bind(&issue.id)
+        .fetch_one(&mut *self.tx)
+        .await?;
+        if attached == add {
+            return Ok(issue.receipt(None));
+        }
+        let display = known.as_deref().unwrap_or(name);
+        if add {
+            let (total, count): (i64, i64) = sqlx::query_as(
+                "SELECT (SELECT count(*) FROM label WHERE workspace_id = ?1),
+                        (SELECT count(*) FROM issue_label
+                         WHERE workspace_id = ?1 AND issue_id = ?2)",
+            )
+            .bind(&self.workspace_id)
+            .bind(&issue.id)
+            .fetch_one(&mut *self.tx)
+            .await?;
+            if count >= 16 || (known.is_none() && total >= 256) {
+                return Err(ErrorCode::LabelLimitReached);
+            }
+            if known.is_none() {
+                sqlx::query("INSERT INTO label (workspace_id, name_key, name) VALUES (?, ?, ?)")
+                    .bind(&self.workspace_id)
+                    .bind(&key)
+                    .bind(name)
+                    .execute(&mut *self.tx)
+                    .await?;
+            }
+            sqlx::query(
+                "INSERT INTO issue_label (workspace_id, issue_id, name_key) VALUES (?, ?, ?)",
+            )
+            .bind(&self.workspace_id)
+            .bind(&issue.id)
+            .bind(&key)
+            .execute(&mut *self.tx)
+            .await?;
+            self.activity(
+                &issue.department_id,
+                Some(&issue.id),
+                "label_added",
+                None,
+                Some(display),
+            )
+            .await?;
+        } else {
+            sqlx::query(
+                "DELETE FROM issue_label WHERE workspace_id = ? AND issue_id = ? AND name_key = ?",
+            )
+            .bind(&self.workspace_id)
+            .bind(&issue.id)
+            .bind(&key)
+            .execute(&mut *self.tx)
+            .await?;
+            sqlx::query("DELETE FROM label WHERE workspace_id = ?1 AND name_key = ?2
+                AND NOT EXISTS(SELECT 1 FROM issue_label WHERE workspace_id = ?1 AND name_key = ?2)")
+                .bind(&self.workspace_id).bind(&key).execute(&mut *self.tx).await?;
+            self.activity(
+                &issue.department_id,
+                Some(&issue.id),
+                "label_removed",
+                Some(display),
+                None,
+            )
+            .await?;
+        }
+        self.touch_issue(&issue.id).await?;
+        Ok(issue.receipt(None))
+    }
+
+    pub(super) async fn change_relation(
+        &mut self,
+        id: Uuid,
+        related_id: Uuid,
+        add: bool,
+    ) -> Result<Receipt, ErrorCode> {
+        let issue = self.editable_issue(id).await?;
+        let other = self.editable_issue(related_id).await?;
+        let mut pair = [&issue.id, &other.id];
+        pair.sort();
+        let sql = if add {
+            "INSERT INTO issue_relation (workspace_id, first_id, second_id) VALUES (?, ?, ?)
+             ON CONFLICT DO NOTHING"
+        } else {
+            "DELETE FROM issue_relation WHERE workspace_id = ? AND first_id = ? AND second_id = ?"
+        };
+        let changed = sqlx::query(sql)
+            .bind(&self.workspace_id)
+            .bind(pair[0])
+            .bind(pair[1])
+            .execute(&mut *self.tx)
+            .await?;
+        if changed.rows_affected() == 0 {
+            return Ok(issue.receipt(None));
+        }
+
+        for (target, linked) in [(&issue, &other), (&other, &issue)] {
+            if add {
+                let count: i64 = sqlx::query_scalar(
+                    "SELECT count(*) FROM related_issue WHERE workspace_id = ? AND issue_id = ?",
+                )
+                .bind(&self.workspace_id)
+                .bind(&target.id)
+                .fetch_one(&mut *self.tx)
+                .await?;
+                if count > super::views::PAGE_SIZE {
+                    return Err(ErrorCode::RelationLimitReached);
+                }
+            }
+            let summary: String = sqlx::query_scalar(
+                "SELECT printf('#%d %s',number,title) FROM issue WHERE workspace_id = ? AND id = ?",
+            )
+            .bind(&self.workspace_id)
+            .bind(&linked.id)
+            .fetch_one(&mut *self.tx)
+            .await?;
+            self.touch_issue(&target.id).await?;
+            self.activity(
+                &target.department_id,
+                Some(&target.id),
+                if add {
+                    "relation_added"
+                } else {
+                    "relation_removed"
+                },
+                (!add).then_some(summary.as_str()),
+                add.then_some(summary.as_str()),
+            )
+            .await?;
+        }
+        Ok(issue.receipt(None))
+    }
+
+    async fn touch_issue(&mut self, id: &str) -> Result<(), ErrorCode> {
+        sqlx::query("UPDATE issue SET updated_at = ? WHERE workspace_id = ? AND id = ?")
+            .bind(self.now)
+            .bind(&self.workspace_id)
+            .bind(id)
+            .execute(&mut *self.tx)
+            .await?;
+        Ok(())
+    }
+
+    pub(super) async fn update_issue(
+        &mut self,
+        id: Uuid,
+        title: Option<&str>,
+        body: Option<&str>,
+    ) -> Result<Receipt, ErrorCode> {
+        if title.is_none() && body.is_none() {
+            return Err(ErrorCode::InvalidInput);
+        }
+        let issue = self.editable_issue(id).await?;
+        let (old_title, old_body): (String, String) =
+            sqlx::query_as("SELECT title, body FROM issue WHERE workspace_id = ? AND id = ?")
+                .bind(&self.workspace_id)
+                .bind(&issue.id)
+                .fetch_one(&mut *self.tx)
+                .await?;
+        let title = title.unwrap_or(&old_title);
+        let body = body.unwrap_or(&old_body);
+        if title == old_title && body == old_body {
+            return Ok(issue.receipt(None));
+        }
+        sqlx::query("UPDATE issue SET title = ?, body = ?, updated_at = ? WHERE workspace_id = ? AND id = ?")
+            .bind(title).bind(body).bind(self.now).bind(&self.workspace_id).bind(&issue.id)
+            .execute(&mut *self.tx).await?;
+        if title != old_title {
+            self.activity(
+                &issue.department_id,
+                Some(&issue.id),
+                "title_changed",
+                Some(&old_title),
+                Some(title),
+            )
+            .await?;
+        }
+        if body != old_body {
+            self.activity(
+                &issue.department_id,
+                Some(&issue.id),
+                "body_changed",
+                None,
+                None,
+            )
+            .await?;
+        }
+        Ok(issue.receipt(None))
     }
 
     pub async fn chat(&mut self, department_id: Uuid, body: &str) -> Result<Receipt, ErrorCode> {

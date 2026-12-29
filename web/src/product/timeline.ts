@@ -210,6 +210,15 @@ function resolveChange(
     row.created_at === created_at;
 
   switch (action) {
+    case "title_changed":
+      if (next?.action === action && next.actor.id === actor.id) return null;
+      return { type: "change", activity };
+    case "relation_added":
+    case "relation_removed":
+    case "priority_changed":
+    case "label_added":
+    case "label_removed":
+    case "body_changed":
     case "issue_opened":
     case "machine_revoked":
       return { type: "change", activity };

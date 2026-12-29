@@ -82,7 +82,7 @@ test("comments always go to their recipients, and work log sends carry their own
     });
   };
   await scene.goto("issue");
-  const field = page.locator(".v-page textarea");
+  const field = page.locator(".v-page .v-compose textarea");
   for (const [body, to] of [
     ["", /^To Backend\. Mention @Tansy to reach the worker/],
     ["@Tansy.example.com", /^To Backend\. Mention/],

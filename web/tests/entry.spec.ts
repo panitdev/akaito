@@ -159,9 +159,9 @@ test("a signed-out issue link waits for the matching account and supports sign-o
   const request = await received;
   expect(requests).toEqual([]);
   await request.fulfill({ json: account });
-  await expect(
-    page.getByRole("heading", { name: /Resume runs/ }),
-  ).toBeVisible();
+  await expect(page.getByLabel("Title", { exact: true })).toHaveValue(
+    /Resume runs/,
+  );
   await page.route("**/logout", (route) => route.fulfill({ status: 204 }));
   await page.route("**/whoami", (route) => route.fulfill({ status: 401 }));
   await page.getByRole("button", { name: "Account: Mina" }).press("Enter");

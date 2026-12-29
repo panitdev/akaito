@@ -60,6 +60,7 @@ const runStates = [
   "canceling",
   ...outcomes,
 ];
+const priorities = ["none", "urgent", "high", "medium", "low"];
 const issueStates = ["open", "in_progress", "in_review", "done", "canceled"];
 const deliveries = ["none", "prompt", "queued", "steer", "delivered"];
 
@@ -232,6 +233,16 @@ function attempt(
   );
 }
 
+function labels(values: string[] | undefined, limit: number) {
+  return (
+    values === undefined ||
+    (Array.isArray(values) &&
+      values.length <= limit &&
+      values.every(label) &&
+      new Set(values).size === values.length)
+  );
+}
+
 function issue(i: Issue, owner: string) {
   return (
     id(i.department_id) &&
@@ -240,6 +251,7 @@ function issue(i: Issue, owner: string) {
     i.number > 0 &&
     label(i.title) &&
     issueStates.includes(i.status) &&
+    (i.priority === undefined || priorities.includes(i.priority)) &&
     attributed(i, i.opened_by, i.department_id, owner) &&
     optionalId(i.run_id) &&
     optionalId(i.origin_message_id) &&
@@ -463,6 +475,12 @@ function receipt(r: Receipt, action: HumanAction) {
     case "save_department":
       return r.issue_id === null && r.run_id === null;
     case "create_issue":
+    case "add_relation":
+    case "remove_relation":
+    case "set_priority":
+    case "add_label":
+    case "remove_label":
+    case "update_issue":
     case "set_status":
     case "mark_done":
       return r.issue_id !== null && r.run_id === null;
@@ -495,7 +513,8 @@ function actionBody(input: HumanAction) {
   const invalid = new RequestError("invalid_input");
   if ("department_id" in input) pathId(input.department_id);
   if ("issue_id" in input) pathId(input.issue_id);
-  if ("body" in input && !text(input.body)) throw invalid;
+  if ("body" in input && (input.body === undefined || !text(input.body)))
+    throw invalid;
   switch (action) {
     case "cancel_wakeup":
       return JSON.stringify({
@@ -560,6 +579,41 @@ function actionBody(input: HumanAction) {
         body: input.body,
         origin_message_id: input.origin_message_id ?? null,
       });
+    case "update_issue":
+      if (
+        (input.title === undefined && input.body === undefined) ||
+        (input.title !== undefined && !text(input.title))
+      )
+        throw invalid;
+      return JSON.stringify({
+        action,
+        issue_id: input.issue_id,
+        title: input.title,
+        body: input.body,
+      });
+    case "set_priority":
+      if (!priorities.includes(input.priority)) throw invalid;
+      return JSON.stringify({
+        action,
+        issue_id: input.issue_id,
+        priority: input.priority,
+      });
+    case "add_label":
+    case "remove_label":
+      if (!label(input.label)) throw invalid;
+      return JSON.stringify({
+        action,
+        issue_id: input.issue_id,
+        label: input.label,
+      });
+    case "add_relation":
+    case "remove_relation":
+      if (input.issue_id === input.related_id) throw invalid;
+      return JSON.stringify({
+        action,
+        issue_id: input.issue_id,
+        related_id: pathId(input.related_id),
+      });
     case "comment":
     case "thread_comment":
       if (
@@ -613,6 +667,8 @@ const conflicts = [
   "run_active",
   "run_unknown",
   "issue_limit_reached",
+  "label_limit_reached",
+  "relation_limit_reached",
 ];
 
 export type Client = ReturnType<typeof createClient>;
@@ -756,6 +812,20 @@ export function createClient({
         signal,
       );
     },
+    candidates(
+      issueId: string,
+      q: string,
+      before?: string,
+      signal?: AbortSignal,
+    ) {
+      const params = new URLSearchParams({ q });
+      if (before !== undefined) params.set("before", pathId(before));
+      return request<Page<Issue>>(
+        "/issues/" + pathId(issueId) + "/candidates?" + params,
+        (data) => page(data, (i) => issue(i, actorId), before),
+        signal,
+      );
+    },
     machines(q: PageQuery = {}, signal?: AbortSignal) {
       return request<Page<Machine>>(
         "/machines" + query(q),
@@ -829,6 +899,13 @@ export function createClient({
           data.issue.department_id === departmentId &&
           issue(data.issue, actorId) &&
           text(data.body) &&
+          labels(data.labels, 16) &&
+          labels(data.known_labels, 256) &&
+          (data.related === undefined ||
+            page(
+              { items: data.related, next_before: null },
+              (i) => i.id !== issueId && issue(i, actorId),
+            )) &&
           repository(data.repository) &&
           (data.branch === null || string(data.branch)) &&
           thread(data.thread, departmentId, issueId, actorId, q),

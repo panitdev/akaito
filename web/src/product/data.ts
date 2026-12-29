@@ -21,6 +21,7 @@ import type {
   IssueDetail,
   Machine,
   MessageStream,
+  Page,
   Run,
   Thread,
   Workspace,
@@ -65,6 +66,14 @@ const errors = {
   run_unknown: [
     "The previous run may still be active. Check the machine.",
     "이전 실행이 진행 중일 수 있습니다. 머신을 확인해 주세요.",
+  ],
+  relation_limit_reached: [
+    "Each issue can have up to 50 related issues. Remove a link first.",
+    "이슈당 관련 이슈를 50개까지 연결할 수 있어요. 먼저 연결을 하나 빼 주세요.",
+  ],
+  label_limit_reached: [
+    "Remove a label first. Each issue can have 16 labels and each workspace can have 256.",
+    "라벨을 먼저 빼 주세요. 이슈당 16개, 작업 공간당 256개까지 사용할 수 있어요.",
   ],
   issue_limit_reached: [
     "This run can’t open more issues.",
@@ -115,6 +124,7 @@ function useQuery<T, Stream extends string = keyof Thread>(
   mode: "index" | "live" | "once",
   read: (previous: T | null, signal: AbortSignal, older?: Stream) => Promise<T>,
   delay: (data: T) => number | null,
+  initialDelay = 0,
 ) {
   const initial: QueryState<T, Stream> = {
     key,
@@ -206,7 +216,7 @@ function useQuery<T, Stream extends string = keyof Thread>(
       }
       invalidate();
     };
-    schedule(0);
+    schedule(initialDelay);
     document.addEventListener("visibilitychange", resume);
     if (live) {
       source.changes.addEventListener("change", invalidate);
@@ -220,7 +230,7 @@ function useQuery<T, Stream extends string = keyof Thread>(
       window.removeEventListener("focus", invalidate);
       document.removeEventListener("visibilitychange", resume);
     };
-  }, [source, paused, key, mode]);
+  }, [source, paused, key, mode, initialDelay]);
 
   const refresh = useCallback(() => request.current?.(), []);
   const older = useCallback((stream: Stream) => request.current?.(stream), []);
@@ -446,6 +456,34 @@ export function useCalls(departmentId: string) {
       ),
     (page) => (page ? 1200 : null),
   );
+}
+
+export function useIssueCandidates(issueId: string) {
+  const { source, index } = useScope();
+  const [search, setSearch] = useState({ issueId, query: "" });
+  if (search.issueId !== issueId) setSearch({ issueId, query: "" });
+  const query = search.issueId === issueId ? search.query : "";
+  const term = query.trim();
+  // A new key clears stale rows and aborts the previous request immediately.
+  // Empty input can reuse the already paged, live workspace index.
+  const result = useQuery<Page<Issue>>(
+    source,
+    index.paused,
+    term ? issueId + "/" + term : null,
+    "once",
+    (_, signal) => source.client.candidates(issueId, term, undefined, signal),
+    () => null,
+    220,
+  );
+  return {
+    query,
+    onQuery: (query: string) => setSearch({ issueId, query }),
+    items: term ? (result.data?.items ?? []) : index.issues,
+    partial: term ? !!result.data?.next_before : index.partial.issues,
+    loading: term ? result.loading : index.loading,
+    problem: (term ? result.error : index.error) ?? undefined,
+    onRetry: term ? result.refresh : index.refresh,
+  };
 }
 
 export function useIssue(

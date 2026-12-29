@@ -27,6 +27,53 @@ GPT the containers. A request for the other side's files is one line here.
 - For GPT: a result in an issue's own work log carries no `replies`. The same
   actions are above it. Approvals keep theirs.
 
+## Issue fields on the server and web · 2026-12-30
+
+- I2 adds owner edits, per-field activity and inline saves. The next worker
+  start already reads the latest text. No migration is needed. Done and
+  canceled issues show the new fields read-only until reopened, since
+  there is no separate archive state.
+- Passed `cargo test --locked -p akaito-server --test product_issues issue_edits`,
+  `cargo build --workspace --locked` and, in web, `bun run build` and
+  `bun run test fields.spec.ts --workers=2` (2 tests). Also passed
+  `bun run test:integration story.integration.ts --workers=1` with the
+  built server and `akaito` daemon.
+
+- I3 adds priority, workspace labels and single-label writes to avoid lost
+  updates. Unused labels disappear to free capacity. Migration 0017 adds a
+  column and two tables. A system entry within the existing worker history
+  limit preserves compatibility with strict v2 decoders.
+- Passed `cargo test --locked -p akaito-server --test product_issues --test product_schema --test daemon_queue`
+  (76 tests including a populated 0016 upgrade), `bun run build` and
+  `bun run test fields.spec.ts --workers=2` (4 tests including Korean at 390 px).
+  The live story caught a reverse-offset delivery mismatch. Prepending
+  metadata preserves those offsets. The same story passed on rerun.
+
+- I4 adds one ordered pair per link, a mirrored read view and owner-only
+  candidate search. Cap each end at 50 so the picker and properties can
+  account for every current link. Agents see only numbers. Migration 0018
+  creates the table, reverse index and view.
+- Passed `cargo test --locked -p akaito-server --test product_issues --test product_schema --test http`
+  (67 tests), the worker context test, `cargo build --workspace --locked`,
+  `bun run build`, `bun run test fields.spec.ts --workers=2` (6 tests) and
+  `bun run test:integration story.integration.ts --workers=1` with both
+  binaries. The story saves an edit, label and link.
+
+- Full Rust checks passed with `cargo fmt --all -- --check`,
+  `cargo clippy --workspace --all-targets --locked -- -D warnings` and
+  `cargo test --workspace --locked` (481 passed, none ignored).
+- In web, `bun run format:check`, `bun run lint` and `bun run build` passed.
+  The first full browser run had one ambiguous textbox selector. The retry
+  test now finds the comment composer by its accessible name.
+  Reran `AKAITO_TEST_PORT=4192 bun run test --workers=3` (223 passed).
+  Cross-room picker and property rows include the room because issue
+  numbers are local to each department.
+- All 6 live browser tests passed with
+  `AKAITO_TEST_SERVER="$CARGO_TARGET_DIR/debug/akaito-server" AKAITO_TEST_DAEMON="$CARGO_TARGET_DIR/debug/akaito" bun run test:integration`
+  after `cargo build --workspace --locked`.
+- The populated upgrade uses SQLite in-memory temporary storage and checks
+  table root pages and foreign keys. The production image check is separate.
+
 ## Desktop app follows the web · 2026-12-30
 
 - The owner asked for the desktop app to match the web without its own ideas,

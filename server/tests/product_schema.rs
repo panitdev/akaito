@@ -857,7 +857,7 @@ async fn upgrade_messages(version: i64, messages: &str) -> (TempDir, SqlitePool,
     }
     tx.commit().await.unwrap();
     let roots = "SELECT rootpage FROM sqlite_schema WHERE type='table'
-                 AND (name='message' OR (name='agent_call' AND ? >= 14)) ORDER BY name";
+                 AND (name IN ('message','issue') OR (name='agent_call' AND ? >= 14)) ORDER BY name";
     let original: Vec<i64> = sqlx::query_scalar(roots)
         .bind(version)
         .fetch_all(&mut db)
@@ -1080,6 +1080,62 @@ async fn human_mention_upgrade_keeps_0015_inputs_and_open_questions() {
         &pool,
         "invalid_delivery",
         "UPDATE message SET delivery='queued',delivery_run_id='aparent' WHERE id='old'",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn issue_fields_upgrade_keeps_populated_0016_data_in_place() {
+    let (_dir,pool,rows)=upgrade_messages(16,"
+        INSERT INTO message (workspace_id,id,conversation_id,actor_id,initiated_by,body,stream,created_at)
+        VALUES ('$','note','$thread','$person','$person','hello','comments',14);
+    ").await;
+    assert_eq!(
+        rows,
+        [
+            r#"["aprompt","Fix it","log","prompt","aparent"]"#,
+            r#"["note","hello","comments","none",null]"#
+        ]
+    );
+    let issue: (String, String, String) =
+        sqlx::query_as("SELECT title,body,priority FROM issue WHERE id='aissue'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(issue, ("Fix".into(), "Details".into(), "none".into()));
+    rejects(
+        &pool,
+        CheckViolation,
+        &["UPDATE issue SET priority='other'"],
+    )
+    .await;
+    let (_dir, pool) = fixture().await;
+    rejects(
+        &pool,
+        CheckViolation,
+        &[
+            "INSERT INTO issue_relation VALUES ('a','aissue','aissue')",
+            "INSERT INTO issue_relation VALUES ('a','bissue','aissue')",
+        ],
+    )
+    .await;
+    rejects(
+        &pool,
+        ForeignKeyViolation,
+        &["INSERT INTO issue_relation VALUES ('a','aissue','bissue')"],
+    )
+    .await;
+    sqlx::query("INSERT INTO label VALUES ('a','test','Test')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    rejects(
+        &pool,
+        ForeignKeyViolation,
+        &[
+            "INSERT INTO issue_label VALUES ('a','bissue','test')",
+            "INSERT INTO issue_label VALUES ('b','bissue','test')",
+        ],
     )
     .await;
 }

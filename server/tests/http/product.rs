@@ -232,6 +232,7 @@ async fn product_reads_writes_and_replay_check_the_owner_workspace_and_target() 
         format!("departments/{}", local.id),
         format!("departments/{}/calls", local.id),
         format!("issues/{}", local.issue),
+        format!("issues/{}/candidates?q=Fix", local.issue),
     ] {
         reject(&app, request(&ws.path(&path), &jun, None), 404, "not_found").await;
     }
@@ -239,6 +240,11 @@ async fn product_reads_writes_and_replay_check_the_owner_workspace_and_target() 
         format!("departments/{}", foreign.id),
         format!("departments/{}/calls", foreign.id),
         format!("issues/{}", foreign.issue),
+        format!("issues/{}/candidates?q=Fix", foreign.issue),
+        format!(
+            "issues/{}/candidates?q=Fix&before={}",
+            local.issue, foreign.issue
+        ),
         format!("departments?before={}", foreign.id),
         format!("issues?department_id={}", foreign.id),
         format!("issues?before={}", foreign.issue),
@@ -272,6 +278,7 @@ async fn product_reads_writes_and_replay_check_the_owner_workspace_and_target() 
         format!("departments/{}/calls?actor_id=forged", local.id),
         format!("issues?before={0}&before={0}", local.issue),
         format!("issues/{}?activity_before=x", local.issue),
+        format!("issues/{}/candidates?q=a&q=b", local.issue),
     ] {
         reject(
             &app,
@@ -297,6 +304,14 @@ async fn product_reads_writes_and_replay_check_the_owner_workspace_and_target() 
         )
         .await;
     }
+    let matches = get(
+        &app,
+        &ws.path(&format!("issues/{}/candidates?q=fIX", local.issue)),
+        &mina,
+    )
+    .await;
+    assert_eq!(items(&matches).len(), 1);
+    assert_eq!(matches["items"][0]["id"], json!(sibling.issue));
     let lead = |payload| tool(&pool, &local.coordinator, Uuid::new_v4(), payload);
     let own = get(
         &app,
@@ -506,12 +521,26 @@ async fn owner_and_live_tools_share_attributed_history_without_mention_loops() {
     let read = json!({"tool":"read_issue","issue_id":issue});
     let detail = work(read.clone()).await.unwrap();
     assert_eq!(detail["issue"]["status"], "in_review");
-    assert_eq!(detail, get(&app, &path, &cookie).await);
+    let owner_detail = |mut agent: serde_json::Value| {
+        assert!(agent.get("known_labels").is_none());
+        agent["known_labels"] = json!([]);
+        assert!(agent.get("related").is_none());
+        assert_eq!(
+            agent.as_object_mut().unwrap().remove("related_numbers"),
+            Some(json!([]))
+        );
+        agent["related"] = json!([]);
+        agent
+    };
+    assert_eq!(
+        owner_detail(detail.clone()),
+        get(&app, &path, &cookie).await
+    );
     let comments = work(json!({"tool":"read_issue","issue_id":issue,"stream":"comments"}))
         .await
         .unwrap();
     assert_eq!(
-        comments,
+        owner_detail(comments.clone()),
         get(&app, &format!("{path}?stream=comments"), &cookie).await
     );
     let notes = items(&comments["thread"]["messages"]);
@@ -537,7 +566,7 @@ async fn owner_and_live_tools_share_attributed_history_without_mention_loops() {
     let url = format!(
         "{path}?messages_before={anchor}&attempts_before={child}&activity_before={first_event}"
     );
-    assert_eq!(get(&app, &url, &cookie).await, older);
+    assert_eq!(get(&app, &url, &cookie).await, owner_detail(older));
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
     for (run, result) in [(parent, "Delegated"), (child, "@개발 완료")] {
         finish_run(

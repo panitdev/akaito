@@ -1113,3 +1113,367 @@ async fn human_follow_ups_stay_with_their_own_turn_before_admission_and_during_a
     assert_eq!(send(second).await.unwrap(), b);
     assert_eq!(count(&pool, "SELECT count(*) FROM command").await, 2);
 }
+
+#[tokio::test]
+async fn issue_edits_are_owner_only_and_do_not_interrupt_or_overwrite_other_fields() {
+    let (_dir, pool) = database().await;
+    let ws = TestWorkspace::create(&pool, IdentityId::new()).await;
+    let team = Team::create(&pool, &ws, 1).await;
+    let other = TestWorkspace::create(&pool, ws.identity).await;
+    let edit = |title: Option<&str>, body: Option<&str>| HumanAction::UpdateIssue {
+        issue_id: team.issue,
+        title: title.map(String::from),
+        body: body.map(String::from),
+    };
+    let key = Uuid::new_v4();
+    assert_eq!(
+        other.human(&pool, key, edit(Some("X"), None)).await,
+        Err(NotFound)
+    );
+    assert_eq!(
+        ws.human(&pool, key, edit(None, None)).await,
+        Err(InvalidInput)
+    );
+    let (first, second) = tokio::join!(
+        ws.human(&pool, key, edit(Some("제목"), None)),
+        ws.human(&pool, Uuid::new_v4(), edit(None, Some("private text")))
+    );
+    second.unwrap();
+    let receipt = first.unwrap();
+    let detail = ws.issue(&pool, team.issue).await;
+    assert_eq!(detail.issue.title, "제목");
+    assert_eq!(detail.body, "private text");
+    let run = detail.issue.latest_run.unwrap();
+    assert_eq!(run.status, RunStatus::Running);
+    assert_eq!(run.id, team.worker_run.to_string());
+    let events = detail.thread.activity.items;
+    assert_eq!(events.len(), 2);
+    for row in events {
+        assert_eq!(row.actor.id, ws.actor_id.to_string());
+        if row.action == "title_changed" {
+            assert_eq!(row.before.as_deref(), Some("Fix"));
+            assert_eq!(row.after.as_deref(), Some("제목"));
+        } else {
+            assert_eq!(row.action, "body_changed");
+            assert_eq!((row.before, row.after), (None, None));
+        }
+    }
+    ws.human(
+        &pool,
+        Uuid::new_v4(),
+        edit(Some("제목"), Some("private text")),
+    )
+    .await
+    .unwrap();
+    let same = ws.issue(&pool, team.issue).await;
+    assert_eq!(same.issue.updated_at, detail.issue.updated_at);
+    assert_eq!(same.thread.activity.items.len(), 2);
+    ws.human(&pool, Uuid::new_v4(), edit(Some("Last"), Some("")))
+        .await
+        .unwrap();
+    assert_eq!(
+        ws.human(&pool, key, edit(Some("제목"), None))
+            .await
+            .unwrap(),
+        receipt
+    );
+    assert_eq!(
+        ws.human(&pool, key, edit(Some("Other"), None)).await,
+        Err(IdempotencyConflict)
+    );
+    let last = ws.issue(&pool, team.issue).await;
+    assert_eq!(last.issue.title, "Last");
+    assert!(last.body.is_empty());
+    assert_eq!(last.thread.activity.items.len(), 4);
+}
+
+#[test]
+fn issue_edits_reuse_creation_limits() {
+    use serde_json::json;
+    let issue_id = Uuid::new_v4();
+    let mut action = json!({"action":"update_issue","issue_id":issue_id,"title":"가".repeat(240),"body":"나".repeat(16384)});
+    assert!(serde_json::from_value::<HumanAction>(action.clone()).is_ok());
+    for (field, value) in [
+        ("title", json!("가".repeat(241))),
+        ("body", json!("나".repeat(16385))),
+        ("title", json!(" ")),
+        ("body", json!(null)),
+        ("title", json!(null)),
+    ] {
+        let mut invalid = action.clone();
+        invalid[field] = value;
+        assert!(serde_json::from_value::<HumanAction>(invalid).is_err());
+    }
+    action.as_object_mut().unwrap().remove("action");
+    action["tool"] = json!("update_issue");
+    assert!(serde_json::from_value::<Tool>(action).is_err());
+}
+
+#[tokio::test]
+async fn labels_are_atomic_normalized_scoped_and_bounded() {
+    use akaito_server::product::issues::Priority;
+    let (_dir, pool) = database().await;
+    let ws = TestWorkspace::create(&pool, IdentityId::new()).await;
+    let team = Team::create(&pool, &ws, 1).await;
+    let other = TestWorkspace::create(&pool, ws.identity).await;
+    let issue_id = team.issue;
+    let add = |label: &str| HumanAction::AddLabel {
+        issue_id,
+        label: label.into(),
+    };
+    let remove = |label: &str| HumanAction::RemoveLabel {
+        issue_id,
+        label: label.into(),
+    };
+    let priority = || HumanAction::SetPriority {
+        issue_id,
+        priority: Priority::High,
+    };
+    let save = |action| ws.human(&pool, Uuid::new_v4(), action);
+    for action in [priority(), add("test"), remove("test")] {
+        assert_eq!(
+            other.human(&pool, Uuid::new_v4(), action).await,
+            Err(NotFound)
+        );
+    }
+    for name in ["", "  ", "two\nlines", &"한".repeat(41)] {
+        assert_eq!(save(add(name)).await, Err(InvalidInput));
+    }
+    let key = Uuid::new_v4();
+    let (a, b, c) = tokio::join!(
+        ws.human(&pool, key, add("  Straße  Q ")),
+        save(add("다른")),
+        save(priority())
+    );
+    let first = a.unwrap();
+    b.unwrap();
+    c.unwrap();
+    save(add("ＳＴＲＡＳＳＥ q")).await.unwrap();
+    save(priority()).await.unwrap();
+    let detail = ws.issue(&pool, issue_id).await;
+    assert_eq!(detail.issue.priority, Priority::High);
+    assert_eq!(detail.labels, ["Straße  Q", "다른"]);
+    assert_eq!(detail.known_labels.unwrap(), detail.labels);
+    assert_eq!(detail.thread.activity.items.len(), 3);
+    let another = Team::create(&pool, &ws, 2).await;
+    save(HumanAction::AddLabel {
+        issue_id: another.issue,
+        label: "STRASSE q".into(),
+    })
+    .await
+    .unwrap();
+    save(remove("strasse q")).await.unwrap();
+    assert_eq!(
+        ws.human(&pool, key, add("  Straße  Q ")).await.unwrap(),
+        first
+    );
+    let detail = ws.issue(&pool, issue_id).await;
+    assert_eq!(detail.labels, ["다른"]);
+    assert_eq!(detail.known_labels.unwrap().len(), 2);
+    assert_eq!(
+        detail
+            .thread
+            .activity
+            .items
+            .last()
+            .unwrap()
+            .before
+            .as_deref(),
+        Some("Straße  Q")
+    );
+    save(HumanAction::RemoveLabel {
+        issue_id: another.issue,
+        label: "straße q".into(),
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        ws.issue(&pool, issue_id).await.known_labels.unwrap(),
+        ["다른"]
+    );
+    for n in 1..16 {
+        save(add(&format!("test {n}"))).await.unwrap();
+    }
+    assert_eq!(
+        save(add("one more")).await,
+        Err(ErrorCode::LabelLimitReached)
+    );
+    assert_eq!(
+        ws.issue(&pool, issue_id).await.known_labels.unwrap().len(),
+        16
+    );
+    sqlx::query(
+        "WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<240)
+        INSERT INTO label SELECT ?, 'more'||x, 'more'||x FROM n",
+    )
+    .bind(ws.workspace_id.to_string())
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        save(HumanAction::AddLabel {
+            issue_id: another.issue,
+            label: "new".into()
+        })
+        .await,
+        Err(ErrorCode::LabelLimitReached)
+    );
+    save(HumanAction::AddLabel {
+        issue_id: another.issue,
+        label: "다른".into(),
+    })
+    .await
+    .unwrap();
+    for tool in ["add_label", "remove_label", "set_priority"] {
+        assert!(
+            serde_json::from_value::<Tool>(serde_json::json!({"tool":tool,"issue_id":issue_id}))
+                .is_err()
+        );
+    }
+}
+
+#[tokio::test]
+async fn relations_are_symmetric_once_scoped_and_private_to_owners() {
+    use akaito_server::product::dispatch;
+    let (_dir, pool) = database().await;
+    let ws = TestWorkspace::create(&pool, IdentityId::new()).await;
+    let other = TestWorkspace::create(&pool, ws.identity).await;
+    let team = Team::create(&pool, &ws, 1).await;
+    let a = team.issue;
+    let b = Team::create(&pool, &ws, 2).await.issue;
+    let foreign = Team::create(&pool, &other, 3).await.issue;
+    let save = |action| ws.human(&pool, Uuid::new_v4(), action);
+    let add = |issue_id, related_id| HumanAction::AddRelation {
+        issue_id,
+        related_id,
+    };
+    let remove = |issue_id, related_id| HumanAction::RemoveRelation {
+        issue_id,
+        related_id,
+    };
+    assert_eq!(save(add(a, a)).await, Err(InvalidInput));
+    assert_eq!(save(add(a, foreign)).await, Err(NotFound));
+    assert_eq!(save(remove(foreign, b)).await, Err(NotFound));
+    save(HumanAction::UpdateIssue {
+        issue_id: b,
+        title: Some("Private title".into()),
+        body: None,
+    })
+    .await
+    .unwrap();
+    let key = Uuid::new_v4();
+    let (ab, ba) = tokio::join!(ws.human(&pool, key, add(a, b)), save(add(b, a)));
+    let receipt = ab.unwrap();
+    ba.unwrap();
+    assert_eq!(count(&pool, "SELECT count(*) FROM issue_relation").await, 1);
+    for (id, other, title) in [(a, b, "#1 Private title"), (b, a, "#1 Fix")] {
+        let detail = ws.issue(&pool, id).await;
+        let related = detail.related.unwrap();
+        assert_eq!(related.len(), 1);
+        assert_eq!(related[0].id, other.to_string());
+        let events = detail
+            .thread
+            .activity
+            .items
+            .iter()
+            .filter(|e| e.action == "relation_added")
+            .collect::<Vec<_>>();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].after.as_deref(), Some(title));
+    }
+    for credential in [&team.worker, &team.coordinator] {
+        let read =
+            serde_json::to_vec(&serde_json::json!({"tool":"read_issue","issue_id":a})).unwrap();
+        let detail = dispatch::agent(&pool, credential, Uuid::new_v4(), &read)
+            .await
+            .unwrap();
+        let value = serde_json::to_value(detail).unwrap();
+        assert_eq!(value["related_numbers"], serde_json::json!([1]));
+        assert!(value.get("related").is_none() && value.get("known_labels").is_none());
+        assert!(!value.to_string().contains("Private title"));
+        assert!(!value.to_string().contains(&b.to_string()));
+    }
+    save(remove(b, a)).await.unwrap();
+    save(remove(a, b)).await.unwrap();
+    assert_eq!(ws.human(&pool, key, add(a, b)).await.unwrap(), receipt);
+    for (id, title) in [(a, "#1 Private title"), (b, "#1 Fix")] {
+        let detail = ws.issue(&pool, id).await;
+        assert!(detail.related.unwrap().is_empty());
+        let event = detail.thread.activity.items.last().unwrap();
+        assert_eq!(event.action, "relation_removed");
+        assert_eq!(event.before.as_deref(), Some(title));
+    }
+}
+
+#[tokio::test]
+async fn candidates_page_before_joining_and_both_ends_enforce_the_limit() {
+    use akaito_server::product::views::CandidateQuery;
+    let (_dir, pool) = database().await;
+    let ws = TestWorkspace::create(&pool, IdentityId::new()).await;
+    let team = Team::create(&pool, &ws, 1).await;
+    let root = team.issue;
+    let save = |action| ws.human(&pool, Uuid::new_v4(), action);
+    for _ in 0..51 {
+        save(open(team.id, None)).await.unwrap();
+    }
+    let search = |q: &str, before| CandidateQuery {
+        q: q.into(),
+        before,
+    };
+    let first = ws
+        .owner(&pool)
+        .await
+        .candidates(root, search("작업", None))
+        .await
+        .unwrap();
+    assert_eq!(first.items.len(), 50);
+    assert!(
+        first
+            .items
+            .windows(2)
+            .all(|w| (w[0].created_at, &w[0].id) > (w[1].created_at, &w[1].id))
+    );
+    let cursor = first.next_before.unwrap().parse().unwrap();
+    let next = ws
+        .owner(&pool)
+        .await
+        .candidates(root, search("작업", Some(cursor)))
+        .await
+        .unwrap();
+    assert_eq!(next.items.len(), 1);
+    assert!(next.next_before.is_none());
+    for item in first.items {
+        save(HumanAction::AddRelation {
+            issue_id: root,
+            related_id: item.id.parse().unwrap(),
+        })
+        .await
+        .unwrap();
+    }
+    let last = &next.items[0];
+    let free = last.id.parse().unwrap();
+    assert_eq!(
+        save(HumanAction::AddRelation {
+            issue_id: free,
+            related_id: root
+        })
+        .await,
+        Err(ErrorCode::RelationLimitReached)
+    );
+    assert!(ws.issue(&pool, free).await.related.unwrap().is_empty());
+    assert_eq!(ws.issue(&pool, root).await.related.unwrap().len(), 50);
+    for query in [
+        "".into(),
+        format!("#{}", last.number),
+        last.number.to_string(),
+    ] {
+        let candidates = ws
+            .owner(&pool)
+            .await
+            .candidates(root, search(&query, None))
+            .await
+            .unwrap();
+        assert_eq!(candidates.items.len(), 1);
+        assert_eq!(candidates.items[0].id, last.id);
+    }
+}

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { adaptIssue } from "./adapt";
+import { adaptCandidates, adaptIssue } from "./adapt";
 import { earlier, useConversationRun, useReplies } from "./conversation";
-import { useAction, useIssue, useWorkspace } from "./data";
+import { useAction, useIssue, useIssueCandidates, useWorkspace } from "./data";
 import { useIssueComposer } from "./issue-composer";
 import { statusLabel } from "./labels";
 import type { Issue, IssueStatus, HumanAction } from "./model";
@@ -51,6 +51,13 @@ export function IssuePane({ route, from }: Props) {
     issue_id,
   );
   const action = useAction(issue_id);
+  const titleEdit = useAction(issue_id);
+  const bodyEdit = useAction(issue_id);
+  const priorityEdit = useAction(issue_id);
+  const labelEdit = useAction(issue_id);
+  const link = useAction(issue_id);
+  const unlink = useAction(issue_id);
+  const candidates = useIssueCandidates(issue_id);
   const machine = index.machines.find(
     (m) => m.id === data?.repository.daemon_id,
   )?.status;
@@ -86,6 +93,8 @@ export function IssuePane({ route, from }: Props) {
     );
   }
   const { worker, status: issueStatus } = issue;
+  const editable =
+    issueStatus !== "done" && issueStatus !== "canceled" && !index.paused;
   const { thread } = data;
   const log = route.view === "log";
   const page = adaptIssue(
@@ -137,6 +146,19 @@ export function IssuePane({ route, from }: Props) {
         : { action: "set_status", issue_id, status: value },
     );
   }
+  async function changeLabels(next: string[]) {
+    // The menu toggles one name. Diff against the list that rendered it,
+    // so a concurrent refresh cannot turn an unseen label into a removal.
+    const { value } = page.properties.labels;
+    const added = next.find((name) => !value.includes(name));
+    const label = added ?? value.find((name) => !next.includes(name));
+    if (!label) return true;
+    return !!(await labelEdit.submit({
+      action: added ? "add_label" : "remove_label",
+      issue_id,
+      label,
+    }));
+  }
   async function onAction(id: string) {
     if (!page.actions.some((b) => b.id === id && !b.disabled)) return false;
     if (id === "stop" && run)
@@ -184,10 +206,89 @@ export function IssuePane({ route, from }: Props) {
     <>
       <IssuePage
         {...page}
+        key={issue_id}
+        title={{
+          ...page.title,
+          problem: titleEdit.error ?? undefined,
+          onChange: editable
+            ? async (title) =>
+                !!(await titleEdit.submit({
+                  action: "update_issue",
+                  issue_id,
+                  title,
+                }))
+            : undefined,
+        }}
+        description={{
+          ...page.description,
+          problem: bodyEdit.error ?? undefined,
+          onChange: editable
+            ? async (body) =>
+                !!(await bodyEdit.submit({
+                  action: "update_issue",
+                  issue_id,
+                  body,
+                }))
+            : undefined,
+        }}
         commentsPartial={!!comments.data?.thread.messages.next_before}
         onAction={onAction}
         properties={{
           ...page.properties,
+          priority: {
+            ...page.properties.priority,
+            problem: priorityEdit.error ?? undefined,
+            onChange: editable
+              ? async (priority) =>
+                  !!(await priorityEdit.submit({
+                    action: "set_priority",
+                    issue_id,
+                    priority,
+                  }))
+              : undefined,
+          },
+          labels: {
+            ...page.properties.labels,
+            problem: labelEdit.error ?? undefined,
+            onChange: editable ? changeLabels : undefined,
+          },
+          related: {
+            ...page.properties.related,
+            problem: unlink.error ?? undefined,
+            onRemove:
+              editable && !unlink.busy
+                ? (related_id) =>
+                    void unlink.submit({
+                      action: "remove_relation",
+                      issue_id,
+                      related_id,
+                    })
+                : undefined,
+            add: editable
+              ? {
+                  query: candidates.query,
+                  onQuery: (query) => {
+                    link.clearError();
+                    candidates.onQuery(query);
+                  },
+                  ...adaptCandidates(
+                    index,
+                    data,
+                    candidates.items,
+                    candidates.partial,
+                  ),
+                  loading: candidates.loading,
+                  problem: link.error ?? candidates.problem,
+                  onRetry: candidates.problem ? candidates.onRetry : undefined,
+                  onAdd: async (related_id) =>
+                    !!(await link.submit({
+                      action: "add_relation",
+                      issue_id,
+                      related_id,
+                    })),
+                }
+              : undefined,
+          },
           status: { value: issue.status, onChange: status },
         }}
         activity={{

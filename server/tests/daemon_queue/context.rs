@@ -535,3 +535,54 @@ async fn log_posts_prompt_and_steer_the_worker_but_thread_posts_only_enter_histo
             }
     );
 }
+
+#[tokio::test]
+async fn worker_receives_current_fields_without_overflowing_history() {
+    use akaito_server::product::issues::Priority;
+    let (_dir, pool) = database().await;
+    let m = Machine::create(&pool).await;
+    let issue_id = m.issue().await;
+    for n in 0..MAX_RECENT {
+        m.act(HumanAction::ThreadComment {
+            issue_id,
+            stream: None,
+            body: format!("note {n}"),
+        })
+        .await;
+    }
+    m.act(HumanAction::UpdateIssue {
+        issue_id,
+        title: Some("Edited".into()),
+        body: Some("한".repeat(16384)),
+    })
+    .await;
+    m.act(HumanAction::SetPriority {
+        issue_id,
+        priority: Priority::Urgent,
+    })
+    .await;
+    m.act(HumanAction::AddLabel {
+        issue_id,
+        label: "작업".into(),
+    })
+    .await;
+    let related_id = m.issue().await;
+    m.act(HumanAction::AddRelation {
+        issue_id,
+        related_id,
+    })
+    .await;
+    m.start(issue_id).await;
+    let job = m.next().await;
+    job.validate().unwrap();
+    let issue = job.issue.unwrap();
+    assert_eq!(issue.title, "Edited");
+    assert_eq!(issue.body, "한".repeat(16384));
+    assert_eq!(job.recent.len(), MAX_RECENT);
+    let meta = job.recent.first().unwrap();
+    assert_eq!(meta.role, ActorKind::System);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&meta.text).unwrap(),
+        serde_json::json!({"priority":"urgent","labels":["작업"],"related_numbers":[2]})
+    );
+}

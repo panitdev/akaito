@@ -70,7 +70,9 @@ Every business table has `workspace_id`. Use composite foreign keys so that rows
 | `conversation` | `home` (one per department) or `issue` (one per issue) |
 | `message` | A contribution by an actor in the `comments` or `log` stream. Existing messages default to `log` |
 | `agent_call` | One delivery per message and recipient, with optional caller run, target actor and run, state and timestamps |
-| `issue` | Number, title, body, status, department, `opened_by` actor, `conversation_id`, optional `origin_message_id` |
+| `issue` | Number, title, body, status, priority, department, `opened_by` actor, `conversation_id`, optional `origin_message_id` |
+| `label`, `issue_label` | Workspace names and their issue memberships |
+| `issue_relation` | One ordered pair for each symmetric link in a workspace |
 | `activity` | Append-only log: actor, run, action, before, after, time |
 | `daemon`, `repository` | Paired machines, and repositories registered on them |
 | `worktree` | One per issue, with base revision and branch |
@@ -95,6 +97,9 @@ Every business table has `workspace_id`. Use composite foreign keys so that rows
 
 ### Issues
 - Humans and agents can open issues. The opener is always shown.
+- Only people can edit the title and description. Record each changed field, including both titles but no description text. The web timeline groups consecutive title edits by one person. Edits leave a running worker alone. The next run receives the current text.
+- People set priority (`none` by default, `urgent`, `high`, `medium`, `low`) and add or remove one label at a time. Workspace labels use the same name keys as departments. The last removal frees the name. Record priority changes and each label addition or removal.
+- People can link two distinct issues in one workspace across departments. Record both ends with the other number and title. The picker searches by number or title. A link grants no access. Agents receive only related numbers, including in activity.
 - An issue has one conversation. The activity timeline shows `comments` alongside issue changes. The work log shows `log` messages, including run results. Each stream pages independently. Older clients can still read both together.
 - The Start button, coordinator and human messages that start work all use the same idempotent path.
 - Starting creates the issue's worker if needed, then a run in the issue's worktree.

@@ -106,6 +106,20 @@ test("chat stays available through worker approval, stop, continuation and revie
   await expect(full.locator(".v-change").first()).toContainText(
     `Backend created this issue · for ${owner.account.name}`,
   );
+  const description = full.getByLabel("Description", { exact: true });
+  await description.fill("Recheck the journal before acknowledging.");
+  await description.press("Control+Enter");
+  await expect(full).toContainText("edited the description");
+  expect((await detail()).body).toBe(
+    "Recheck the journal before acknowledging.",
+  );
+  await full.getByLabel("Change labels").click();
+  await page.getByRole("menuitem", { name: "New label" }).click();
+  const label = full.getByLabel("New label", { exact: true });
+  await label.fill("Journal");
+  await label.press("Enter");
+  await expect(full).toContainText("added the “Journal” label");
+  expect((await detail()).labels).toEqual(["Journal"]);
   await full.getByRole("link", { name: /Work log/ }).click();
   const details = full.getByRole("button", { name: "Run details" });
   await details.click();
@@ -265,6 +279,22 @@ test("chat stays available through worker approval, stop, continuation and revie
       actor: { kind: "system" },
     })),
   );
+  const other = await api("actions", {
+    action: "create_issue",
+    department_id: departmentId,
+    title: "Check cursor persistence",
+    body: "",
+  });
+  await expand.click();
+  await full.getByLabel("Add a related issue").click();
+  const picker = page.getByRole("dialog");
+  await picker.getByRole("searchbox").fill("#2");
+  await picker
+    .getByRole("button", { name: /Check cursor persistence/ })
+    .press("Enter");
+  await expect(full).toContainText("linked #2 Check cursor persistence");
+  expect((await detail()).related?.map((i) => i.id)).toEqual([other.issue_id]);
+  expect((await api("issues/" + other.issue_id)).related[0].id).toBe(issue.id);
   expect(await readFile(join(daemon.repo, "draft"), "utf8")).toBe("owner edit");
   expect(git(daemon.repo, "status", "--porcelain", "--branch")).toBe(
     "## main\n M draft\n",

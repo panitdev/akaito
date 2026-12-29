@@ -176,7 +176,25 @@ impl Scope {
                 scope.origin_message_id = origin_message_id.map(|id| id.to_string());
                 scope.check_origin(&department_id.to_string()).await?;
             }
+            HumanAction::AddRelation {
+                issue_id,
+                related_id,
+            }
+            | HumanAction::RemoveRelation {
+                issue_id,
+                related_id,
+            } => {
+                scope.issue(*issue_id).await?;
+                scope.issue(*related_id).await?;
+                if issue_id == related_id {
+                    return Err(ErrorCode::InvalidInput);
+                }
+            }
             HumanAction::Comment { issue_id, .. }
+            | HumanAction::SetPriority { issue_id, .. }
+            | HumanAction::AddLabel { issue_id, .. }
+            | HumanAction::RemoveLabel { issue_id, .. }
+            | HumanAction::UpdateIssue { issue_id, .. }
             | HumanAction::ThreadComment { issue_id, .. }
             | HumanAction::StartIssue { issue_id, .. }
             | HumanAction::StartFresh { issue_id, .. }

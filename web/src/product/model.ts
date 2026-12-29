@@ -73,6 +73,7 @@ export type DepartmentDetail = {
   thread: Thread;
 };
 
+export type Priority = "none" | "urgent" | "high" | "medium" | "low";
 export type IssueStatus =
   "open" | "in_progress" | "in_review" | "done" | "canceled";
 export type Issue = {
@@ -82,6 +83,7 @@ export type Issue = {
   number: number;
   title: string;
   status: IssueStatus;
+  priority?: Priority;
   opened_by: Actor;
   run_id: string | null;
   initiated_by: Actor;
@@ -92,6 +94,9 @@ export type Issue = {
   updated_at: number;
 };
 export type IssueDetail = {
+  labels?: string[];
+  known_labels?: string[];
+  related?: Issue[];
   issue: Issue;
   body: string;
   repository: Repository;
@@ -218,6 +223,14 @@ export type HumanAction =
       body: string;
       stream?: MessageStream;
     }
+  | {
+      action: "add_relation" | "remove_relation";
+      issue_id: string;
+      related_id: string;
+    }
+  | { action: "set_priority"; issue_id: string; priority: Priority }
+  | { action: "add_label" | "remove_label"; issue_id: string; label: string }
+  | { action: "update_issue"; issue_id: string; title?: string; body?: string }
   | { action: "start_issue"; issue_id: string }
   | { action: "start_fresh"; issue_id: string; expected_worker_id: string }
   | { action: "mark_done"; issue_id: string; reviewed_run_id: string | null }
@@ -243,6 +256,8 @@ export type ErrorCode =
   | "run_active"
   | "run_unknown"
   | "issue_limit_reached"
+  | "label_limit_reached"
+  | "relation_limit_reached"
   | "internal";
 export type ErrorBody = { code: ErrorCode };
 

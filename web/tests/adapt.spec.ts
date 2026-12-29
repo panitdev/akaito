@@ -398,6 +398,9 @@ test("issue streams follow activity insertion order, count only comments and kee
   expect(reviewed.title).toEqual({ value: review.issue.title });
   expect(reviewed.properties).toEqual({
     status: { value: "in_review" },
+    priority: { value: "none" },
+    labels: { value: [], known: [] },
+    related: { items: [] },
     worker: reviewed.issue.worker,
     room: { name: "Backend", href: expect.any(String) },
     facts: [
@@ -687,4 +690,36 @@ test("log and quick view show actual recipients, even when mentions and the curr
   expect(adaptIssue(index, work, options).log.items.at(-1)).toMatchObject({
     to: [],
   });
+});
+
+test("only consecutive title edits by the same actor fold, across identical timestamps", () => {
+  const { index, options, work } = fixture();
+  const events = work.thread.activity.items;
+  const latest = events.at(-1)!;
+  const human = latest.initiated_by;
+  const edit = {
+    ...latest,
+    actor: human,
+    action: "title_changed",
+    run_id: null,
+  };
+  events.push(
+    { ...edit, id: "first", after: "First" },
+    { ...edit, id: "second", after: "Second" },
+    {
+      ...edit,
+      id: "third",
+      after: "Third",
+      actor: { ...human, id: "another" },
+    },
+    { ...edit, id: "body", action: "body_changed", after: null },
+    { ...edit, id: "last", after: "Last" },
+  );
+  const page = adaptIssue(index, work, options);
+  expect(
+    page.activity.items
+      .filter((i) => i.type === "event" && i.kind === "edited")
+      .map((i) => i.id),
+  ).toEqual(["second", "third", "body", "last"]);
+  expect(page.comments).toBe(0);
 });

@@ -9,7 +9,9 @@ impl From<ErrorCode> for protocol::ErrorCode {
             ErrorCode::Unauthorized => Self::Unauthorized,
             ErrorCode::Forbidden => Self::Forbidden,
             ErrorCode::NotFound => Self::NotFound,
-            ErrorCode::InvalidInput => Self::InvalidInput,
+            ErrorCode::InvalidInput
+            | ErrorCode::LabelLimitReached
+            | ErrorCode::RelationLimitReached => Self::InvalidInput,
             ErrorCode::DepartmentNameTaken => Self::DepartmentNameTaken,
             ErrorCode::ActorNameTaken => Self::ActorNameTaken,
             ErrorCode::IdempotencyConflict => Self::IdempotencyConflict,

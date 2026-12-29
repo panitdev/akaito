@@ -63,6 +63,32 @@ pub async fn human(
                 .create_issue(Some(department_id), &title, &body)
                 .await?
         }
+        HumanAction::AddRelation {
+            issue_id,
+            related_id,
+        } => scope.change_relation(issue_id, related_id, true).await?,
+        HumanAction::RemoveRelation {
+            issue_id,
+            related_id,
+        } => scope.change_relation(issue_id, related_id, false).await?,
+        HumanAction::SetPriority { issue_id, priority } => {
+            scope.set_priority(issue_id, priority).await?
+        }
+        HumanAction::AddLabel { issue_id, label } => {
+            scope.change_label(issue_id, &label, true).await?
+        }
+        HumanAction::RemoveLabel { issue_id, label } => {
+            scope.change_label(issue_id, &label, false).await?
+        }
+        HumanAction::UpdateIssue {
+            issue_id,
+            title,
+            body,
+        } => {
+            scope
+                .update_issue(issue_id, title.as_deref(), body.as_deref())
+                .await?
+        }
         HumanAction::ThreadComment {
             issue_id,
             body,

@@ -367,7 +367,7 @@ test("a comment submitted while stopping stays in the thread on retry after Stop
   };
   await scene.goto("issue");
   const pane = page.locator(".v-page");
-  const draft = pane.getByRole("textbox");
+  const draft = pane.getByRole("textbox", { name: "Write a comment" });
   await expect(pane.locator(".v-notice")).toContainText("Stopping");
   await draft.fill(message.body);
   await page.screenshot({ path: info.outputPath("thread-comment.png") });

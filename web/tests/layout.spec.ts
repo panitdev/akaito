@@ -47,7 +47,9 @@ async function openSample(
       await expect(main).not.toContainText("Running tests");
       break;
     case "issue":
-      await expect(main.locator(".v-title")).toContainText("Resume runs");
+      await expect(
+        main.getByLabel(ko ? "제목" : "Title", { exact: true }),
+      ).toHaveValue(/Resume runs/);
       await expect(main.locator(".v-change")).toHaveCount(2);
       await expect(
         main.getByPlaceholder(ko ? "댓글 쓰기" : "Write a comment"),

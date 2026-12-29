@@ -79,6 +79,30 @@ Every lookup must match both the requested workspace and the authenticated
 owner. Departments organize work within a workspace and share access to
 the machine's files and logins under the daemon's OS user.
 
+## Issue fields
+
+Use `POST /api/workspaces/{workspace_id}/actions` with the expected identity
+header and a fresh `Idempotency-Key` UUID. Retry the same request with the
+same key. These [issue edits](product.md#issue-edits) are owner-only.
+
+```json
+{ "action": "update_issue", "issue_id": "79938bf2-3280-4cdb-a342-bac36ffabb7a", "title": "Check reconnects" }
+```
+
+Send `title`, `body` or both. Refresh `GET /issues/{id}` under the workspace
+after saving to read the updated issue and activity.
+
+Use `set_priority` with `issue_id` and `priority`, or `add_label` and
+`remove_label` with `issue_id` and one `label` string. The detail response
+includes `issue.priority`, `labels` on this issue and `known_labels` across
+the workspace. Reuse their spelling in menus.
+
+Search for a link with `GET /issues/{id}/candidates?q=%2312` (number 12)
+or a title substring under the workspace. Use `before` with the returned
+`next_before` to continue. Send `add_relation` or `remove_relation` with
+`issue_id` and `related_id` UUIDs. Both issue details include updated
+`related` summaries and activity.
+
 ## Issue messages
 
 Use the [product API](product.md#issue-messages) under

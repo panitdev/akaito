@@ -1070,6 +1070,57 @@ function event(
     text: "",
   };
   switch (activity.action) {
+    case "title_changed":
+      item.kind = "edited";
+      item.text = ko
+        ? `${who}님이 제목을 바꿨어요 · ${activity.after}`
+        : `${who} changed the title to “${activity.after}”`;
+      break;
+    case "relation_added":
+      item.kind = "relation";
+      item.text = ko
+        ? `${who}님이 관련 이슈를 추가했어요 · ${activity.after}`
+        : `${who} linked ${activity.after}`;
+      break;
+    case "relation_removed":
+      item.kind = "relation";
+      item.text = ko
+        ? `${who}님이 관련 이슈를 뺐어요 · ${activity.before}`
+        : `${who} unlinked ${activity.before}`;
+      break;
+    case "priority_changed": {
+      item.kind = "priority";
+      const names: Record<string, string[]> = {
+        none: ["None", "없음"],
+        urgent: ["Urgent", "긴급"],
+        high: ["High", "높음"],
+        medium: ["Medium", "보통"],
+        low: ["Low", "낮음"],
+      };
+      const priority = names[activity.after ?? ""]?.[ko ? 1 : 0];
+      item.text = ko
+        ? `${who}님이 우선순위를 ${priority}으로 바꿨어요`
+        : `${who} changed priority to ${priority}`;
+      break;
+    }
+    case "label_added":
+      item.kind = "label";
+      item.text = ko
+        ? `${who}님이 ‘${activity.after}’ 라벨을 추가했어요`
+        : `${who} added the “${activity.after}” label`;
+      break;
+    case "label_removed":
+      item.kind = "label";
+      item.text = ko
+        ? `${who}님이 ‘${activity.before}’ 라벨을 뺐어요`
+        : `${who} removed the “${activity.before}” label`;
+      break;
+    case "body_changed":
+      item.kind = "edited";
+      item.text = ko
+        ? `${who}님이 설명을 수정했어요`
+        : `${who} edited the description`;
+      break;
     case "issue_opened":
       item.kind = "created";
       item.text = ko
@@ -1123,6 +1174,35 @@ function event(
   return item;
 }
 
+// Issue numbers are local to a room. Keep cross-room matches distinct
+// even if both the number and title happen to be identical.
+function relatedItem(index: Index, source: Issue, other: Issue, lang: Lang) {
+  const item = issueItem(index, other, lang);
+  if (source.department_id !== other.department_id)
+    item.state = `${item.departmentName} · ${item.state}`;
+  return item;
+}
+
+export function adaptCandidates(
+  index: Index,
+  detail: IssueDetail,
+  matches: Issue[],
+  partial: boolean,
+  lang: Lang = language,
+) {
+  const exclude = new Set([
+    detail.issue.id,
+    ...(detail.related ?? []).map((issue) => issue.id),
+  ]);
+  const available = matches.filter((issue) => !exclude.has(issue.id));
+  return {
+    found: available
+      .slice(0, 50)
+      .map((issue) => relatedItem(index, detail.issue, issue, lang)),
+    partial: partial || available.length > 50,
+  };
+}
+
 export function adaptIssue(
   index: Index,
   detail: IssueDetail,
@@ -1147,14 +1227,11 @@ export function adaptIssue(
   for (const row of issueTimeline(issue, thread)) {
     if (row.type === "change") {
       const change = event(row, lang);
-      if (
-        ["run_queued", "run_stopping", "machine_revoked"].includes(
-          row.activity.action,
-        )
-      )
-        log.push(change);
-      if (row.assigned || ["created", "worker", "status"].includes(change.kind))
-        activity.push(change);
+      const inLog = ["run_queued", "run_stopping", "machine_revoked"].includes(
+        row.activity.action,
+      );
+      if (inLog) log.push(change);
+      if (!inLog || row.assigned) activity.push(change);
     } else if (row.type === "attempt") {
       const entries = runItems(index, options, row.run, issueId, row.result);
       log.push(...entries);
@@ -1212,6 +1289,13 @@ export function adaptIssue(
     description: { value: detail.body },
     properties: {
       status: { value: issue.status },
+      priority: { value: issue.priority ?? "none" },
+      labels: { value: detail.labels ?? [], known: detail.known_labels ?? [] },
+      related: {
+        items: (detail.related ?? []).map((other) =>
+          relatedItem(index, issue, other, lang),
+        ),
+      },
       worker: item.worker,
       room: { name: item.departmentName, href: href(workspaceId, room) },
       facts,

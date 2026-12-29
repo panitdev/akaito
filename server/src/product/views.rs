@@ -38,6 +38,14 @@ object_input! {
 
 object_input! {
     #[serde(deny_unknown_fields)]
+    pub struct CandidateQuery {
+        pub q: String,
+        pub before: Option<Uuid>,
+    }
+}
+
+object_input! {
+    #[serde(deny_unknown_fields)]
     pub struct ThreadQuery {
         pub stream: Option<MessageStream>,
         pub messages_before: Option<Uuid>,
@@ -119,6 +127,7 @@ pub struct IssueView {
     pub number: i64,
     pub title: String,
     pub status: IssueStatus,
+    pub priority: super::issues::Priority,
     pub opened_by: ActorView,
     pub run_id: Option<String>,
     pub initiated_by: ActorView,
@@ -132,6 +141,13 @@ pub struct IssueView {
 #[derive(Debug, Serialize)]
 pub struct IssueDetail {
     pub issue: IssueView,
+    pub labels: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub known_labels: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub related: Option<Vec<IssueView>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub related_numbers: Option<Vec<i64>>,
     pub body: String,
     pub repository: RepositoryView,
     pub branch: Option<String>,

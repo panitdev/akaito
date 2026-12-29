@@ -241,6 +241,25 @@ export class Scene {
         if (!detail) throw new MissingRecord();
         return { ...detail, thread: this.thread(detail.thread, params) };
       }
+      if (resource === "issues" && child === "candidates") {
+        query(params, "q", "before");
+        const detail = issues.find((d) => d.issue.id === id);
+        if (!detail) throw new MissingRecord();
+        const q = params.get("q")!.toLowerCase();
+        return this.list(
+          issues
+            .map((d) => d.issue)
+            .filter(
+              (i) =>
+                i.id !== id &&
+                !detail.related?.some((r) => r.id === i.id) &&
+                (i.title.toLowerCase().includes(q) ||
+                  String(i.number) === q.replace(/^#/, "")),
+            )
+            .sort(byDate),
+          before,
+        );
+      }
       if (resource === "issues" && child === undefined) {
         const detail = issues.find((d) => d.issue.id === id);
         if (!detail) throw new MissingRecord();

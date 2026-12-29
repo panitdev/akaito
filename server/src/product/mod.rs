@@ -88,6 +88,14 @@ fn issue_body<'de, D: Deserializer<'de>>(input: D) -> Result<String, D::Error> {
     Ok(value)
 }
 
+fn optional_title<'de, D: Deserializer<'de>>(input: D) -> Result<Option<String>, D::Error> {
+    title(input).map(Some)
+}
+
+fn optional_body<'de, D: Deserializer<'de>>(input: D) -> Result<Option<String>, D::Error> {
+    issue_body(input).map(Some)
+}
+
 fn message_body<'de, D: Deserializer<'de>>(input: D) -> Result<String, D::Error> {
     let body = issue_body(input)?;
     if body.trim().is_empty() {
@@ -130,6 +138,22 @@ object_input! {
             #[serde(deserialize_with = "issue_body")]
             body: String,
             origin_message_id: Option<Uuid>,
+        },
+        AddRelation {issue_id:Uuid,related_id:Uuid},
+        RemoveRelation {issue_id:Uuid,related_id:Uuid},
+        SetPriority {
+            issue_id: Uuid,
+            #[serde(deserialize_with = "string_enum")]
+            priority: issues::Priority,
+        },
+        AddLabel { issue_id: Uuid, label: String },
+        RemoveLabel { issue_id: Uuid, label: String },
+        UpdateIssue {
+            issue_id: Uuid,
+            #[serde(default, deserialize_with = "optional_title", skip_serializing_if = "Option::is_none")]
+            title: Option<String>,
+            #[serde(default, deserialize_with = "optional_body", skip_serializing_if = "Option::is_none")]
+            body: Option<String>,
         },
         Comment {
             issue_id: Uuid,
@@ -249,6 +273,8 @@ pub enum ErrorCode {
     RunActive,
     RunUnknown,
     IssueLimitReached,
+    LabelLimitReached,
+    RelationLimitReached,
     Internal,
 }
 
@@ -264,7 +290,9 @@ impl ErrorCode {
             | Self::IdempotencyConflict
             | Self::RunActive
             | Self::RunUnknown
-            | Self::IssueLimitReached => StatusCode::CONFLICT,
+            | Self::IssueLimitReached
+            | Self::LabelLimitReached
+            | Self::RelationLimitReached => StatusCode::CONFLICT,
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }

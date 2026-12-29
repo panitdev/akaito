@@ -20,6 +20,12 @@ be JSON objects. Unknown and duplicate keys are invalid. IDs are UUID strings.
 | `cancel_wakeup`     | `department_id`, `request_id`                                 |
 | `chat`              | `department_id`, `body`                                        |
 | `create_issue`      | `department_id`, `title`, `body`, optional `origin_message_id` |
+| `update_issue`      | `issue_id`, one or both of `title` and `body`                     |
+| `set_priority`      | `issue_id`, `priority`                                         |
+| `add_label`         | `issue_id`, `label`                                            |
+| `remove_label`      | `issue_id`, `label`                                            |
+| `add_relation`      | `issue_id`, `related_id`                                       |
+| `remove_relation`   | `issue_id`, `related_id`                                       |
 | `comment`           | `issue_id`, `body`, optional `stream`                          |
 | `thread_comment`    | `issue_id`, `body`, optional `stream`                          |
 | `start_issue`       | `issue_id`, optional `fresh` (defaults to `false`)             |
@@ -78,6 +84,47 @@ delivery. Retry a lost response with the same key and typed payload.
 Receipts are scoped by workspace, actor, caller run (null for humans) and
 request UUID. Check authority before replay. Reusing a key with a different
 payload fails. Receipts contain no credentials.
+
+### Issue edits
+
+Only the owner can use `update_issue`. Omit a field to leave it alone, or
+send an empty body to clear it. Creation limits apply. The server records
+`title_changed` with both titles and `body_changed` with null before and
+after. Unchanged values leave the issue and activity untouched. The retry
+receipt still protects a no-op against later edits. Nothing starts or steers
+a worker. The next start picks up the current text, even on resume.
+
+Issue summaries include `priority` (`none` by default, `urgent`, `high`,
+`medium`, `low`). Issue details include `labels` and, for owners only,
+`known_labels` for the workspace. Only people can set priority and
+change labels. Send one label per action so unrelated changes survive.
+Adding an attached label or removing an absent one has no effect.
+`priority_changed` stores both values. `label_added` stores the name in
+`after`, `label_removed` in `before`.
+
+Labels are trimmed, single-line names of 1–40 Unicode scalars. Uniqueness
+uses NFKC, case folding and collapsed whitespace within a workspace.
+The first spelling wins until the last removal deletes that label.
+At most 16 labels per issue and 256 per workspace keep suggestions bounded.
+Exceeding either count returns 409 `label_limit_reached`.
+
+Only the workspace owner can link or unlink two different issues, including
+across departments. The two orders refer to one pair. Duplicate adds and
+absent removals leave both timelines alone. Each issue can have 50 links,
+so the properties always fit in one page. If either issue is full, adding a
+link returns 409 `relation_limit_reached`. `relation_added` records the other issue as
+`#number title` in `after` on both issues. `relation_removed` uses `before`.
+Those snapshots keep the title as it was at the time.
+
+Owner details include `related`, an array of current issue summaries.
+Agents get only `related_numbers` and number-only snapshots in activity.
+Issue numbers are local to departments. Use the issue UUID for writes.
+
+After the first priority, label or link change, each worker start includes
+current priority, labels and related numbers in one JSON system entry,
+even if all three have returned to their defaults. The entry takes the
+oldest slot when all 16 recent messages are present. This preserves the
+full issue body and current prompt on existing v2 daemons.
 
 ### Issue messages
 
@@ -226,6 +273,12 @@ the remaining calls `missed`. A late acknowledgement cannot reopen them.
 
 ## Reads
 
+- `GET /issues/{id}/candidates?q=...&before=...` is owner-only. It returns
+  a workspace page of issue summaries, newest first, excluding that issue
+  and existing links. Send an exact number (optional leading `#`) or a
+  literal title substring (ASCII case insensitive), up to 240 scalars.
+  Empty `q` matches all candidates. Keep the same query and pass
+  `next_before` as `before` for the next page.
 - `GET /departments` and `GET /issues` return summary pages, newest first
   by creation time then ID descending. Both accept `before`. Issues also
   accept `department_id`. The coordinator's `list_issues` accepts only
@@ -360,6 +413,6 @@ existing HTTP statuses, including 412 for failed expected identity.
 | 401  | `unauthorized` for invalid or ended run credentials                                                                     |
 | 403  | `forbidden` for a tool outside the role                                                                                 |
 | 404  | `not_found` for missing or out-of-scope records                                                                         |
-| 409  | `department_name_taken`, `actor_name_taken`, `idempotency_conflict`, `run_active`, `run_unknown`, `issue_limit_reached` |
+| 409  | `department_name_taken`, `actor_name_taken`, `idempotency_conflict`, `run_active`, `run_unknown`, `issue_limit_reached`, `label_limit_reached`, `relation_limit_reached` |
 | 422  | `invalid_input` for invalid fields or keys                                                                              |
 | 500  | `internal` with no database or runtime details                                                                          |
