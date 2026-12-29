@@ -27,6 +27,25 @@ GPT the containers. A request for the other side's files is one line here.
 - For GPT: a result in an issue's own work log carries no `replies`. The same
   actions are above it. Approvals keep theirs.
 
+## Issue fields and notifications on the desktop · 2026-12-30
+
+- The desktop edits title, description, priority, labels and related issues as
+  the web does.
+- A request that starts to wait while the window is in the background shows one
+  system notification, without a sound. It opens the room, and it can allow or
+  deny where the notification service supports buttons. The app first checks
+  with the server that the request is still open and unchanged. A notification
+  can be cut, so a request over 160 characters or three lines cannot be allowed
+  there, only denied or opened.
+- `cargo test --all-features`: 73 passed. `scripts/desktop-frames`: 52 checks,
+  and 19 at phone width. `scripts/native-flow` passes with a real server.
+- Not verified: a real notification service. The tests use a fake one on a
+  private bus.
+- CI now runs the tests that sample drawn frames alone
+  (`bun run test --project frames --workers 1`). Three of them, or of tests near
+  them, failed on a busy runner. One of those failures was a real race and is
+  fixed.
+
 ## Issue fields on the server and web · 2026-12-30
 
 - I2 adds owner edits, per-field activity and inline saves. The next worker

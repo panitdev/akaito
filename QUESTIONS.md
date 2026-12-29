@@ -215,9 +215,8 @@ slightly between renderers.
 without changing the measured line count. Keep native wrapping until
 upstream support is available. No break characters were inserted.
 
-**Desktop follow-up · 2026-12-30.** The local Charlotte worktree supplies
-opt-in trigger radii, closing pictures and send motion. The app still
-needs the matching library revision pinned at integration. Escape now
+**Desktop follow-up · 2026-12-30.** The pinned charlotte-gpui adds
+opt-in trigger radii, closing pictures and send motion. Escape now
 restores the account circle and status pill outlines. The closing menu,
 select and dialog retain non-interactive pictures of the icons and content.
 Repeated day headings keep separate identities. In the middle-insertion
