@@ -622,6 +622,7 @@ function runItems(
           at: run.ended_at ?? run.started_at ?? run.created_at,
           body: text ? [text] : [],
         };
+    item.key = run.id;
     if (streaming) item.streaming = true;
     if (problem) item.feedback = stateText(status, item.from, lang);
     if (!issueId && run.status === "failed" && result?.kind === "result") {
@@ -762,13 +763,11 @@ function roomTimeline(
     for (const call of group.reverse()) {
       const { sender, target, issue } = call;
       people.set(sender.id, person(sender));
-      // The summary still names the missed issue when there is no worker.
-      if (!target) continue;
-      people.set(target.id, person(target));
+      if (target) people.set(target.id, person(target));
       lines.push({
         id: call.id,
         from: person(sender),
-        to: person(target),
+        to: target && person(target),
         issue: {
           id: issue.id,
           number: issue.number,

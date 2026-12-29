@@ -187,6 +187,10 @@ test("a first-page error leaves the conversation available and retry shows an un
       name: /Missed call · Backend → No worker assigned #12/,
     }),
   ).toBeVisible();
+  await chat.getByRole("button", { name: /Missed call/ }).click();
+  await expect(chat.locator(".v-exchange li")).toContainText(
+    "Backend → No worker assigned #12",
+  );
   await expect(chat.getByRole("textbox")).toHaveValue("Still composing");
   await expect(chat.getByRole("alert")).toHaveCount(0);
 });

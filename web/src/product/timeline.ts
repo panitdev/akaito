@@ -27,8 +27,8 @@ export function isLive(run: Run) {
 export function preview(events: RunEvent[]) {
   let text = "";
   for (const { event } of events) {
-    if (event.type === "turn_started" || event.type === "turn_finished")
-      text = "";
+    // Keep a finished text until its saved message takes over.
+    if (event.type === "turn_started") text = "";
     if (event.type === "text_delta") text += event.text;
   }
   return text || undefined;

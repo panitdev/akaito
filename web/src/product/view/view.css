@@ -419,31 +419,44 @@
 }
 .v-frame .v-mine .cui-chat-user-message {
   max-width: min(560px, 82%);
-  padding: 10px var(--s4);
   border-radius: var(--r3) var(--r3) 6px var(--r3);
   background: var(--you);
-  line-height: inherit;
+  line-height: 21px;
 }
-.v-frame .v-bubble {
-  width: fit-content;
+/* Charlotte sizes the bubble from its padded text and paints it with ::before,
+   so that it can draw its outline and fill. Set only its limit, corners and
+   color here. */
+.v-frame .v-bubble,
+.v-frame .v-bubble > div {
   max-width: min(560px, 100cqi);
 }
 .v-frame .v-bubble {
-  padding: 10px var(--s4);
   border-radius: 6px var(--r3) var(--r3) var(--r3);
+}
+.v-frame .v-bubble:not([data-phase="thinking"])::before {
   background: var(--bubble);
-  line-height: inherit;
 }
-/* Charlotte pads and measures the text inside the bubble as well. */
-.v-frame .v-bubble.cui-chat-prose > div {
-  max-width: calc(min(560px, 100cqi) - 2 * var(--s4));
+@media (prefers-reduced-motion: no-preference) {
+  /* What belongs to an answer follows it. */
+  .v-said > :is(.v-card, .v-answer) {
+    transition:
+      opacity 200ms 120ms,
+      translate 260ms 120ms cubic-bezier(0.2, 0.78, 0.24, 1);
+  }
+  .v-said:has(> .v-bubble:is([data-phase="thinking"], [data-phase="typing"]))
+    > :is(.v-card, .v-answer) {
+    opacity: 0;
+    translate: 0 6px;
+  }
+  .v-quick-head :is(h2 > bdi, .v-state) {
+    animation: v-arrive 200ms ease-out backwards;
+  }
 }
-.v-frame .v-bubble .cui-chat-prose,
-.v-frame .v-bubble.cui-chat-prose > div {
-  padding: 0;
-  border-radius: 0;
-  background: none;
-  line-height: inherit;
+@keyframes v-arrive {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
 }
 .v-code {
   max-width: min(560px, 100%);

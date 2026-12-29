@@ -103,10 +103,10 @@ export function QuickIssue(props: QuickIssueProps) {
           <Close href={closeHref} />
         </div>
         <h2 ref={heading} tabIndex={-1}>
-          <bdi>{issue ? issue.title : t("Issue", "이슈")}</bdi>
+          <bdi key={id}>{issue ? issue.title : t("Issue", "이슈")}</bdi>
         </h2>
         {issue && (
-          <div className="v-state">
+          <div key={id} className="v-state">
             <Faces people={props.people} size={26} />
             <StatusGlyph status={issue.status} />
             <span className="v-quiet">{issue.state}</span>

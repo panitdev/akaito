@@ -11,7 +11,7 @@ import { ChevronDown } from "lucide-react";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { Loading, Problem } from "../../feedback";
 import { text } from "../../text";
-import { travel, useTail } from "../motion";
+import { Swap, travel, useTail } from "../motion";
 import { StatusGlyph } from "../shared";
 import { Composer } from "./composer";
 import {
@@ -34,6 +34,11 @@ import type { ComposerProps, Load, Notice, TimelineItem } from "./types";
 type Message = Extract<TimelineItem, { type: "message" }>;
 type Exchange = Extract<TimelineItem, { type: "exchange" }>;
 type OnReply = (itemId: string, replyId: string) => void;
+
+// A reply is the same row while it streams and once it is saved.
+function rowKey(item: TimelineItem) {
+  return (item.type === "message" && item.key) || item.id;
+}
 
 export function Details({
   item,
@@ -103,7 +108,7 @@ function MessageRow({
     );
   const words = body.every((part) => typeof part === "string");
   return (
-    <AgentChatTurn fresh={fresh} data-item={item.id}>
+    <AgentChatTurn data-item={item.id}>
       <div className="v-theirs">
         <Avatar person={from} size={36} />
         <div className="v-said">
@@ -140,7 +145,8 @@ function MessageRow({
                       .join("")
               }
               streaming={item.streaming}
-              fresh={fresh || item.streaming}
+              // Someone waits for an answer: show the question at once.
+              fresh={(fresh && !item.replies?.length) || item.streaming}
               labels={{
                 thinking: t("Thinking", "생각 중"),
                 responding: t("Responding", "답변 중"),
@@ -207,7 +213,10 @@ function ExchangeRow({ item }: { item: Exchange }) {
                         <bdi>{line.from.name}</bdi>
                       </b>
                       {" → "}
-                      <bdi>{line.to.name}</bdi>{" "}
+                      <bdi>
+                        {line.to?.name ??
+                          t("No worker assigned", "배정된 작업자 없음")}
+                      </bdi>{" "}
                       <a href={line.issue.href} title={line.issue.title}>
                         #{line.issue.number}
                       </a>
@@ -332,11 +341,11 @@ export function Conversation({
   // and a room that is opened again do not.
   const look = () => ({
     scope,
-    known: new Set(items.map((item) => item.id)),
+    known: new Set(items.map(rowKey)),
     seen: items.length > 0,
   });
   const [first, setFirst] = useState(look);
-  const firstShown = items.findIndex((item) => first.known.has(item.id));
+  const firstShown = items.findIndex((item) => first.known.has(rowKey(item)));
 
   // The sent text stands in for its message until the list has it.
   const [sent, setSent] = useState<{
@@ -360,7 +369,7 @@ export function Conversation({
     setSent(null);
   } else if (!first.seen && items.length) setFirst(look());
   const shown = landing && sent ? sent.before : items;
-  useTail(log, scope, !sent);
+  useTail(log, scope, !!sent);
 
   const rows: ReactNode[] = [];
   let day: number | null = null;
@@ -379,9 +388,9 @@ export function Conversation({
     if (item.type === "message")
       rows.push(
         <MessageRow
-          key={item.id}
+          key={rowKey(item)}
           item={item}
-          fresh={!first.known.has(item.id) && index > firstShown}
+          fresh={!first.known.has(rowKey(item)) && index > firstShown}
           onReply={onReply}
         />,
       );
@@ -402,6 +411,7 @@ export function Conversation({
   return (
     <>
       <Earlier pages={earlier} />
+      <Swap key={"swap-" + scope} selector=".v-log" />
       <AgentChatLog
         key={scope}
         ref={log}
