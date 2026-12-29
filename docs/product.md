@@ -113,12 +113,91 @@ run, role or approval. A target ID must be in the caller's authorized scope.
   origin. The `start_issue`, `set_status` and `stop_run` tools use
   the same target fields as human actions. Only humans may request `fresh`.
 - Server coordinators also have [`notify_when_online`](server-coordinator.md).
-- Workers can only `read_issue`, `comment` and `request_review` on their own
+- Workers can only `read_issue`, `comment`, `ask_coordinator` and `request_review` on their own
   issue. The last takes only `issue_id` and requests `in_review`. A worker
   leaves a short comment before requesting review.
 - For both roles, `comment` accepts only `issue_id` and `body`. It writes
   to `comments` with delivery `none`. Agent mentions are for display and
   never trigger work. Run results stay in `log`.
+
+### Calls from the coordinator
+
+A coordinator on the server or machine can send a worker a task using
+`{"tool":"message_worker","issue_id":"<issue UUID>","body":"Run the tests"}`.
+The server selects the worker in the coordinator's own department. It
+stores the original nonblank body in the issue's `log`. Only the input
+sent to the worker includes a prefix such as `Backend (coordinator)` and
+a newline. The prefix and body together must fit 16,384 Unicode scalars.
+The prefix stays fixed on retry, even across a rename.
+
+| Tool receipt `delivery` | What happened |
+| --- | --- |
+| `prompt` | The call started a worker run. It retains the original human initiator and links to the coordinator run as parent. |
+| `queued` | An existing run will receive the message in order with human input. It can steer an open turn or prompt the next turn after success. |
+| `missed` | The server saved the message without sending input. The target was stopping or unknown, or a limit was reached. The receipt has a null `run_id`. |
+
+An idle start by a server coordinator follows the
+[machine availability rules](server-coordinator.md).
+
+### Questions from a worker
+
+A worker calls `{"tool":"ask_coordinator","body":"Which branch?"}` and
+ends its turn without waiting for a reply. Only `body` is accepted. The
+server derives the issue, worker and coordinator from the live run.
+The question stays in the issue's `log`. The coordinator receives the
+worker's name and role, a line with `issue_id: <UUID>` and the original
+body, all within the same 16,384-scalar limit. No home message is copied
+into the issue. A worker cannot address another worker or read the room.
+
+The receipt uses the same delivery values as above. For `prompt` the
+server creates one home run with the original human initiator and the
+question as `origin_message_id`. Home runs have a null `parent_run_id`.
+The call links the worker run to the home run. An offline machine keeps
+the start queued. For `queued`, the question joins the existing home
+run's inputs in message order. A machine can steer or continue after
+success. A builtin takes the next prompt on a successful turn boundary.
+Stopping or unknown coordinators miss new calls. The server never scans
+old questions to launch another run.
+
+The coordinator can pass a question to another issue with `message_worker`.
+To answer, use `message_worker` on the asking worker's issue before the
+receiving coordinator run ends. The first such call accepted after the
+question reaches the coordinator counts as the answer. A `prompt` or
+`queued` receipt closes it immediately, even if delivery later fails.
+Earlier instructions, refused calls, agent comments and results do not
+count. The server cannot judge the text of the answer.
+
+A question opens at admission and can outlive the asking worker's run.
+A missed question closes unanswered. A human message closes the question
+when the same worker receives it, including on a new run. Saving a
+thread comment or queuing input alone leaves it open. Start fresh retires
+the worker and closes its question. Setting the issue to `done` or
+`canceled` also closes it.
+
+If the coordinator run succeeds, fails, is canceled or is interrupted
+with a question still open, the server closes it and moves the issue to
+`in_review` (Needs you) once. The delivery record stays `delivered` if
+the coordinator received the question. A turn boundary, a stop request
+or an `unknown` outcome alone does not end the run. After closure,
+a late `message_worker` is an ordinary call.
+
+### Call limits and retries
+
+Each coordinator run can send 10 calls. Each worker run can ask 3
+questions, with only one open per worker across runs. Both directions
+share a limit of 4 consecutive calls per department. Only a human message
+in the room or any of its issues resets that streak. Admitted calls count
+even if later missed. Past any limit, the server saves the message and a
+missed call, puts the issue in `in_review` (Needs you) and sends no input.
+A call never decides an approval.
+
+Retry a lost reply with the same request UUID and payload. The receipt
+describes the original action. The message's human delivery fields stay
+`none` and null. The separate call record changes from `pending` to
+`delivered` at the initial turn start, a machine follow-up acknowledgement
+or the builtin turn start that consumes the prompt.
+Stopping or losing the target run, or ending it before delivery, marks
+the remaining calls `missed`. A late acknowledgement cannot reopen them.
 
 ## Reads
 
@@ -133,6 +212,8 @@ run, role or approval. A target ID must be in the caller's authorized scope.
   `messages_before`, `attempts_before` or `activity_before` to go back in
   each stream. Each page shows the newest matching rows in ascending
   insertion order within that stream.
+- [`GET /departments/{id}/calls`](#department-calls) returns a separate
+  page of calls for the room. It accepts `before`.
 - Every item in `thread.messages.items` has a `stream` of `comments` or
   `log`, independent of its `kind`. All pre-upgrade messages, home messages
   and results are in `log`. Omit `stream` to read the combined history.
@@ -159,6 +240,72 @@ Escape quotes and backslashes inside the quoted name with a backslash.
 Comments and chats can contain up to 64 resolved mentions. In a runtime
 result, further mentions remain ordinary text. The server limits a result
 to 16,384 scalars, marking truncation with an ellipsis.
+
+### Department calls
+
+`GET /departments/{id}/calls` is an owner read. Agents have no access to
+this list. Each item describes one delivery in the department, newest
+insertion first. The issue comes from the message's conversation. The
+body and mention ranges match the stored message. Here is a complete page
+for a department with one call.
+
+```json
+{
+  "items": [
+    {
+      "id": "47a52cb6-fa40-42ac-8690-f374a304c487.f815dc33-f663-4a30-a38d-3dfac81bd671",
+      "message_id": "47a52cb6-fa40-42ac-8690-f374a304c487",
+      "exchange_id": "01b7d1ea-6f1d-4bfc-9588-e008825f2d70",
+      "sender": {
+        "id": "89e80e2c-4ac6-416b-b0d0-e70254a2a65d",
+        "name": "Backend",
+        "kind": "coordinator"
+      },
+      "target": {
+        "id": "f815dc33-f663-4a30-a38d-3dfac81bd671",
+        "name": "Juniper",
+        "kind": "worker"
+      },
+      "issue": {
+        "id": "79938bf2-3280-4cdb-a342-bac36ffabb7a",
+        "number": 12,
+        "title": "Check reconnects"
+      },
+      "body": "Run the tests",
+      "mentions": [],
+      "state": "pending",
+      "created_at": 1798588800000
+    }
+  ],
+  "next_before": null
+}
+```
+
+Treat the call `id` as an opaque string. It identifies a message and its
+target, so two deliveries of one message can fall on different pages.
+Supply the last page's `next_before` as `before` for the same department.
+A cursor from another department or workspace returns 404. An empty
+department returns `{"items":[],"next_before":null}`.
+
+Fold rows with the same `exchange_id` across pages and issues. Questions
+use the target coordinator run ID. Calls from that run, including forwards,
+use the same ID. A later run's calls use that run's own ID, even for a
+late reply. Calls without a coordinator run use the
+message ID. Several questions and unrelated tasks in one run can share a
+fold. The tools have no forwarding reference, so the server cannot tell
+which question a forward concerns or link a later run's forward by text.
+Place the fold at the newest call's `created_at` in the home conversation.
+Expand in insertion order with each line's issue number. The fold adds
+no message to the home thread.
+
+Each [message with calls](api.md#department-calls) includes one
+`{actor, state}` entry per delivery in `addressed_to`. The actor matches
+the call's `target`. Both are null if a limit blocked delivery before a
+worker was assigned. State is `pending`, `delivered` or `missed`. A
+message without calls omits `addressed_to`, even if it has mentions.
+On refresh, the message and call views both read the latest state.
+Replaying the tool returns the original receipt without adding a row
+or changing the call's time.
 
 ## Starting work
 

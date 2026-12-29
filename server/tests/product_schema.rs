@@ -835,8 +835,7 @@ async fn temporary_tables_need_no_writable_directory() {
     assert_eq!(store, 2);
 }
 
-#[tokio::test]
-async fn message_stream_upgrade_keeps_0012_history_and_delivery_constraints() {
+async fn upgrade_messages(version: i64, messages: &str) -> (TempDir, SqlitePool, Vec<String>) {
     let dir = tempdir().unwrap();
     let path = dir.path().join("upgrade.db");
     let options = SqliteConnectOptions::new()
@@ -846,29 +845,31 @@ async fn message_stream_upgrade_keeps_0012_history_and_delivery_constraints() {
         .pragma("temp_store", "MEMORY");
     let mut db = SqliteConnection::connect_with(&options).await.unwrap();
     db.ensure_migrations_table().await.unwrap();
-    for migration in sqlx::migrate!().iter().filter(|m| m.version <= 12) {
+    for migration in sqlx::migrate!().iter().filter(|m| m.version <= version) {
         db.apply(migration).await.unwrap();
     }
     let mut tx = db.begin().await.unwrap();
-    for sql in [WORKSPACE, PRODUCT, "
-        INSERT INTO message (workspace_id,id,conversation_id,actor_id,initiated_by,body,delivery,delivery_run_id,created_at)
-        VALUES ('$','followup','$thread','$person','$person','@Tansy','queued','$run',14);
-        INSERT INTO message_mention (workspace_id,message_id,start,end,actor_id,kind)
-        VALUES ('$','followup',0,6,'$worker','worker');
-        INSERT INTO message (workspace_id,id,conversation_id,actor_id,run_id,initiated_by,body,created_at)
-        VALUES ('$','reply','$thread','$worker','$run','$person','On it',15);
-    "] {
-        sqlx::raw_sql(&sql.replace('$', "a")).execute(&mut *tx).await.unwrap();
+    for sql in [WORKSPACE, PRODUCT, messages] {
+        sqlx::raw_sql(&sql.replace('$', "a"))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
     }
     tx.commit().await.unwrap();
-    let root = "SELECT rootpage FROM sqlite_schema WHERE type='table' AND name='message'";
-    let original: i64 = sqlx::query_scalar(root).fetch_one(&mut db).await.unwrap();
+    let roots = "SELECT rootpage FROM sqlite_schema WHERE type='table'
+                 AND (name='message' OR (name='agent_call' AND ? >= 14)) ORDER BY name";
+    let original: Vec<i64> = sqlx::query_scalar(roots)
+        .bind(version)
+        .fetch_all(&mut db)
+        .await
+        .unwrap();
     db.close().await.unwrap();
 
     let pool = open_database(&path).await.unwrap();
     assert_eq!(
-        sqlx::query_scalar::<_, i64>(root)
-            .fetch_one(&pool)
+        sqlx::query_scalar::<_, i64>(roots)
+            .bind(version)
+            .fetch_all(&pool)
             .await
             .unwrap(),
         original
@@ -879,6 +880,26 @@ async fn message_stream_upgrade_keeps_0012_history_and_delivery_constraints() {
     .fetch_all(&pool)
     .await
     .unwrap();
+    assert!(
+        sqlx::query("PRAGMA foreign_key_check")
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    (dir, pool, rows)
+}
+
+#[tokio::test]
+async fn message_stream_upgrade_keeps_0012_history_and_delivery_constraints() {
+    let (_dir, pool, rows) = upgrade_messages(12, "
+        INSERT INTO message (workspace_id,id,conversation_id,actor_id,initiated_by,body,delivery,delivery_run_id,created_at)
+        VALUES ('$','followup','$thread','$person','$person','@Tansy','queued','$run',14);
+        INSERT INTO message_mention (workspace_id,message_id,start,end,actor_id,kind)
+        VALUES ('$','followup',0,6,'$worker','worker');
+        INSERT INTO message (workspace_id,id,conversation_id,actor_id,run_id,initiated_by,body,created_at)
+        VALUES ('$','reply','$thread','$worker','$run','$person','On it',15);
+    ").await;
     assert_eq!(
         rows,
         [
@@ -896,13 +917,6 @@ async fn message_stream_upgrade_keeps_0012_history_and_delivery_constraints() {
         .unwrap(),
         "aworker"
     );
-    assert!(
-        sqlx::query("PRAGMA foreign_key_check")
-            .fetch_all(&pool)
-            .await
-            .unwrap()
-            .is_empty()
-    );
     rejects(
         &pool,
         CheckViolation,
@@ -918,4 +932,104 @@ async fn message_stream_upgrade_keeps_0012_history_and_delivery_constraints() {
         "UPDATE message SET delivery_run_id='aparent' WHERE id='followup'",
     )
     .await;
+}
+
+#[tokio::test]
+async fn agent_call_upgrade_keeps_populated_0013_messages_and_delivery_bindings() {
+    let (_dir, pool, rows) = upgrade_messages(13, "
+        INSERT INTO message (workspace_id,id,conversation_id,actor_id,run_id,initiated_by,body,stream,created_at)
+        VALUES ('$','note','$thread','$lead','$parent','$person','hello','comments',14);
+        INSERT INTO message (workspace_id,id,conversation_id,actor_id,initiated_by,body,delivery,delivery_run_id,created_at)
+        VALUES ('$','follow','$thread','$person','$person','go','queued','$run',15);
+    ").await;
+    assert_eq!(
+        rows,
+        [
+            r#"["aprompt","Fix it","log","prompt","aparent"]"#,
+            r#"["note","hello","comments","none",null]"#,
+            r#"["follow","go","log","queued","arun"]"#,
+        ]
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM agent_call")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM pending_run_input")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        2
+    );
+    trigger(
+        &pool,
+        "invalid_delivery",
+        "UPDATE message SET delivery_run_id='aparent' WHERE id='follow'",
+    )
+    .await;
+    rejects(
+        &pool,
+        CheckViolation,
+        &["UPDATE message SET delivery='queued', delivery_run_id='arun' WHERE id='note'"],
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn worker_question_upgrade_preserves_0014_calls_and_routes_only_own_questions() {
+    let (_dir, pool, rows) = upgrade_messages(14, "
+        INSERT INTO message (workspace_id,id,conversation_id,actor_id,run_id,initiated_by,body,created_at)
+        VALUES ('$','task','$thread','$lead','$parent','$person','inspect',14),
+               ('$','question','$thread','$worker','$run','$person','why?',15);
+        INSERT INTO agent_call (workspace_id,department_id,message_id,caller_run_id,target_actor_id,
+                                target_run_id,state,input_prefix,mode,created_at)
+        VALUES ('$','$dept','task','$parent','$worker','$run','pending','Lead: ','queued',14);
+    ").await;
+    assert_eq!(
+        rows,
+        [
+            r#"["aprompt","Fix it","log","prompt","aparent"]"#,
+            r#"["task","inspect","log","none",null]"#,
+            r#"["question","why?","log","none",null]"#,
+        ]
+    );
+    let call: (i64, bool) =
+        sqlx::query_as("SELECT seq, open_question FROM agent_call WHERE message_id='task'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(call, (1, false));
+    sqlx::query(
+        "INSERT INTO agent_call (workspace_id,department_id,message_id,caller_run_id,target_actor_id,
+                                target_run_id,state,input_prefix,mode,created_at,open_question)
+         VALUES ('a','adept','question','arun','alead','aparent','pending','Worker: ','queued',15,1)",
+    ).execute(&pool).await.unwrap();
+    let inputs: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT conversation_id,delivery_run_id,body FROM pending_run_input ORDER BY seq",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        inputs,
+        [
+            ("ahome".into(), "aparent".into(), "Fix it".into()),
+            ("athread".into(), "arun".into(), "Lead: inspect".into()),
+            ("ahome".into(), "aparent".into(), "Worker: why?".into()),
+        ]
+    );
+    sqlx::query("UPDATE message SET conversation_id='ahome' WHERE id='question'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(
+        sqlx::query("SELECT 1 FROM pending_run_input WHERE id='question'")
+            .fetch_optional(&pool)
+            .await
+            .unwrap()
+            .is_none()
+    );
 }

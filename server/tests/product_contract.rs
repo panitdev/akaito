@@ -97,9 +97,11 @@ fn tools_cannot_choose_authority_or_impersonate_a_person() {
         json!({"tool":"read_issue","issue_id":ID,"messages_before":OTHER}),
         json!({"tool":"create_issue","title":"열기","body":""}),
         json!({"tool":"start_issue","issue_id":ID}),
+        json!({"tool":"message_worker","issue_id":ID,"body":"작업"}),
         json!({"tool":"comment","issue_id":ID,"body":"working"}),
         json!({"tool":"set_status","issue_id":ID,"status":"done"}),
         json!({"tool":"stop_run","target_run_id":ID}),
+        json!({"tool":"ask_coordinator","body":"질문"}),
         json!({"tool":"request_review","issue_id":ID}),
     ] {
         round_trip::<Tool>(&tool);
@@ -131,7 +133,12 @@ fn tools_cannot_choose_authority_or_impersonate_a_person() {
         }
     }
     for forged in [
+        json!({"tool":"ask_coordinator","body":"  "}),
+        json!({"tool":"ask_coordinator","body":"?","issue_id":OTHER}),
+        json!({"tool":"ask_coordinator","body":"?","target_actor_id":OTHER}),
         json!({"tool":"chat","body":"x"}),
+        json!({"tool":"message_worker","issue_id":ID,"body":"  "}),
+        json!({"tool":"message_worker","issue_id":ID,"body":"x","stream":"log"}),
         json!({"tool":"start_issue","issue_id":ID,"fresh":false}),
         json!({"tool":"create_issue","issue_id":ID,"title":"x","body":"x"}),
         json!({"tool":"request_review","issue_id":ID,"status":"done"}),

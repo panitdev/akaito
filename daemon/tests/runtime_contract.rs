@@ -85,7 +85,10 @@ fn prompt_isolates_untrusted_data_and_local_relay_settings() {
         assert!(!prompt.contains("/local/"));
         let (rules, data) = prompt.rsplit_once('\n').unwrap();
         assert!(!rules.contains(&start.actor_name));
-        assert!(!rules.contains("coordinator"));
+        assert!(!rules.replace("ask_coordinator", "").contains("coordinator"));
+        assert!(!rules.contains("message_worker"));
+        assert!(rules.contains("ask_coordinator(body)"));
+        assert!(rules.contains("end your turn without waiting"));
         assert!(!rules.contains("create_issue"));
         for rule in [
             "worker",
@@ -132,6 +135,7 @@ fn resumed_home_receives_notices_and_the_current_question() {
     assert!(rules.contains("coordinator"));
     assert!(rules.contains("five issues"));
     assert!(rules.contains("start_issue"));
+    assert!(rules.contains("message_worker"));
     assert!(!rules.contains("request_review"));
     assert!(!rules.contains("Akaito-Agent:"));
     assert!(rules.contains("Never supply an actor identity or approval in Akaito tool arguments."));

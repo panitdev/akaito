@@ -300,6 +300,7 @@ impl Scope {
                     scope.issue(*id).await?;
                 }
             }
+            (Worker, Tool::AskCoordinator { .. }) => {}
             (Coordinator, Tool::ListIssues { before }) => {
                 if let Some(issue_id) = before {
                     scope.issue(*issue_id).await?;
@@ -309,7 +310,12 @@ impl Scope {
             (Coordinator, Tool::StopRun { target_run_id }) => {
                 scope.target_run(*target_run_id).await?
             }
-            (Coordinator, Tool::StartIssue { issue_id } | Tool::SetStatus { issue_id, .. })
+            (
+                Coordinator,
+                Tool::StartIssue { issue_id }
+                | Tool::MessageWorker { issue_id, .. }
+                | Tool::SetStatus { issue_id, .. },
+            )
             | (Worker, Tool::RequestReview { issue_id })
             | (
                 Coordinator | Worker,
@@ -339,7 +345,7 @@ impl Scope {
         Ok(result)
     }
 
-    async fn department(&mut self, department_id: Uuid) -> Result<(), ErrorCode> {
+    pub(super) async fn department(&mut self, department_id: Uuid) -> Result<(), ErrorCode> {
         sqlx::query("SELECT 1 FROM department WHERE workspace_id = ? AND id = ?")
             .bind(&self.workspace_id)
             .bind(department_id.to_string())
@@ -441,6 +447,38 @@ impl Scope {
             return Err(ErrorCode::Forbidden);
         }
         self.check_target(department_id, issue_id)?;
+        self.record_activity(department_id, issue_id, action, before, after)
+            .await
+    }
+
+    pub(super) async fn run_queued(
+        &mut self,
+        department: &str,
+        issue: Option<&str>,
+        run: &str,
+    ) -> Result<(), ErrorCode> {
+        // Only a question can attribute a home start to its worker.
+        // Keep the ordinary activity and read scopes issue-local.
+        if self.kind == ActorKind::Worker && issue.is_none() {
+            if self.request.is_none() || self.department_id.as_deref() != Some(department) {
+                return Err(ErrorCode::Forbidden);
+            }
+            self.record_activity(department, None, "run_queued", None, Some(run))
+                .await
+        } else {
+            self.activity(department, issue, "run_queued", None, Some(run))
+                .await
+        }
+    }
+
+    async fn record_activity(
+        &mut self,
+        department_id: &str,
+        issue_id: Option<&str>,
+        action: &str,
+        before: Option<&str>,
+        after: Option<&str>,
+    ) -> Result<(), ErrorCode> {
         sqlx::query(
             "INSERT INTO activity (workspace_id, id, department_id, issue_id, actor_id, run_id,
                 initiated_by, action, before, after, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",

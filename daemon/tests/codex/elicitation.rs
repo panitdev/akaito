@@ -110,7 +110,7 @@ async fn decide(
 }
 
 #[tokio::test]
-async fn separate_one_time_decisions_for_create_and_start_exclude_native_metadata() {
+async fn separate_one_time_decisions_for_coordinator_tools_exclude_native_metadata() {
     let (mut run, mut peer) = coordinator().await;
     for (id, name, native_name, args) in [
         (
@@ -124,6 +124,12 @@ async fn separate_one_time_decisions_for_create_and_start_exclude_native_metadat
             "start_issue",
             "mcp__akaito__start_issue",
             json!({"issue_id":TURN}),
+        ),
+        (
+            json!(8),
+            "message_worker",
+            "message_worker",
+            json!({"issue_id":TURN,"body":"결과 확인"}),
         ),
     ] {
         item(&mut run, &mut peer, name, name, &args, "inProgress").await;

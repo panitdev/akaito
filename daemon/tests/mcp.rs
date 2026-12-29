@@ -297,10 +297,17 @@ async fn discovery_and_execution_agree_and_link_authority_never_comes_from_argum
                 ("list_issues", json!({"before":ISSUE})),
                 ("create_issue", json!({"title":"제목","body":""})),
                 ("start_issue", json!({"issue_id":ISSUE})),
+                (
+                    "message_worker",
+                    json!({"issue_id":ISSUE,"body":"확인해 주세요"}),
+                ),
                 ("set_status", json!({"issue_id":ISSUE,"status":"done"})),
                 ("stop_run", json!({"target_run_id":ISSUE})),
             ]),
-            Role::Worker => calls.push(("request_review", json!({"issue_id":ISSUE}))),
+            Role::Worker => calls.extend([
+                ("request_review", json!({"issue_id":ISSUE})),
+                ("ask_coordinator", json!({"body":"어느 브랜치인가요?"})),
+            ]),
         }
         assert_eq!(schema.len(), calls.len());
         let mut seen = HashSet::new();
@@ -327,7 +334,14 @@ async fn discovery_and_execution_agree_and_link_authority_never_comes_from_argum
                     -32602
                 );
             }
-            if role == Role::Worker {
+            if name == "ask_coordinator" {
+                assert_eq!(input["required"], json!(["body"]));
+                assert_eq!(
+                    peer.ask(invoke(21, name, json!({"body":"?","issue_id":ISSUE})))
+                        .await["error"]["code"],
+                    -32602
+                );
+            } else if role == Role::Worker {
                 assert_eq!(input["properties"]["issue_id"]["enum"], json!([ISSUE]));
                 let mut wrong = arguments.clone();
                 wrong["issue_id"] = json!(Uuid::new_v4());
@@ -374,13 +388,14 @@ async fn reject_role_swaps_authority_claims_invalid_text_and_untyped_arguments_l
         let forbidden = match role {
             Role::Worker => vec![
                 "start_issue",
+                "message_worker",
                 "create_issue",
                 "stop_run",
                 "list_issues",
                 "set_status",
                 "respond",
             ],
-            Role::Coordinator => vec!["request_review", "respond"],
+            Role::Coordinator => vec!["request_review", "ask_coordinator", "respond"],
         };
         for tool in forbidden {
             assert_eq!(

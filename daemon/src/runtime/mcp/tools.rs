@@ -49,6 +49,12 @@ const COORDINATOR: &[Tool] = &[
         required: &["issue_id"],
         optional: &[],
     },
+    Tool {
+        name: "message_worker",
+        description: "Send an issue worker input and start it if idle. 이슈 담당자에게 메시지를 보내고 대기 중이면 작업을 시작합니다.",
+        required: &["issue_id", "body"],
+        optional: &[],
+    },
     COMMENT,
     Tool {
         name: "set_status",
@@ -66,6 +72,12 @@ const COORDINATOR: &[Tool] = &[
 const WORKER: &[Tool] = &[
     READ,
     COMMENT,
+    Tool {
+        name: "ask_coordinator",
+        description: "Ask your coordinator, then end your turn. 코디네이터에게 질문한 뒤 이번 턴을 마칩니다.",
+        required: &["body"],
+        optional: &[],
+    },
     Tool {
         name: "request_review",
         description: "Request review of the assigned issue. 담당 이슈의 검토를 요청합니다.",
@@ -93,7 +105,7 @@ pub(super) fn list(session: &Session) -> Value {
         for &key in tool.required {
             let schema = match key {
                 "title" => json!({"type":"string","minLength":1,"maxLength":MAX_TITLE_CHARS}),
-                "body" => json!({"type":"string","minLength":usize::from(tool.name == "comment"),"maxLength":MAX_TEXT_CHARS}),
+                "body" => json!({"type":"string","minLength":usize::from(tool.name != "create_issue"),"maxLength":MAX_TEXT_CHARS}),
                 "status" => json!({"type":"string","enum":STATUSES}),
                 "issue_id" if session.role == Role::Worker => json!({"type":"string","format":"uuid","enum":[session.issue_id]}),
                 _ => json!({"type":"string","format":"uuid"}),
@@ -146,7 +158,7 @@ pub(in crate::runtime) fn validate_arguments<'a>(
         let text = value.as_str().ok_or(ErrorCode::InvalidInput)?;
         let valid = match key {
             "body" => {
-                (name != "comment" || !text.trim().is_empty())
+                (name == "create_issue" || !text.trim().is_empty())
                     && text.chars().count() <= MAX_TEXT_CHARS
                     && !text.contains(|c: char| c.is_control() && !matches!(c, '\t' | '\r' | '\n'))
             }

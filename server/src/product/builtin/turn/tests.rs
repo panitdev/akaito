@@ -1,5 +1,5 @@
 use super::*;
-use crate::product::{Receipt, scope::Scope, views::ThreadQuery};
+use crate::product::{Receipt, runs::Delivery, scope::Scope, views::ThreadQuery};
 use pyratite::IdentityId;
 
 struct Fixture {
@@ -68,14 +68,20 @@ impl Fixture {
         .parse()
         .unwrap()
     }
-    async fn connect(&self, db: &SqlitePool, at: i64) {
+    async fn connect(&self, db: &SqlitePool, at: i64) -> crate::daemon::Connection {
+        let connection_id = Uuid::new_v4();
         sqlx::query("UPDATE daemon SET connection_id=?,last_seen_at=? WHERE id=?")
-            .bind(Uuid::new_v4().to_string())
+            .bind(connection_id.to_string())
             .bind(at)
             .bind(self.machine.to_string())
             .execute(db)
             .await
             .unwrap();
+        crate::daemon::Connection {
+            workspace_id: self.w,
+            daemon_id: self.machine,
+            connection_id,
+        }
     }
     async fn detail(&self, db: &SqlitePool) -> Value {
         let mut owner = Scope::owner_read(db, self.owner, self.w).await.unwrap();
@@ -431,4 +437,292 @@ async fn executor_recovers_and_closes_a_run_without_a_usable_key() {
     })
     .await
     .unwrap();
+}
+
+#[tokio::test]
+async fn message_worker_checks_presence_for_new_starts_and_replays_the_receipt() {
+    let (_dir, db, f, job) = setup().await;
+    let mut runner = Runner {
+        pool: &db,
+        job: &job,
+    };
+    let issue = f
+        .act(
+            &db,
+            json!({"action":"create_issue","department_id":f.d,"title":"check","body":""}),
+        )
+        .await;
+    let message = |id| {
+        call(
+            id,
+            "message_worker",
+            json!({"issue_id":issue.issue_id,"body":"확인"}),
+        )
+    };
+    assert!(
+        runner
+            .tool(message("1"))
+            .await
+            .unwrap()
+            .contains("machine_offline")
+    );
+    f.connect(&db, now_ms()).await;
+    let reply = runner.tool(message("1")).await.unwrap();
+    let start: Receipt = serde_json::from_str(&reply).unwrap();
+    assert_eq!(start.delivery, Some(Delivery::Prompt));
+    sqlx::query("UPDATE daemon SET connection_id=NULL")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(runner.tool(message("1")).await.unwrap(), reply);
+    let queued: Receipt = serde_json::from_str(&runner.tool(message("2")).await.unwrap()).unwrap();
+    assert_eq!(queued.delivery, Some(Delivery::Queued));
+    assert_eq!(start.run_id, queued.run_id);
+    recover(&db).await.unwrap();
+    let pending: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM agent_call WHERE state = 'pending' AND input_prefix = ?",
+    )
+    .bind("팀 (coordinator)\n")
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(pending, 2);
+}
+
+impl Fixture {
+    async fn worker(&self, db: &SqlitePool) -> (String, RunCredential) {
+        use crate::daemon::queue;
+        use akaito_protocol::{Job, Secret, Server};
+
+        let link = self.connect(db, now_ms()).await;
+        let issue = self
+            .act(
+                db,
+                json!({"action":"create_issue","department_id":self.d,"title":"test","body":""}),
+            )
+            .await
+            .issue_id
+            .unwrap();
+        self.act(db, json!({"action":"start_issue","issue_id":issue}))
+            .await;
+        let Server::Work {
+            job: Job::Start(start),
+        } = queue::poll(db, link, true, &[]).await.unwrap()
+        else {
+            panic!("expected worker")
+        };
+        queue::start_ack(db, link, start.command_id, start.run_id, &Secret([7; 32]))
+            .await
+            .unwrap();
+        (issue, RunCredential::on_link(link, start.run_id, [7; 32]))
+    }
+}
+
+async fn ask(db: &SqlitePool, credential: &RunCredential, key: Uuid) -> Receipt {
+    let dispatch::ToolReply::Receipt(receipt) = dispatch::agent(
+        db,
+        credential,
+        key,
+        br#"{"tool":"ask_coordinator","body":"question?"}"#,
+    )
+    .await
+    .unwrap() else {
+        panic!("expected a receipt")
+    };
+    receipt
+}
+
+#[tokio::test]
+async fn idle_builtin_question_survives_restart_and_consumes_once_even_offline() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.db");
+    let db = crate::open_database(&path).await.unwrap();
+    let f = Fixture::new(&db).await;
+    let (issue, worker) = f.worker(&db).await;
+    let key = Uuid::new_v4();
+    let q = ask(&db, &worker, key).await;
+    assert_eq!(q.delivery, Some(Delivery::Prompt));
+    assert_eq!(q.issue_id.as_deref(), Some(issue.as_str()));
+    db.close().await;
+    let db = crate::open_database(&path).await.unwrap();
+    recover(&db).await.unwrap();
+    assert_eq!(ask(&db, &worker, key).await, q);
+    let home = claim(&db, 0).await.unwrap().unwrap();
+    assert_eq!(q.run_id, Some(home.id.to_string()));
+    assert!(claim(&db, 0).await.unwrap().is_none());
+    let origin: (String, bool) = sqlx::query_as(
+        "SELECT h.origin_message_id,h.initiated_by=w.initiated_by FROM run h
+         JOIN agent_call c ON c.target_run_id=h.id JOIN run w ON w.id=c.caller_run_id",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(origin, (q.message_id.unwrap(), true));
+    sqlx::query("UPDATE daemon SET connection_id=NULL")
+        .execute(&db)
+        .await
+        .unwrap();
+    let mut runner = Runner {
+        pool: &db,
+        job: &home,
+    };
+    let data: Value = serde_json::from_str(&runner.context("").await.unwrap()).unwrap();
+    assert!(
+        data["prompt"]
+            .as_str()
+            .unwrap()
+            .ends_with(&format!(" (worker)\nissue_id: {issue}\nquestion?"))
+    );
+    assert_eq!(data["history"], json!([]));
+    assert!(data["wake_up"].is_null());
+    assert!(
+        f.detail(&db).await["thread"]["messages"]["items"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let reply = runner
+        .tool(call(
+            "answer",
+            "message_worker",
+            json!({"issue_id":issue,"body":"yes"}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Receipt>(&reply).unwrap().delivery,
+        Some(Delivery::Queued)
+    );
+    assert!(
+        !finish(&db, f.w, home.id, Outcome::Succeeded, "stop", "done")
+            .await
+            .unwrap()
+    );
+    recover(&db).await.unwrap();
+    wakeup::scan(&db, now_ms(), true).await.unwrap();
+    assert!(claim(&db, 0).await.unwrap().is_none());
+    let calls: Vec<(String, bool)> =
+        sqlx::query_as("SELECT state,open_question FROM agent_call ORDER BY seq")
+            .fetch_all(&db)
+            .await
+            .unwrap();
+    assert_eq!(
+        calls,
+        [("delivered".into(), false), ("pending".into(), false)]
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("SELECT status FROM issue")
+            .fetch_one(&db)
+            .await
+            .unwrap(),
+        "in_progress"
+    );
+}
+
+#[tokio::test]
+async fn running_builtin_queues_question_with_human_input_and_never_reclaims_it() {
+    let (dir, db, f, job) = setup().await;
+    let (_, worker) = f.worker(&db).await;
+    let runner = Runner {
+        pool: &db,
+        job: &job,
+    };
+    assert!(runner.context("").await.unwrap().contains("first"));
+    let key = Uuid::new_v4();
+    let q = ask(&db, &worker, key).await;
+    assert_eq!(q.delivery, Some(Delivery::Queued));
+    assert_eq!(q.run_id, Some(job.id.to_string()));
+    assert_eq!(f.chat(&db, "later").await, job.id);
+    assert!(
+        finish(&db, f.w, job.id, Outcome::Succeeded, "stop", "one")
+            .await
+            .unwrap()
+    );
+    let next = runner.context("one").await.unwrap();
+    assert_eq!(next.matches("question?").count(), 1);
+    assert!(!next.contains("later"));
+    assert!(
+        finish(&db, f.w, job.id, Outcome::Succeeded, "stop", "two")
+            .await
+            .unwrap()
+    );
+    let last = runner.context("two").await.unwrap();
+    assert!(last.contains("later") && !last.contains("question?"));
+    assert!(
+        sqlx::query_scalar::<_, bool>("SELECT open_question FROM agent_call")
+            .fetch_one(&db)
+            .await
+            .unwrap()
+    );
+    db.close().await;
+    let db = crate::open_database(dir.path().join("test.db"))
+        .await
+        .unwrap();
+    recover(&db).await.unwrap();
+    recover(&db).await.unwrap();
+    assert_eq!(ask(&db, &worker, key).await, q);
+    assert!(claim(&db, 0).await.unwrap().is_none());
+    let closed: (String, bool, String, i64) = sqlx::query_as(
+        "SELECT c.state, c.open_question, i.status,
+                (SELECT count(*) FROM activity WHERE issue_id = i.id AND action = 'status_changed' AND after = 'in_review')
+         FROM agent_call c JOIN run w ON w.id = c.caller_run_id JOIN issue i ON i.id = w.issue_id",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(closed, ("delivered".into(), false, "in_review".into(), 1));
+    let next = ask(&db, &worker, Uuid::new_v4()).await;
+    assert_eq!(next.delivery, Some(Delivery::Prompt));
+    assert_ne!(q.run_id, next.run_id);
+}
+
+#[tokio::test]
+async fn stopping_or_recovering_builtin_misses_pending_questions_without_requeue() {
+    for stop in [true, false] {
+        let (_dir, db, f, job) = setup().await;
+        let (_, worker) = f.worker(&db).await;
+        let key = Uuid::new_v4();
+        let q = ask(&db, &worker, key).await;
+        if stop {
+            f.act(&db, json!({"action":"stop_run","target_run_id":job.id}))
+                .await;
+            let missed = ask(&db, &worker, Uuid::new_v4()).await;
+            assert_eq!(
+                (missed.delivery, missed.run_id),
+                (Some(Delivery::Missed), None)
+            );
+        }
+        recover(&db).await.unwrap();
+        assert_eq!(ask(&db, &worker, key).await, q);
+        assert!(claim(&db, 0).await.unwrap().is_none());
+        let missed: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM agent_call WHERE state='missed' AND NOT open_question",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert_eq!(missed, if stop { 2 } else { 1 });
+    }
+}
+
+#[tokio::test]
+async fn unknown_home_blocks_even_a_builtin_question() {
+    let (_dir, db, f, job) = setup().await;
+    let (_, worker) = f.worker(&db).await;
+    // Normal builtin recovery proves interruption. Exercise the shared
+    // ownership fence explicitly for an unknown home.
+    let mut tx = db.begin_with("BEGIN IMMEDIATE").await.unwrap();
+    runs::finish_run(&mut tx, f.w, None, job.id, RunStatus::Unknown, None, "")
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let q = ask(&db, &worker, Uuid::new_v4()).await;
+    assert_eq!((q.delivery, q.run_id), (Some(Delivery::Missed), None));
+    recover(&db).await.unwrap();
+    assert!(claim(&db, 0).await.unwrap().is_none());
+    let status: Vec<String> = sqlx::query_scalar("SELECT status FROM run WHERE builtin")
+        .fetch_all(&db)
+        .await
+        .unwrap();
+    assert_eq!(status, ["unknown"]);
 }

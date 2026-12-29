@@ -141,6 +141,12 @@ client can identify earlier wake-ups in loaded history.
   Stop revokes tool authority immediately and interrupts the local stream.
   Startup interrupts previously claimed runs. Queued work remains queued
   until claimed.
+- A [worker question](product.md#questions-from-a-worker) can queue one
+  home run or supply the next input. The builtin consumes it in the same
+  transaction as the turn start. It needs no machine wake-up request.
+  Answer using `message_worker` with the source issue ID before the run
+  ends. A home reply alone never reaches the worker. Questions still open
+  at run end, including interruption on restart, go to Needs you once.
 - OpenAI calls use `/v1/responses` with `store: false` and
   `include: ["reasoning.encrypted_content"]`. Within the turn, the agent
   sends encrypted reasoning items back alongside the function calls and
@@ -160,9 +166,11 @@ client can identify earlier wake-ups in loaded history.
   from the first buffered character, whichever comes first. The timer
   continues during provider pauses. Pending text is recorded before usage,
   tool execution, failure, cancellation or the end of the turn.
-- A server coordinator uses the seven coordinator tools and
-  `notify_when_online`. Its `start_issue` checks the worktree machine or
-  department default. Offline returns `{"code":"machine_offline","last_seen_at":null}`
+- A server coordinator uses the [coordinator tools](product.md#agent-tools)
+  and `notify_when_online`. Both `start_issue` and a `message_worker` call
+  that starts idle work check the worktree machine or department default.
+  Follow-ups to an active run stay queued across a disconnect.
+  Offline returns `{"code":"machine_offline","last_seen_at":null}`
   (or a timestamp) without creating a worker run. The first ten seconds
   after startup or disconnect allow a reconnect. Human Start still queues.
 - `notify_when_online` takes a nonblank `note` and optional `issue_id`

@@ -8,7 +8,10 @@ use akaito_server::product::{
     issues::MessageStream::{Comments, Log},
     runs::{Delivery, RunStatus},
     scope::{Authorized, RunCredential, Scope},
-    views::{ActorKind, DepartmentQuery, IssueQuery, MentionKind, MessageKind, ThreadQuery},
+    views::{
+        ActorKind, CallQuery, CallState, DepartmentQuery, IssueQuery, MentionKind, MessageKind,
+        ThreadQuery,
+    },
 };
 use pyratite::IdentityId;
 use sqlx::SqlitePool;
@@ -16,6 +19,7 @@ use support::{Team, TestWorkspace, database};
 use uuid::Uuid;
 
 const DEPARTMENTS: DepartmentQuery = DepartmentQuery { before: None };
+const CALLS: CallQuery = CallQuery { before: None };
 const ISSUES: IssueQuery = IssueQuery {
     before: None,
     department_id: None,
@@ -160,6 +164,10 @@ async fn every_target_filter_and_anchor_stays_in_the_authorized_scope() {
         );
         assert_eq!(
             caller.department_detail(team.id, THREAD).await.unwrap_err(),
+            Forbidden
+        );
+        assert_eq!(
+            caller.department_calls(team.id, CALLS).await.unwrap_err(),
             Forbidden
         );
         assert_eq!(
@@ -343,6 +351,84 @@ async fn lists_page_by_creation_time_then_id_without_skips_on_timestamp_ties() {
 }
 
 #[tokio::test]
+async fn calls_page_by_delivery_even_when_one_message_straddles_the_cursor() {
+    let (_dir, pool) = database().await;
+    let ws = TestWorkspace::create(&pool, IdentityId::new()).await;
+    let team = Team::create(&pool, &ws, 1).await;
+    let (w, d, t, h, lead, worker) = (
+        ws.workspace_id,
+        team.id,
+        team.thread,
+        ws.actor_id,
+        team.coordinator_id,
+        team.worker_id,
+    );
+    // A human message can have two targets. Use tied timestamps throughout.
+    let mut tx = pool.begin().await.unwrap();
+    for n in 1..=50 {
+        let id = Uuid::from_u128(n);
+        sqlx::raw_sql(&format!(
+            "INSERT INTO message (workspace_id,id,conversation_id,actor_id,initiated_by,body,created_at)
+             VALUES ('{w}','{id}','{t}','{h}','{h}','@Tansy',7);
+             INSERT INTO message_mention (workspace_id,message_id,start,end,actor_id,kind)
+             VALUES ('{w}','{id}',0,6,'{worker}','worker');
+             INSERT INTO agent_call (workspace_id,department_id,message_id,target_actor_id,state,input_prefix,created_at)
+             VALUES ('{w}','{d}','{id}','{worker}','pending','',7);"
+        )).execute(&mut *tx).await.unwrap();
+        if n == 1 {
+            sqlx::raw_sql(&format!(
+                "INSERT INTO agent_call (workspace_id,department_id,message_id,target_actor_id,state,input_prefix,created_at,finished_at)
+                 VALUES ('{w}','{d}','{id}','{lead}','missed','',7,8);"
+            )).execute(&mut *tx).await.unwrap();
+        }
+    }
+    tx.commit().await.unwrap();
+    let mut human = owner(&pool, &ws).await;
+    let first = human.department_calls(d, CALLS).await.unwrap();
+    assert!(
+        first
+            .items
+            .iter()
+            .map(|c| c.message_id.clone())
+            .eq((1..=50).rev().map(|n| Uuid::from_u128(n).to_string()))
+    );
+    let last = first.items.last().unwrap();
+    assert_eq!(first.next_before.as_ref(), Some(&last.id));
+    let next = human
+        .department_calls(
+            d,
+            CallQuery {
+                before: first.next_before,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(next.next_before, None);
+    assert_eq!(next.items.len(), 1);
+    let older = &next.items[0];
+    assert_ne!(older.id, last.id);
+    assert_eq!(older.message_id, last.message_id);
+    assert_eq!(older.exchange_id, last.exchange_id);
+    assert_eq!(older.exchange_id, older.message_id);
+    for c in [older, last] {
+        assert_eq!(c.sender.kind, ActorKind::Human);
+        assert_eq!(c.mentions[0].name, "Tansy");
+    }
+    let thread = human.issue_detail(team.issue, THREAD).await.unwrap().thread;
+    let recipients = &thread.messages.items[0].addressed_to;
+    assert_eq!(recipients.len(), 2);
+    for (recipient, call, actor, state) in [
+        (&recipients[0], older, worker, CallState::Pending),
+        (&recipients[1], last, lead, CallState::Missed),
+    ] {
+        assert_eq!(recipient.actor.as_ref().unwrap().id, actor.to_string());
+        assert_eq!(recipient.state, state);
+        assert_eq!(call.target.as_ref().unwrap().id, actor.to_string());
+        assert_eq!(call.state, state);
+    }
+}
+
+#[tokio::test]
 async fn thread_streams_page_independently_in_insertion_order_and_keep_the_latest_attempt() {
     let (_dir, pool) = database().await;
     let ws = TestWorkspace::create(&pool, IdentityId::new()).await;
@@ -500,6 +586,7 @@ async fn colliding_ids_in_a_second_workspace_do_not_change_any_view_or_validate_
         serde_json::json!([
             human.list_departments(DEPARTMENTS).await.unwrap(),
             human.department_detail(d, THREAD).await.unwrap(),
+            human.department_calls(d, CALLS).await.unwrap(),
             human.list_issues(ISSUES).await.unwrap(),
             human.issue_detail(i, THREAD).await.unwrap()
         ])
@@ -570,6 +657,8 @@ async fn colliding_ids_in_a_second_workspace_do_not_change_any_view_or_validate_
          VALUES ('{other}', '{message}', '{thread}', '{h}', '{h}', 'Other log', 9);
          INSERT INTO message (workspace_id, id, conversation_id, actor_id, initiated_by, body, stream, created_at)
          VALUES ('{other}', '{foreign_comment}', '{thread}', '{h}', '{h}', 'Other comment', 'comments', 9);
+         INSERT INTO agent_call (workspace_id, department_id, message_id, state, input_prefix, created_at, finished_at)
+         VALUES ('{other}', '{d}', '{message}', 'missed', '', 9, 9);
          INSERT INTO activity (workspace_id, id, department_id, issue_id, actor_id, initiated_by, action, created_at)
          VALUES ('{other}', '{event}', '{d}', '{i}', '{h}', '{h}', 'status', 9);",
          thread = team.thread,
@@ -577,6 +666,13 @@ async fn colliding_ids_in_a_second_workspace_do_not_change_any_view_or_validate_
     tx.commit().await.unwrap();
     assert_eq!(snapshot().await, expected);
     let mut human = owner(&pool, &ws).await;
+    let cursor = CallQuery {
+        before: Some(message.to_string()),
+    };
+    assert_eq!(
+        human.department_calls(d, cursor).await.unwrap_err(),
+        NotFound
+    );
     for (stream, foreign) in [(Log, message), (Comments, foreign_comment)] {
         let filter = ThreadQuery {
             stream: Some(stream),
