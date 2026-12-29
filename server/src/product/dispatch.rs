@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use super::{
     ErrorCode, HumanAction, Receipt, Tool,
+    issues::MessageStream,
     scope::{Authorized, RunCredential, Scope},
     views::{IssueDetail, IssueQuery, IssueView, Page, ThreadQuery},
 };
@@ -62,10 +63,16 @@ pub async fn human(
                 .create_issue(Some(department_id), &title, &body)
                 .await?
         }
-        HumanAction::ThreadComment { issue_id, body } => {
-            scope.comment(issue_id, &body, true).await?
-        }
-        HumanAction::Comment { issue_id, body } => scope.comment(issue_id, &body, false).await?,
+        HumanAction::ThreadComment {
+            issue_id,
+            body,
+            stream,
+        } => scope.comment(issue_id, &body, stream, true).await?,
+        HumanAction::Comment {
+            issue_id,
+            body,
+            stream,
+        } => scope.comment(issue_id, &body, stream, false).await?,
         HumanAction::StartIssue { issue_id, fresh } => scope.start_issue(issue_id, fresh).await?,
         HumanAction::StartFresh { issue_id, .. } => scope.start_issue(issue_id, true).await?,
         HumanAction::MarkDone { issue_id, .. } => {
@@ -161,11 +168,13 @@ pub async fn agent(
         }
         Tool::ReadIssue {
             issue_id,
+            stream,
             messages_before,
             attempts_before,
             activity_before,
         } => {
             let query = ThreadQuery {
+                stream,
                 messages_before,
                 attempts_before,
                 activity_before,
@@ -176,7 +185,11 @@ pub async fn agent(
         }
         Tool::CreateIssue { title, body } => scope.create_issue(None, &title, &body).await?,
         Tool::StartIssue { issue_id } => scope.start_issue(issue_id, false).await?,
-        Tool::Comment { issue_id, body } => scope.comment(issue_id, &body, false).await?,
+        Tool::Comment { issue_id, body } => {
+            scope
+                .comment(issue_id, &body, Some(MessageStream::Comments), true)
+                .await?
+        }
         Tool::SetStatus { issue_id, status } => scope.set_status(issue_id, status).await?,
         Tool::StopRun { target_run_id } => scope.stop_run(target_run_id).await?,
         Tool::RequestReview { issue_id } => scope.request_review(issue_id).await?,

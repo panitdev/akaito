@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::{
     departments::Runtime,
-    issues::IssueStatus,
+    issues::{IssueStatus, MessageStream},
     runs::{Delivery, RunStatus},
 };
 
@@ -31,6 +31,7 @@ object_input! {
 object_input! {
     #[serde(deny_unknown_fields)]
     pub struct ThreadQuery {
+        pub stream: Option<MessageStream>,
         pub messages_before: Option<Uuid>,
         pub attempts_before: Option<Uuid>,
         pub activity_before: Option<Uuid>,
@@ -165,6 +166,7 @@ pub struct MessageView {
     pub run_id: Option<String>,
     pub initiated_by: ActorView,
     pub kind: MessageKind,
+    pub stream: MessageStream,
     pub body: String,
     pub linked_issue_id: Option<String>,
     pub source_run_id: Option<String>,

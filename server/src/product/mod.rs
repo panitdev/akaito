@@ -52,7 +52,7 @@ pub mod scope;
 pub mod views;
 
 use departments::DepartmentSettings;
-use issues::IssueStatus;
+use issues::{IssueStatus, MessageStream};
 use runs::Delivery;
 
 // Unit variants would otherwise also accept {"done": null}.
@@ -60,6 +60,10 @@ pub(crate) fn string_enum<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     input: D,
 ) -> Result<T, D::Error> {
     T::deserialize(String::deserialize(input)?.into_deserializer())
+}
+
+fn stream<'de, D: Deserializer<'de>>(input: D) -> Result<Option<MessageStream>, D::Error> {
+    string_enum(input).map(Some)
 }
 
 fn title<'de, D: Deserializer<'de>>(input: D) -> Result<String, D::Error> {
@@ -131,11 +135,15 @@ object_input! {
             issue_id: Uuid,
             #[serde(deserialize_with = "message_body")]
             body: String,
+            #[serde(default, deserialize_with = "stream", skip_serializing_if = "Option::is_none")]
+            stream: Option<MessageStream>,
         },
         ThreadComment {
             issue_id: Uuid,
             #[serde(deserialize_with = "message_body")]
             body: String,
+            #[serde(default, deserialize_with = "stream", skip_serializing_if = "Option::is_none")]
+            stream: Option<MessageStream>,
         },
         StartIssue {
             issue_id: Uuid,
@@ -175,6 +183,8 @@ object_input! {
         },
         ReadIssue {
             issue_id: Uuid,
+            #[serde(default, deserialize_with = "stream", skip_serializing_if = "Option::is_none")]
+            stream: Option<MessageStream>,
             messages_before: Option<Uuid>,
             attempts_before: Option<Uuid>,
             activity_before: Option<Uuid>,

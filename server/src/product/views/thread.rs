@@ -4,8 +4,8 @@ use sqlx::{QueryBuilder, Row, Sqlite, sqlite::SqliteRow};
 use uuid::Uuid;
 
 use super::{
-    ActivityView, MentionView, MessageView, PAGE_SIZE, Page, RUN_COLUMNS, RunView, Thread,
-    ThreadQuery, actor, attempt, initiator, page,
+    ActivityView, MentionView, MessageStream, MessageView, PAGE_SIZE, Page, RUN_COLUMNS, RunView,
+    Thread, ThreadQuery, actor, attempt, initiator, page,
 };
 use crate::product::{ErrorCode, scope::Scope};
 
@@ -19,7 +19,9 @@ impl Scope {
     ) -> Result<Thread, ErrorCode> {
         // Resolve each opaque cursor inside its own stream. The sequence
         // numbers are private and order inserts even if the clock moves back.
-        let mut messages = self.messages(conversation, query.messages_before).await?;
+        let mut messages = self
+            .messages(conversation, query.stream, query.messages_before)
+            .await?;
         self.load_mentions(&mut messages.items).await?;
         let mut attempts = self
             .attempts(conversation, issue, query.attempts_before)
@@ -40,29 +42,37 @@ impl Scope {
     async fn messages(
         &mut self,
         conversation: &str,
+        stream: Option<MessageStream>,
         before: Option<Uuid>,
     ) -> Result<Page<MessageView>, ErrorCode> {
         let seq: Option<i64> = match before {
             Some(id) => Some(
                 sqlx::query_scalar(
-                    "SELECT seq FROM message WHERE workspace_id = ? AND conversation_id = ? AND id = ?",
+                    "SELECT seq FROM message WHERE workspace_id = ? AND conversation_id = ? AND id = ?
+                       AND (?4 IS NULL OR stream = ?4)",
                 )
                 .bind(&self.workspace_id)
                 .bind(conversation)
                 .bind(id.to_string())
+                .bind(stream)
                 .fetch_one(&mut *self.tx)
                 .await?,
             ),
             None => None,
         };
-        let range = if seq.is_some() { "AND m.seq < ?3" } else { "" };
+        let filter = if stream.is_some() {
+            "AND m.stream = ?3"
+        } else {
+            ""
+        };
+        let range = if seq.is_some() { "AND m.seq < ?4" } else { "" };
         // Frozen recent entries have no IDs. Locate this message by its reverse
         // position at admission (history::initial), then verify the actual
         // payload at that position. Equal text alone cannot prove inclusion.
         let rows = sqlx::query(&format!(
             "SELECT m.id, m.actor_id, a.name AS actor_name, a.kind AS actor_kind,
                     a.department_id AS actor_department_id, m.initiated_by, h.name AS initiator_name,
-                    m.run_id, m.kind, m.body, m.linked_issue_id, m.source_run_id,
+                    m.run_id, m.kind, m.stream, m.body, m.linked_issue_id, m.source_run_id,
                     worker.name AS source_worker_name, source.status AS source_status,
                     CASE WHEN target.ended_at IS NULL OR m.delivery NOT IN ('prompt','queued','steer')
                          THEN m.delivery
@@ -90,11 +100,12 @@ impl Scope {
              LEFT JOIN actor worker ON worker.workspace_id = source.workspace_id AND worker.id = source.actor_id
              JOIN actor a ON a.workspace_id = m.workspace_id AND a.id = m.actor_id
              JOIN actor h ON h.workspace_id = m.workspace_id AND h.id = m.initiated_by
-             WHERE m.workspace_id = ?1 AND m.conversation_id = ?2 {range}
-             ORDER BY m.seq DESC LIMIT ?4"
+             WHERE m.workspace_id = ?1 AND m.conversation_id = ?2 {filter} {range}
+             ORDER BY m.seq DESC LIMIT ?5"
         ))
         .bind(&self.workspace_id)
         .bind(conversation)
+        .bind(stream)
         .bind(seq)
         .bind(PAGE_SIZE + 1)
         .fetch_all(&mut *self.tx)
@@ -235,6 +246,7 @@ fn message(row: &SqliteRow) -> sqlx::Result<MessageView> {
         run_id: row.try_get("run_id")?,
         initiated_by: initiator(row)?,
         kind: row.try_get("kind")?,
+        stream: row.try_get("stream")?,
         body: row.try_get("body")?,
         linked_issue_id: row.try_get("linked_issue_id")?,
         source_run_id: row.try_get("source_run_id")?,

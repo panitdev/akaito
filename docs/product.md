@@ -20,8 +20,8 @@ be JSON objects. Unknown and duplicate keys are invalid. IDs are UUID strings.
 | `cancel_wakeup`     | `department_id`, `request_id`                                 |
 | `chat`              | `department_id`, `body`                                        |
 | `create_issue`      | `department_id`, `title`, `body`, optional `origin_message_id` |
-| `comment`           | `issue_id`, `body`                                             |
-| `thread_comment`    | `issue_id`, `body`                                             |
+| `comment`           | `issue_id`, `body`, optional `stream`                          |
+| `thread_comment`    | `issue_id`, `body`, optional `stream`                          |
 | `start_issue`       | `issue_id`, optional `fresh` (defaults to `false`)             |
 | `start_fresh`       | `issue_id`, `expected_worker_id`                               |
 | `mark_done`         | `issue_id`, `reviewed_run_id` (nullable)                       |
@@ -79,10 +79,25 @@ Receipts are scoped by workspace, actor, caller run (null for humans) and
 request UUID. Check authority before replay. Reusing a key with a different
 payload fails. Receipts contain no credentials.
 
-Use `thread_comment` for drafts written while a run is stopping or its
-state is unknown. It records the message and mentions with delivery
-`none`, even if a new run starts before the post arrives. It never starts
-or queues work. A later run may see the comment in its recent history.
+### Issue messages
+
+The optional `stream` must be the string `comments` or `log`. Retry with
+the same stream, including omission. Adding, removing or changing it
+with the same key returns 409 `idempotency_conflict`.
+
+| Human action | Stored in | Idle issue | Active worker |
+| --- | --- | --- | --- |
+| `comment` with `log` | `log` | Start the worker | Queue input |
+| `comment` with `comments` | `comments` | Start only on a resolved mention | Queue input |
+| `comment` without `stream` | `log` | Start only on a resolved mention | Queue input |
+| `thread_comment` | Selected stream, default `log` | Save only | Save only |
+
+A human mention of the department, coordinator or current worker can
+start the issue's worker. Stopping and unknown runs receive no input.
+Use `thread_comment` for a note that should stay on the timeline, including
+drafts written while stopping. It records mentions and returns delivery
+`none` even if a new run starts before the post arrives. A later run may
+see messages from either stream in its recent history.
 
 ## Agent tools
 
@@ -95,12 +110,15 @@ run, role or approval. A target ID must be in the caller's authorized scope.
 - All coordinator tools are limited to their own department. Coordinators
   can `list_issues`, `read_issue` and `create_issue`. Creation takes just title
   and body, with at most five issues per run. The server determines the
-  origin. The `start_issue`, `comment`, `set_status` and `stop_run` tools use
+  origin. The `start_issue`, `set_status` and `stop_run` tools use
   the same target fields as human actions. Only humans may request `fresh`.
 - Server coordinators also have [`notify_when_online`](server-coordinator.md).
 - Workers can only `read_issue`, `comment` and `request_review` on their own
-  issue. The last takes only `issue_id` and requests `in_review`. Agent
-  mentions are for display and never trigger work.
+  issue. The last takes only `issue_id` and requests `in_review`. A worker
+  leaves a short comment before requesting review.
+- For both roles, `comment` accepts only `issue_id` and `body`. It writes
+  to `comments` with delivery `none`. Agent mentions are for display and
+  never trigger work. Run results stay in `log`.
 
 ## Reads
 
@@ -115,6 +133,14 @@ run, role or approval. A target ID must be in the caller's authorized scope.
   `messages_before`, `attempts_before` or `activity_before` to go back in
   each stream. Each page shows the newest matching rows in ascending
   insertion order within that stream.
+- Every item in `thread.messages.items` has a `stream` of `comments` or
+  `log`, independent of its `kind`. All pre-upgrade messages, home messages
+  and results are in `log`. Omit `stream` to read the combined history.
+  Pass `stream=comments` or `stream=log` on a thread GET, or the same
+  `stream` string to `read_issue`, to page messages separately. Keep one
+  `messages_before` cursor per stream. A cursor outside the selected
+  stream, conversation or workspace returns 404 `not_found`. The filter
+  leaves `attempts` and `activity` unchanged.
 
 A page contains `items` (at most 50) and `next_before`, the oldest returned
 ID when earlier rows exist, otherwise null. Cursors are exclusive and

@@ -84,6 +84,7 @@ impl Fixture {
                 .department_detail(
                     self.d,
                     ThreadQuery {
+                        stream: None,
                         messages_before: None,
                         attempts_before: None,
                         activity_before: None

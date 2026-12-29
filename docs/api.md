@@ -77,3 +77,33 @@ and workspaces owned by another identity produce the same `404` response.
 Every lookup must match both the requested workspace and the authenticated
 owner. Departments organize work within a workspace and share access to
 the machine's files and logins under the daemon's OS user.
+
+## Issue messages
+
+Use the [product API](product.md#issue-messages) under
+`/api/workspaces/{workspace_id}`. Send `POST /actions` with the expected
+identity header and an `Idempotency-Key` UUID. To send a work-log message
+to the worker and start the issue if idle, send
+
+```json
+{
+  "action": "comment",
+  "issue_id": "79938bf2-3280-4cdb-a342-bac36ffabb7a",
+  "body": "테스트를 실행해 주세요.",
+  "stream": "log"
+}
+```
+
+For the activity timeline, use `"stream": "comments"`. Send a worker
+mention with `comment` to reach the worker even when idle. Use
+`thread_comment` to save a note without delivery.
+Omitting `stream` preserves legacy behavior. Both actions store the
+message in `log` when omitted, and only a `comment` with a resolved
+mention starts idle work in that case. Keep the original action and
+stream on retry. The receipt is unchanged.
+
+Read `GET /issues/{id}?stream=comments` and `GET /issues/{id}?stream=log`
+separately. Each message in `thread.messages.items` includes `stream`.
+To page back, pass that page's non-null `thread.messages.next_before`
+as `messages_before` with the same filter. Omitting the filter returns
+both streams in one page. Attempts and activity keep their own cursors.

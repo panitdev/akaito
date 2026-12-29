@@ -7,7 +7,10 @@ use akaito_server::product::{
     },
     HumanAction, Receipt, Tool,
     departments::{DepartmentSettings, Runtime},
-    issues::IssueStatus::{Canceled, Done, InProgress, InReview, Open},
+    issues::{
+        IssueStatus::{Canceled, Done, InProgress, InReview, Open},
+        MessageStream,
+    },
     runs::{Delivery, RunStatus, finish_run},
     scope::{Authorized, RunCredential, Scope},
     views::{ActorKind, IssueDetail, MentionKind, MessageKind, ThreadQuery},
@@ -18,6 +21,7 @@ use support::{Team, TestWorkspace, database};
 use uuid::Uuid;
 
 const THREAD: ThreadQuery = ThreadQuery {
+    stream: None,
     messages_before: None,
     attempts_before: None,
     activity_before: None,
@@ -49,6 +53,7 @@ fn start(issue_id: Uuid, fresh: bool) -> HumanAction {
 
 fn comment(issue_id: Uuid, body: &str) -> HumanAction {
     HumanAction::Comment {
+        stream: None,
         issue_id,
         body: body.into(),
     }
@@ -524,6 +529,21 @@ async fn idle_mentions_require_a_human_and_match_the_current_issue_in_its_depart
         ws.finish(&pool, run, RunStatus::Failed).await;
     }
     assert_eq!(count(&pool, "SELECT count(*) FROM command").await, 3);
+
+    let activity_comment = |body: &str| HumanAction::Comment {
+        issue_id,
+        body: body.into(),
+        stream: Some(MessageStream::Comments),
+    };
+    let memo = human(activity_comment("memo")).await.unwrap();
+    assert_eq!(memo.delivery, Some(Delivery::None));
+    let addressed = human(activity_comment("@Juniper continue")).await.unwrap();
+    assert_eq!(addressed.delivery, Some(Delivery::Prompt));
+    let detail = ws.issue(&pool, issue_id).await;
+    let message = detail.thread.messages.items.last().unwrap();
+    assert_eq!(message.stream, MessageStream::Comments);
+    assert_eq!(message.mentions[0].actor_id, worker.unwrap());
+    assert_eq!(message.delivery_run_id, addressed.run_id);
 }
 
 #[tokio::test]
@@ -564,7 +584,15 @@ async fn stop_and_unknown_hold_the_checkout_until_proven_exit_and_a_new_human_ac
                 assert_eq!(human(start(issue_id, fresh)).await, Err(RunUnknown));
             }
         }
-        for action in [comment(issue_id, "@Tansy"), chat(team.id, "@개발1")] {
+        for action in [
+            comment(issue_id, "@Tansy"),
+            chat(team.id, "@개발1"),
+            HumanAction::Comment {
+                issue_id,
+                body: "continue".into(),
+                stream: Some(MessageStream::Log),
+            },
+        ] {
             let response = human(action).await.unwrap();
             assert_eq!(response.delivery, Some(Delivery::None));
             assert!(response.run_id.is_none());
@@ -847,7 +875,10 @@ async fn unauthorized_and_out_of_scope_writes_commit_nothing() {
     assert_eq!(scope.start_issue(issue_id, false).await, Err(Forbidden));
     assert_eq!(scope.chat(team.id, "Hi").await, Err(Forbidden));
     assert_eq!(scope.set_status(issue_id, Done).await, Err(Forbidden));
-    assert_eq!(scope.comment(sibling, "Hi", false).await, Err(NotFound));
+    assert_eq!(
+        scope.comment(sibling, "Hi", None, false).await,
+        Err(NotFound)
+    );
     assert_eq!(scope.request_review(sibling).await, Err(NotFound));
     drop(scope);
     let Authorized::Execute(mut scope) = Scope::agent(
@@ -863,7 +894,7 @@ async fn unauthorized_and_out_of_scope_writes_commit_nothing() {
     assert_eq!(scope.start_issue(issue_id, true).await, Err(Forbidden));
     assert_eq!(scope.set_status(adjacent.issue, Done).await, Err(NotFound));
     assert_eq!(
-        scope.comment(adjacent.issue, "Hi", false).await,
+        scope.comment(adjacent.issue, "Hi", None, false).await,
         Err(NotFound)
     );
     assert_eq!(

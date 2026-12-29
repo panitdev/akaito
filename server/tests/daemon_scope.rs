@@ -414,6 +414,7 @@ async fn revoked_defaults_and_retained_checkouts_refuse_new_work_but_human_recei
         start(false),
         start(true),
         HumanAction::Comment {
+            stream: None,
             issue_id,
             body: "@Backend retry".into(),
         },
