@@ -2,7 +2,7 @@ use icu_properties::{
     CodePointMapData, CodePointSetData,
     props::{GeneralCategory, GeneralCategoryGroup, TerminalPunctuation},
 };
-use sqlx::{QueryBuilder, Row, SqliteConnection};
+use sqlx::{QueryBuilder, SqliteConnection};
 
 use super::{ActorKind, ErrorCode, Scope, name_key};
 use crate::product::views::{MentionKind, MessageKind};
@@ -58,7 +58,7 @@ impl Scope {
             false,
         )
         .await?;
-        Ok(found && self.kind == ActorKind::Human && issue_id.is_some())
+        Ok(found && self.kind == ActorKind::Human)
     }
 }
 
@@ -103,30 +103,11 @@ async fn resolve(
     if !body.contains('@') {
         return Ok(false);
     }
-    let row = sqlx::query(
-        "SELECT d.name_key AS department, a.id AS coordinator_id, a.name_key AS coordinator,
-                w.id AS worker_id, w.name_key AS worker
-         FROM message m
-         JOIN conversation c ON c.workspace_id = m.workspace_id AND c.id = m.conversation_id
-         JOIN department d ON d.workspace_id = c.workspace_id AND d.id = c.department_id
-         JOIN actor a ON a.workspace_id = d.workspace_id AND a.id = d.coordinator_id
-         LEFT JOIN actor w ON w.workspace_id = c.workspace_id AND w.department_id = c.department_id
-           AND w.issue_id = c.issue_id AND w.kind = 'worker' AND w.retired_at IS NULL
-         WHERE m.workspace_id = ? AND m.id = ?",
-    )
-    .bind(workspace_id)
-    .bind(message_id)
-    .fetch_one(&mut *db)
-    .await?;
-    let coordinator: &str = row.try_get("coordinator")?;
-    let coordinator_id: &str = row.try_get("coordinator_id")?;
-    let department: &str = row.try_get("department")?;
-    let worker: Option<&str> = row.try_get("worker")?;
     let text: Vec<char> = body.chars().collect();
     // A synthetic ellipsis can hide part of a longer word or domain.
     // Only a complete result has a known boundary at the end of the text.
     let complete = !truncated && text.len() <= MAX_SCALARS;
-    let mut mentions = Vec::new();
+    let mut tokens = Vec::new();
     let mut cursor = 0;
     let mut quote_end = 0;
     while cursor < text.len() && cursor < MAX_SCALARS {
@@ -152,24 +133,39 @@ async fn resolve(
         if cursor > MAX_SCALARS || !at_end(&text[cursor..], complete) {
             continue;
         }
-        let (kind, actor_id) = if key == coordinator {
-            (MentionKind::Coordinator, coordinator_id)
-        } else if key == department {
-            (MentionKind::Department, coordinator_id)
-        } else if Some(key.as_str()) == worker {
-            (MentionKind::Worker, row.try_get::<&str, _>("worker_id")?)
-        } else {
-            continue;
-        };
-        if mentions.len() == MAX_MENTIONS {
-            if message_kind == MessageKind::Result {
-                break;
-            }
+        tokens.push((start as i64, cursor as i64, key));
+    }
+    if tokens.is_empty() {
+        return Ok(false);
+    }
+    // Look up just the candidate names, even in a room with many issues.
+    // Issue messages can resolve only their own current worker.
+    let mut mentions: Vec<(i64, i64, String, MentionKind)> = sqlx::query_as(
+        "SELECT token.value ->> 0, token.value ->> 1,
+                coalesce(a.id, d.coordinator_id), coalesce(a.kind, 'department')
+         FROM message m
+         JOIN conversation c ON c.workspace_id = m.workspace_id AND c.id = m.conversation_id
+         JOIN department d ON d.workspace_id = c.workspace_id AND d.id = c.department_id
+         CROSS JOIN json_each(?) token
+         LEFT JOIN actor a ON a.workspace_id = d.workspace_id AND a.department_id = d.id
+           AND a.name_key = token.value ->> 2 AND a.retired_at IS NULL
+           AND (c.kind = 'home' OR a.id = d.coordinator_id OR a.issue_id = c.issue_id)
+         WHERE m.workspace_id = ? AND m.id = ?
+           AND (a.id IS NOT NULL OR d.name_key = token.value ->> 2)
+         ORDER BY token.key LIMIT ?",
+    )
+    .bind(serde_json::to_string(&tokens).map_err(|_| ErrorCode::Internal)?)
+    .bind(workspace_id)
+    .bind(message_id)
+    .bind(MAX_MENTIONS as i64 + 1)
+    .fetch_all(&mut *db)
+    .await?;
+    if mentions.len() > MAX_MENTIONS {
+        if message_kind != MessageKind::Result {
             return Err(ErrorCode::InvalidInput);
         }
-        mentions.push((start as i64, cursor as i64, actor_id, kind));
+        mentions.truncate(MAX_MENTIONS);
     }
-
     if mentions.is_empty() {
         return Ok(false);
     }

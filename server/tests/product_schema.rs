@@ -1033,3 +1033,53 @@ async fn worker_question_upgrade_preserves_0014_calls_and_routes_only_own_questi
             .is_none()
     );
 }
+
+#[tokio::test]
+async fn human_mention_upgrade_keeps_0015_inputs_and_open_questions() {
+    let (_dir, pool, rows) = upgrade_messages(15, "
+        INSERT INTO message (workspace_id,id,conversation_id,actor_id,run_id,initiated_by,body,created_at)
+        VALUES ('$','task','$thread','$lead','$parent','$person','inspect',14),
+               ('$','question','$thread','$worker','$run','$person','why?',15);
+        INSERT INTO agent_call (workspace_id,department_id,message_id,caller_run_id,target_actor_id,
+                                target_run_id,state,input_prefix,mode,created_at,open_question)
+        VALUES ('$','$dept','task','$parent','$worker','$run','pending','Lead: ','queued',14,0),
+               ('$','$dept','question','$run','$lead','$parent','pending','Worker: ','steer',15,1);
+        INSERT INTO message (workspace_id,id,conversation_id,actor_id,initiated_by,body,stream,created_at)
+        VALUES ('$','old','$thread','$person','$person','old note','comments',16);
+    ").await;
+    assert_eq!(rows.len(), 4);
+    let inputs: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT conversation_id, delivery, body FROM pending_run_input ORDER BY seq",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        inputs,
+        [
+            ("ahome".into(), "prompt".into(), "Fix it".into()),
+            ("athread".into(), "queued".into(), "Lead: inspect".into()),
+            ("ahome".into(), "steer".into(), "Worker: why?".into()),
+        ]
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("SELECT worker_id FROM open_worker_question")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        "aworker"
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM agent_call WHERE input_id IS NULL")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        2
+    );
+    trigger(
+        &pool,
+        "invalid_delivery",
+        "UPDATE message SET delivery='queued',delivery_run_id='aparent' WHERE id='old'",
+    )
+    .await;
+}

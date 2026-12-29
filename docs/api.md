@@ -95,9 +95,54 @@ to the worker and start the issue if idle, send
 }
 ```
 
-For the activity timeline, use `"stream": "comments"`. Send a worker
-mention with `comment` to reach the worker even when idle. Use
-`thread_comment` to save a note without delivery.
+For the activity timeline, send a `comment` with `"stream": "comments"`.
+It goes to the agents it mentions or, if none resolve, to the coordinator.
+For example, with Juniper already running, send
+
+```json
+{
+  "action": "comment",
+  "issue_id": "79938bf2-3280-4cdb-a342-bac36ffabb7a",
+  "stream": "comments",
+  "body": "@Backend @Juniper 확인해 주세요."
+}
+```
+
+The HTTP 200 receipt identifies the single message and the worker's
+delivery in this issue.
+
+```json
+{
+  "department_id": "ac182ad6-ad66-4996-bca4-669b31550722",
+  "issue_id": "79938bf2-3280-4cdb-a342-bac36ffabb7a",
+  "message_id": "47a52cb6-fa40-42ac-8690-f374a304c487",
+  "run_id": "bd50fdbb-9662-4073-af55-c93de0f4946b",
+  "delivery": "queued"
+}
+```
+
+Find that message by ID in the comments read below. Its `addressed_to`
+array can change independently for each recipient.
+
+```json
+[
+  {
+    "actor": {"id": "89e80e2c-4ac6-416b-b0d0-e70254a2a65d", "kind": "coordinator", "name": "Backend"},
+    "state": "delivered"
+  },
+  {
+    "actor": {"id": "f815dc33-f663-4a30-a38d-3dfac81bd671", "kind": "worker", "name": "Juniper"},
+    "state": "pending"
+  }
+]
+```
+
+In the room, use `{"action":"chat","department_id":"ac182ad6-ad66-4996-bca4-669b31550722","body":"@Juniper 확인해 주세요."}`.
+Read `GET /departments/{id}` for the home thread. The [recipient rules](product.md#issue-messages)
+explain which names resolve. The receipt has `delivery: "none"` and
+`run_id: null` when only another conversation receives input.
+
+Use `thread_comment` to save a note without delivery in either issue stream.
 Omitting `stream` preserves legacy behavior. Both actions store the
 message in `log` when omitted, and only a `comment` with a resolved
 mention starts idle work in that case. Keep the original action and

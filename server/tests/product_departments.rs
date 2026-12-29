@@ -735,7 +735,7 @@ async fn quoted_names_support_escaped_quotes_and_slashes_and_do_not_match_substr
 }
 
 #[tokio::test]
-async fn triggers_require_a_human_issue_comment_and_targets_are_local_and_current() {
+async fn human_mentions_are_local_and_current_in_issues_and_rooms() {
     use ActorKind::{Coordinator, Human, Worker};
     let (_dir, pool) = database().await;
     let ws = TestWorkspace::create(&pool, IdentityId::new()).await;
@@ -745,7 +745,7 @@ async fn triggers_require_a_human_issue_comment_and_targets_are_local_and_curren
     team.add_issue(&pool, &ws, issue, 2).await;
     for (author, target, trigger, count) in [
         (Human, Some(team.issue), true, 2),
-        (Human, None, false, 1),
+        (Human, None, true, 2),
         (Coordinator, Some(team.issue), false, 2),
         (Worker, Some(team.issue), false, 2),
     ] {
