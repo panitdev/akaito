@@ -183,7 +183,7 @@
   position: absolute;
   inset: var(--s3) auto var(--s3) 0;
   width: 3px;
-  border-radius: var(--r1);
+  border-radius: var(--pill);
   background: var(--thread);
 }
 .product .mention {
@@ -210,8 +210,8 @@
   min-height: 28px;
   height: auto;
   max-width: 100%;
-  padding: 0 var(--s2);
-  border-radius: var(--r1);
+  padding: 0 var(--s3);
+  border-radius: var(--pill);
   border: 1px solid var(--border);
   background: var(--background);
   font: var(--quiet);
@@ -250,7 +250,9 @@
   max-height: min(200px, 25dvh);
 }
 .product .compose button[data-size] {
-  --button-height: 36px;
+  width: 36px;
+  height: 36px;
+  padding: 0;
   border-radius: 50%;
   background: var(--foreground);
   color: var(--background);

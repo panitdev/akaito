@@ -235,7 +235,7 @@
   inset: 0 var(--s2) auto;
   height: var(--nav-height);
   background: var(--press);
-  border-radius: var(--r1);
+  border-radius: var(--pill);
   pointer-events: none;
 }
 .workspace-links [data-sidebar-row][data-active="true"] {

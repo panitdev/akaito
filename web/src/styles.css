@@ -12,9 +12,10 @@
   --s4: 16px;
   --s5: 24px;
   --s6: 32px;
-  --r1: 8px;
-  --r2: 12px;
-  --r3: 20px;
+  --r1: 12px;
+  --r2: 16px;
+  --r3: 22px;
+  --pill: 999px;
   --title: 600 20px/28px var(--font-geist-sans);
   --strong: 600 14px/20px var(--font-geist-sans);
   --text: 400 14px/22px var(--font-geist-sans);
@@ -66,14 +67,10 @@
 }
 
 :is(.product, .auth) [data-size][data-variant] {
-  --button-height: 32px;
-  height: var(--button-height);
   max-width: 100%;
-  padding: 0 var(--s3);
   font: var(--quiet);
+  font-weight: 500;
   border: 0;
-  border-radius: var(--r1);
-  box-shadow: none;
   cursor: pointer;
   transition:
     background var(--fast),
@@ -86,8 +83,6 @@
   background: var(--press);
 }
 .product [data-variant][data-size^="icon"] {
-  padding: 0;
-  width: var(--button-height);
   color: var(--muted-foreground);
 }
 .product [data-variant][data-size] svg:not(.st) {
