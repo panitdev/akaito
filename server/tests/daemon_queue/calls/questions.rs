@@ -616,3 +616,109 @@ async fn closing_an_issue_releases_its_question_even_if_reopened_before_home_fin
         assert_eq!(m.review_count(issue).await, 0);
     }
 }
+
+#[tokio::test]
+async fn one_human_comment_has_independent_replayable_inputs_and_only_worker_delivery_answers() {
+    let (dir, pool) = database().await;
+    let mut m = Machine::create(&pool).await;
+    let issue = m.issue().await;
+    let (worker, home, question) = m.delivered_question(issue).await;
+    let run = worker.run_id;
+    let key = Uuid::new_v4();
+    let body = format!(
+        "@Lead @개발 @{} @{} 확인",
+        worker.actor_name, worker.actor_name
+    );
+    let post = || HumanAction::Comment {
+        issue_id: issue,
+        stream: Some(MessageStream::Comments),
+        body: body.clone(),
+    };
+    let send = || human(&pool, m.ws.identity, m.ws.workspace_id, key, post());
+    let (a, b) = tokio::join!(send(), send());
+    assert_eq!(a, b);
+    let receipt = a.unwrap();
+    let message = id(receipt.message_id.clone());
+    assert_eq!(receipt.run_id, Some(run.to_string()));
+    assert_eq!(receipt.delivery, Some(Delivery::Queued));
+    assert!(m.question_open(question).await);
+    let calls = m.room_calls().await;
+    assert_eq!(calls.len(), 3);
+    assert_eq!(calls[0].message_id, calls[1].message_id);
+    assert_eq!(calls[0].mentions.len(), 4);
+    assert!(matches!(m.job(false, &[home]).await, Job::Input {
+        message_id, body: text, ..
+    } if message_id == message && text == format!("issue_id: {issue}\n{body}")));
+    input_ack(&pool, m.link, home, message).await.unwrap();
+    assert!(m.question_open(question).await);
+    let calls = m.room_calls().await;
+    assert_eq!(calls[0].state, CallState::Pending);
+    assert_eq!(calls[1].state, CallState::Delivered);
+
+    let steer = m.job(false, &[run]).await;
+    let Job::Input {
+        message_id: wire_id,
+        body: ref text,
+        ..
+    } = steer
+    else {
+        panic!()
+    };
+    assert_eq!(text, &body);
+    assert_ne!(wire_id, message);
+    assert_eq!(input_ack(&pool, m.link, run, message).await, Err(NotFound));
+    assert_eq!(input_ack(&pool, m.link, home, wire_id).await, Err(NotFound));
+    let mut settings = m.settings();
+    settings.coordinator_name = Some("Renamed".into());
+    m.act(HumanAction::UpdateDepartment {
+        department_id: m.department,
+        settings,
+    })
+    .await;
+    pool.close().await;
+    m.pool = akaito_server::open_database(dir.path().join("app.db"))
+        .await
+        .unwrap();
+    m.link = connect(&m.pool, m.ws.workspace_id, m.ws.daemon_id).await;
+    assert_eq!(
+        human(&m.pool, m.ws.identity, m.ws.workspace_id, key, post()).await,
+        Ok(receipt)
+    );
+    assert!(m.job(false, &[run]).await == steer);
+    assert!(m.send(run, 2, finish(Outcome::Succeeded)).await);
+    assert!(matches!(m.job(false, &[]).await, Job::Input {
+        message_id, mode: InputMode::Prompt, ..
+    } if message_id == wire_id));
+    assert!(m.question_open(question).await);
+    input_ack(&m.pool, m.link, run, wire_id).await.unwrap();
+    assert!(!m.question_open(question).await);
+    let calls = m.room_calls().await;
+    assert_eq!(calls.len(), 3);
+    assert_eq!(calls[0].state, CallState::Delivered);
+    assert_eq!(calls[1].target.as_ref().unwrap().name, "Renamed");
+    m.send(run, 3, turn(&worker, true)).await;
+    let next = m.ask(run, Uuid::new_v4(), "again").await.unwrap();
+    input_ack(&m.pool, m.link, run, wire_id).await.unwrap();
+    assert!(m.question_open(id(next.message_id)).await);
+}
+
+#[tokio::test]
+async fn human_room_input_resets_the_streak_without_spending_a_call() {
+    let (_dir, pool) = database().await;
+    let m = Machine::create(&pool).await;
+    let home = m.coordinator().await;
+    let issue = m.issue().await;
+    for round in 0..2 {
+        for n in 0..5 {
+            let receipt = m.call(home, Uuid::new_v4(), issue, "go").await.unwrap();
+            assert_eq!(receipt.delivery == Some(Delivery::Missed), n == 4);
+        }
+        if round == 0 {
+            m.act(HumanAction::Chat {
+                department_id: m.department,
+                body: "@Juniper continue".into(),
+            })
+            .await;
+        }
+    }
+}

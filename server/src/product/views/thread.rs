@@ -82,7 +82,9 @@ impl Scope {
                     a.department_id AS actor_department_id, m.initiated_by, h.name AS initiator_name,
                     m.run_id, m.kind, m.stream, m.body, m.linked_issue_id, m.source_run_id,
                     worker.name AS source_worker_name, source.status AS source_status,
-                    CASE WHEN target.ended_at IS NULL OR m.delivery NOT IN ('prompt','queued','steer')
+                    CASE WHEN local.mode IS NOT NULL THEN
+                           CASE WHEN local.state = 'pending' THEN local.mode ELSE local.state END
+                         WHEN target.ended_at IS NULL OR m.delivery NOT IN ('prompt','queued','steer')
                          THEN m.delivery
                          WHEN EXISTS (
                            SELECT 1 FROM run later
@@ -103,8 +105,15 @@ impl Scope {
                                  AND (h.kind = 'notice' OR h.body <> '')
                              )
                          ) THEN 'included' ELSE 'missed' END AS delivery,
-                    m.delivery_run_id, m.created_at
+                    coalesce(m.delivery_run_id, local.target_run_id) AS delivery_run_id, m.created_at
              FROM message m
+             LEFT JOIN agent_call local ON local.workspace_id = m.workspace_id AND local.message_id = m.id
+               AND local.caller_run_id IS NULL AND local.mode IS NOT NULL AND EXISTS (
+                   SELECT 1 FROM run r JOIN runtime_session s
+                     ON s.workspace_id = r.workspace_id AND s.id = r.session_id
+                   WHERE r.workspace_id = m.workspace_id AND r.id = local.target_run_id
+                     AND s.conversation_id = m.conversation_id
+               )
              LEFT JOIN run target ON target.workspace_id = m.workspace_id AND target.id = m.delivery_run_id
              LEFT JOIN run source ON source.workspace_id = m.workspace_id AND source.id = m.source_run_id
              LEFT JOIN actor worker ON worker.workspace_id = source.workspace_id AND worker.id = source.actor_id

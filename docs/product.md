@@ -85,15 +85,39 @@ The optional `stream` must be the string `comments` or `log`. Retry with
 the same stream, including omission. Adding, removing or changing it
 with the same key returns 409 `idempotency_conflict`.
 
-| Human action | Stored in | Idle issue | Active worker |
-| --- | --- | --- | --- |
-| `comment` with `log` | `log` | Start the worker | Queue input |
-| `comment` with `comments` | `comments` | Start only on a resolved mention | Queue input |
-| `comment` without `stream` | `log` | Start only on a resolved mention | Queue input |
-| `thread_comment` | Selected stream, default `log` | Save only | Save only |
+| Human action | Stored in | Recipient |
+| --- | --- | --- |
+| `chat` | Department home | Mentioned agents, default coordinator |
+| `comment` with `comments` | Issue activity | Mentioned agents, default coordinator |
+| `comment` with `log` | Issue work log | Worker, even when idle and regardless of mentions |
+| `comment` without `stream` | Issue work log | Active worker, or start the worker on any resolved mention |
+| `thread_comment` | Selected issue stream, default `log` | Nobody, even with mentions |
 
-A human mention of the department, coordinator or current worker can
-start the issue's worker. Stopping and unknown runs receive no input.
+For a room or activity post, resolve names at send time. The department and
+coordinator names address the same coordinator. An issue can address
+its own current worker. A room can address any current worker in the
+department. Unresolved names, including retired workers, stay plain text.
+If no names resolve, the coordinator alone receives the message. Repeated
+names keep all their display ranges and produce one delivery per actor.
+Retrying preserves the original recipients after renames and Start fresh.
+
+One message stays in the source thread. Each idle recipient starts through
+the usual path, including on an offline machine. Active runs get input in
+order by steering or on their next turn. Stopping and unknown runs miss
+their own delivery. A room mention gives a worker just that message as
+input. It grants no access to room history. A coordinator receives an
+issue comment with an `issue_id: <UUID>` line prepended when it fits
+within 16,384 scalars. The full body always takes priority.
+
+The receipt's `delivery` and `run_id`, and the message's `delivery` and
+`delivery_run_id`, describe only the run in the source conversation.
+For example, a coordinator-only issue comment returns `none` and null
+even when it starts a home run. For all activity comments sent with
+`comment` and room messages with resolved mentions, read the message's
+`addressed_to` for each recipient's current state, in first-mention order.
+Use `message_id` from the receipt to find it. A plain room post and
+work-log input retain their original delivery fields.
+
 Use `thread_comment` for a note that should stay on the timeline, including
 drafts written while stopping. It records mentions and returns delivery
 `none` even if a new run starts before the post arrives. A later run may
@@ -186,7 +210,8 @@ a late `message_worker` is an ordinary call.
 Each coordinator run can send 10 calls. Each worker run can ask 3
 questions, with only one open per worker across runs. Both directions
 share a limit of 4 consecutive calls per department. Only a human message
-in the room or any of its issues resets that streak. Admitted calls count
+in the room or any of its issues resets that streak. Human deliveries
+never count toward these limits or open questions. Admitted agent calls count
 even if later missed. Past any limit, the server saves the message and a
 missed call, puts the issue in `in_review` (Needs you) and sends no input.
 A call never decides an approval.
@@ -244,10 +269,11 @@ to 16,384 scalars, marking truncation with an ellipsis.
 ### Department calls
 
 `GET /departments/{id}/calls` is an owner read. Agents have no access to
-this list. Each item describes one delivery in the department, newest
-insertion first. The issue comes from the message's conversation. The
-body and mention ranges match the stored message. Here is a complete page
-for a department with one call.
+this list. Each item describes one delivery from an issue, newest first.
+This includes human activity comments sent with `comment`. Room messages
+show their recipients in the home thread and have no source issue, so
+they do not appear here. The body and mention ranges match the stored
+message. Here is a complete page for a department with one call.
 
 ```json
 {
@@ -290,7 +316,7 @@ department returns `{"items":[],"next_before":null}`.
 Fold rows with the same `exchange_id` across pages and issues. Questions
 use the target coordinator run ID. Calls from that run, including forwards,
 use the same ID. A later run's calls use that run's own ID, even for a
-late reply. Calls without a coordinator run use the
+late reply. Human deliveries and calls without a coordinator run use the
 message ID. Several questions and unrelated tasks in one run can share a
 fold. The tools have no forwarding reference, so the server cannot tell
 which question a forward concerns or link a later run's forward by text.

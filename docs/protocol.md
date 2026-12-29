@@ -155,7 +155,12 @@ job with its own `type`.
 - `input` carries `run_id`, `message_id`, `mode` (`prompt` or `steer`) and
   a nonblank `body`. Both start prompts and inputs may carry a human
   message or a server-prefixed agent call. A worker question names its
-  source issue in the prefix. Acknowledge delivery by message ID. A home
+  source issue in the prefix. A human issue comment sent to the coordinator
+  also includes the issue ID when it fits. Treat the input's `message_id` as
+  an opaque delivery ID and echo it with `run_id` in `input_ack`. A single
+  message can reach multiple runs on the same daemon. Extra follow-ups
+  have distinct, stable UUIDs so each has its own journal entry. Start
+  commands keep the original `origin_message_id` for all recipients. A home
   continuation in `prompt` mode may also carry `notices`, an array of
   recent message objects with `role` set to `system`. Omit the field
   for an empty list. Reject nonempty notices on a steer or a worker run.

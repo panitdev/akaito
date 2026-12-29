@@ -401,3 +401,6 @@ async fn prefix_must_fit_the_wire_limit_before_starting_work() {
 
 #[path = "calls/questions.rs"]
 mod questions;
+
+#[path = "calls/mentions.rs"]
+mod mentions;

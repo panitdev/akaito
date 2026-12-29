@@ -726,3 +726,44 @@ async fn unknown_home_blocks_even_a_builtin_question() {
         .unwrap();
     assert_eq!(status, ["unknown"]);
 }
+
+#[tokio::test]
+async fn human_issue_comment_starts_builtin_and_queued_mentions_wait_for_their_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = crate::open_database(dir.path().join("test.db"))
+        .await
+        .unwrap();
+    let f = Fixture::new(&db).await;
+    let (issue, _) = f.worker(&db).await;
+    f.act(
+        &db,
+        json!({"action":"comment","issue_id":issue,"stream":"comments","body":"상태는?"}),
+    )
+    .await;
+    let job = claim(&db, 0).await.unwrap().unwrap();
+    assert_eq!(f.chat(&db, "@팀 later").await, job.id);
+    let runner = Runner {
+        job: &job,
+        pool: &db,
+    };
+    let first: Value = serde_json::from_str(&runner.context("").await.unwrap()).unwrap();
+    assert_eq!(first["prompt"], format!("issue_id: {issue}\n상태는?"));
+    assert_eq!(first["history"], json!([]));
+    assert!(
+        finish(&db, f.w, job.id, Outcome::Succeeded, "stop", "reply")
+            .await
+            .unwrap()
+    );
+    let next = runner.context("reply").await.unwrap();
+    assert_eq!(next.matches("@팀 later").count(), 1);
+    assert!(!next.contains("상태는?"));
+    let delivered: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM agent_call WHERE state='delivered' AND NOT open_question AND caller_run_id IS NULL",
+    ).fetch_one(&db).await.unwrap();
+    assert_eq!(delivered, 2);
+    assert!(
+        !finish(&db, f.w, job.id, Outcome::Succeeded, "stop", "done")
+            .await
+            .unwrap()
+    );
+}
