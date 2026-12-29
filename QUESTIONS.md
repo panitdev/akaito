@@ -198,3 +198,10 @@ works around them.
 
 May these change in charlotte-gpui, followed by a new pin here? Otherwise
 both stay as they are.
+
+## Conversation UI · web wiring · 2026-12-30 (closed)
+
+Claude, who owns the views, fixed the gaps Codex listed: quick view controls
+stay mounted, focus returns to its opener, rows and replies move once, bubbles
+and commands wrap, phone links are 44 px. The comment count shows `50+` while
+older comments are not loaded. API keys stay in settings. No library changed.

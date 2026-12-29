@@ -1,10 +1,12 @@
 import { Button } from "@charlotte-ui/button";
+import { motion } from "framer-motion";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { Loading, Problem } from "../../feedback";
 import { text } from "../../text";
+import { travel } from "../motion";
 import { StatusGlyph } from "../shared";
 import { Conditions, Earlier } from "./conversation";
-import { Avatar, Replies, role, Says, Segments, t, Time } from "./parts";
+import { Answer, Avatar, role, Says, Segments, t, Time } from "./parts";
 import type { IssueItem, IssuesPageProps } from "./types";
 import "./view.css";
 
@@ -61,20 +63,21 @@ function Ask({
           {text.retry}
         </Button>
       )}
-      {!!item.replies.length && (
-        <Replies
-          replies={item.replies}
-          onReply={(reply) => onReply(item.id, reply)}
-        />
-      )}
-      {item.feedback && <span className="v-quiet">{item.feedback}</span>}
+      <Answer
+        replies={item.replies}
+        feedback={item.feedback}
+        gap={12}
+        onReply={(reply) => onReply(item.id, reply)}
+      />
     </article>
   );
 }
 
 function Row({ issue, room }: { issue: IssueItem; room: boolean }) {
   return (
-    <a
+    <motion.a
+      layout="position"
+      transition={travel}
       className="v-row"
       href={issue.href}
       aria-current={issue.current || undefined}
@@ -93,7 +96,7 @@ function Row({ issue, room }: { issue: IssueItem; room: boolean }) {
       ) : (
         <span aria-hidden />
       )}
-    </a>
+    </motion.a>
   );
 }
 
@@ -126,7 +129,7 @@ export function IssuesPage({
           {t("New issue", "새 이슈")}
         </Button>
       </header>
-      <div className="v-scroll">
+      <motion.div layoutScroll className="v-scroll">
         <div className="v-column">
           <Conditions
             notices={notices}
@@ -203,20 +206,27 @@ export function IssuesPage({
                   }))}
                 />
               </header>
-              {shown.map((group) => (
-                <section key={group.id} className="v-group">
-                  <h3>
-                    <bdi>{group.label}</bdi> {group.items.length}
-                  </h3>
-                  {group.items.map((issue) => (
-                    <Row
-                      key={issue.id}
-                      issue={issue}
-                      room={groupBy === "state"}
-                    />
-                  ))}
-                </section>
-              ))}
+              {/* One list, so a row that changes its group stays the same row. */}
+              {!!shown.length && (
+                <div className="v-groups">
+                  {shown.flatMap((group) => [
+                    <motion.h3
+                      layout="position"
+                      transition={travel}
+                      key={"group-" + group.id}
+                    >
+                      <bdi>{group.label}</bdi> {group.items.length}
+                    </motion.h3>,
+                    ...group.items.map((issue) => (
+                      <Row
+                        key={issue.id}
+                        issue={issue}
+                        room={groupBy === "state"}
+                      />
+                    )),
+                  ])}
+                </div>
+              )}
               {!shown.length && (
                 <p className="v-quiet">
                   {t("No issues yet.", "아직 이슈가 없습니다.")}
@@ -234,7 +244,7 @@ export function IssuesPage({
             </section>
           )}
         </div>
-      </div>
+      </motion.div>
     </main>
   );
 }

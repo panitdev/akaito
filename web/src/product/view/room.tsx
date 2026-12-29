@@ -1,6 +1,6 @@
 import { Button } from "@charlotte-ui/button";
 import { ChevronLeft, Plus, SlidersHorizontal, X } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useSide } from "../motion";
 import { Conversation } from "./conversation";
 import { Avatar, IssueLink, t } from "./parts";
@@ -99,6 +99,22 @@ export function Room({
   const next = children || (panel ? null : quick);
   if (next !== quick) setQuick(next);
   const { root, mounted } = useSide(!!children || panel);
+  // Beside an open panel the side does not close with the issue, so return to
+  // its link here.
+  const link = useRef<string>(null);
+  const viewing = !!children;
+  useLayoutEffect(() => {
+    if (!viewing) return;
+    const room = root.current;
+    link.current = document.activeElement?.getAttribute("href") ?? null;
+    return () =>
+      queueMicrotask(() => {
+        if (document.activeElement !== document.body || !link.current) return;
+        room
+          ?.querySelector<HTMLElement>(`a[href="${CSS.escape(link.current)}"]`)
+          ?.focus({ preventScroll: true });
+      });
+  }, [viewing, root]);
   const waiting = issues.filter((issue) => issue.group === "needs_you").length;
   const people = members
     .filter((person) => person.id !== coordinator?.id)

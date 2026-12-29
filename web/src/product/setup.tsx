@@ -46,18 +46,17 @@ type SetupRoute = Extract<
   Route,
   { kind: "welcome" | "machines" | "settings" | "new" }
 >;
-type Menu = { onMenu: () => void };
 
-export function Setup({ route, onMenu }: { route: SetupRoute } & Menu) {
+export function Setup({ route }: { route: SetupRoute }) {
   if (route.kind === "welcome")
     return (
-      <Page title={t("Set up Akaito", "Akaito 설정")} onMenu={onMenu}>
+      <Page title={t("Set up Akaito", "Akaito 설정")}>
         <Steps welcome />
       </Page>
     );
-  if (route.kind === "machines") return <Machines onMenu={onMenu} />;
+  if (route.kind === "machines") return <Machines />;
   const id = route.kind === "settings" ? route.departmentId : null;
-  return <Settings key={id} departmentId={id} onMenu={onMenu} />;
+  return <Settings key={id} departmentId={id} />;
 }
 
 // Machine names and repository labels need not be unique, even on one host.
@@ -275,14 +274,14 @@ function Steps({ welcome = false }: { welcome?: boolean }) {
   );
 }
 
-function Machines({ onMenu }: Menu) {
+function Machines() {
   const { machines } = useWorkspace();
   const [open, setOpen] = useState(false);
   const label = labels(machines);
   return (
     <Page
       title={machinesTitle}
-      onMenu={onMenu}
+
       actions={
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
@@ -462,10 +461,7 @@ function MachineRow({ machine, label }: { machine: Machine; label: string }) {
   );
 }
 
-function Settings({
-  departmentId,
-  onMenu,
-}: { departmentId: string | null } & Menu) {
+function Settings({ departmentId }: { departmentId: string | null }) {
   const detail = useDepartment(departmentId);
   const keys = useProviders();
   const { workspace } = useWorkspace();
@@ -489,7 +485,6 @@ function Settings({
           t("Department settings", "부서 설정")
         )
       }
-      onMenu={onMenu}
     >
       {(detail.loading || keys.state === undefined) && (
         <Loading>{t("Loading settings…", "설정을 불러오는 중…")}</Loading>

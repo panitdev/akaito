@@ -16,6 +16,18 @@ const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const routes = {
   home: { kind: "home", departmentId: ids.backend },
   issue: { kind: "issue", departmentId: ids.backend, issueId: ids.reconnect },
+  quick: {
+    kind: "issue",
+    departmentId: ids.backend,
+    issueId: ids.reconnect,
+    view: "quick",
+  },
+  log: {
+    kind: "issue",
+    departmentId: ids.backend,
+    issueId: ids.reconnect,
+    view: "log",
+  },
   issues: { kind: "issues" },
   inbox: { kind: "inbox" },
   machines: { kind: "machines" },
@@ -107,11 +119,25 @@ export class Scene {
   }
 
   private thread(data: Thread, params: URLSearchParams): Thread {
-    query(params, "messages_before", "attempts_before", "activity_before");
+    query(
+      params,
+      "stream",
+      "messages_before",
+      "attempts_before",
+      "activity_before",
+    );
+    const filter = params.get("stream");
+    expect([null, "comments", "log"]).toContain(filter);
+    const messages = data.messages.items
+      .map((m) => ({ ...m, stream: m.stream ?? ("log" as const) }))
+      .filter((m) => !filter || m.stream === filter);
     const stream = <T extends { id: string }>(page: List<T>, key: string) =>
       this.list([...page.items].reverse(), params.get(key), true);
     return {
-      messages: stream(data.messages, "messages_before"),
+      messages: stream(
+        { ...data.messages, items: messages },
+        "messages_before",
+      ),
       attempts: stream(data.attempts, "attempts_before"),
       activity: stream(data.activity, "activity_before"),
     };

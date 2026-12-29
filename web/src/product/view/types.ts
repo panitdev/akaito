@@ -228,6 +228,7 @@ export type LoadedIssuePageProps = {
   activityHref: string;
   logHref: string;
   comments: number; // comments only, not changes
+  commentsPartial?: boolean; // there are more than that
   activity: Pane;
   log: Pane & { live: string | null; onRunDetails?: () => void };
   actions: Reply[];

@@ -292,7 +292,8 @@ function thread(
   return (
     page(
       t.messages,
-      (m) => message(m, departmentId, owner),
+      (m) =>
+        message(m, departmentId, owner) && (!q.stream || m.stream === q.stream),
       q.messages_before,
       true,
     ) &&
@@ -430,7 +431,13 @@ function receipt(r: Receipt, action: HumanAction) {
 function query(params: PageQuery | IssueQuery | ThreadQuery | ApprovalQuery) {
   const pairs = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined) pairs.set(key, pathId(value));
+    if (value !== undefined)
+      pairs.set(
+        key,
+        key === "stream" && (value === "log" || value === "comments")
+          ? value
+          : pathId(value),
+      );
   }
   return pairs.size ? "?" + pairs : "";
 }
@@ -509,7 +516,14 @@ function actionBody(input: HumanAction) {
       });
     case "comment":
     case "thread_comment":
+      if (
+        input.stream !== undefined &&
+        input.stream !== "comments" &&
+        input.stream !== "log"
+      )
+        throw invalid;
       return JSON.stringify({
+        stream: input.stream,
         action,
         issue_id: input.issue_id,
         body: input.body,
@@ -778,22 +792,8 @@ export function createClient({
         signal,
       );
     },
-    isChatRetry(departmentId: string, body: string) {
-      // Let submit report invalid input through the usual error path.
-      if (!retries.size || !id(departmentId) || !text(body)) return false;
-      return retries.has(
-        actionBody({ action: "chat", department_id: departmentId, body }),
-      );
-    },
-    isThreadCommentRetry(issueId: string, body: string) {
-      return (
-        retries.size > 0 &&
-        id(issueId) &&
-        text(body) &&
-        retries.has(
-          actionBody({ action: "thread_comment", issue_id: issueId, body }),
-        )
-      );
+    isRetry(input: HumanAction) {
+      return retries.size > 0 && retries.has(actionBody(input));
     },
     async submit(action: HumanAction, signal?: AbortSignal) {
       lifetime.throwIfAborted();

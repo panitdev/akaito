@@ -1,44 +1,11 @@
 import { ArrowLeft } from "lucide-react";
 import { motion, useReducedMotion } from "framer-motion";
-import { travel, quick, useMovingRow } from "./motion";
+import { quick } from "./motion";
 import { Button } from "@charlotte-ui/button";
-import { Menu } from "lucide-react";
-import type { CSSProperties, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { language } from "../text";
-import {
-  departmentHue,
-  initial,
-  issueNumber,
-  issueState,
-  mentionParts,
-  roleLabel,
-  statusLabel,
-  type Status,
-} from "./labels";
-import type { Actor, Issue, Mention } from "./model";
-import { href } from "./routes";
+import { statusLabel, type Status } from "./labels";
 import "./shared.css";
-
-export function ActorMark({
-  actor,
-  small,
-}: {
-  actor: Pick<Actor, "kind" | "name" | "department_id">;
-  small?: boolean;
-}) {
-  const hue = actor.department_id
-    ? departmentHue(actor.department_id)
-    : undefined;
-  return (
-    <span
-      aria-hidden
-      className={`mark ${actor.kind}${small ? " small" : ""}`}
-      style={{ "--h": hue } as CSSProperties}
-    >
-      {initial(actor.name)}
-    </span>
-  );
-}
 
 const ring = <circle cx="8" cy="8" r="5.5" />;
 const glyph: Record<Status, ReactNode> = {
@@ -119,119 +86,14 @@ export function StatusGlyph({
   );
 }
 
-export function MentionText({
-  body,
-  mentions,
-}: {
-  body: string;
-  mentions: Mention[];
-}) {
-  return mentionParts(body, mentions).map((part) =>
-    typeof part === "string" ? (
-      part
-    ) : (
-      <bdi className="mention" key={part.start}>
-        @{part.name}
-      </bdi>
-    ),
-  );
-}
-
-export function IssueCard({
-  workspaceId,
-  issue,
-  current,
-  hint,
-  board = false,
-  status = issueState(issue),
-}: {
-  workspaceId: string;
-  issue: Issue;
-  current?: boolean;
-  hint?: ReactNode;
-  board?: boolean;
-  status?: Status;
-}) {
-  const { worker, department_id, department_name, opened_by, initiated_by } =
-    issue;
-  const ko = language === "ko";
-  const row = useMovingRow(board ? status : undefined);
-  return (
-    <motion.a
-      ref={row}
-      layout={board ? "position" : false}
-      transition={travel}
-      className="issue"
-      href={href(workspaceId, {
-        kind: "issue",
-        departmentId: department_id,
-        issueId: issue.id,
-      })}
-      aria-current={current || undefined}
-    >
-      <StatusGlyph status={status} decorative={!hint} />
-      <bdi className="issue-title">{issue.title}</bdi>
-      <span className="meta">
-        <bdi className="sr-only">{issueNumber(issue)}</bdi>
-        {worker ? (
-          <>
-            <span className="assignee">
-              <bdi>{worker.name}</bdi>
-            </span>
-            <span className="sr-only">
-              {roleLabel(worker.kind, department_name)}
-            </span>
-          </>
-        ) : (
-          <span className="sr-only">
-            <bdi>{department_name}</bdi> · {ko ? "작업자 없음" : "No worker"}
-          </span>
-        )}
-        <span className="cut">
-          {worker && "· "}
-          {hint || statusLabel(status)}
-        </span>
-      </span>
-      <span className="sr-only">
-        {ko ? "작성자 " : "Opened by "}
-        <bdi>{opened_by.name}</bdi> ·{" "}
-        {roleLabel(opened_by.kind, department_name)}
-        {initiated_by.id !== opened_by.id && (
-          <>
-            {ko ? " · 요청자 " : " for "}
-            <bdi>{initiated_by.name}</bdi>
-          </>
-        )}
-      </span>
-    </motion.a>
-  );
-}
-
-export function MenuButton({ onMenu }: { onMenu: () => void }) {
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      className="only-small"
-      aria-label={language === "ko" ? "탐색 메뉴 열기" : "Open navigation"}
-      onClick={onMenu}
-    >
-      <Menu aria-hidden />
-    </Button>
-  );
-}
-
 export function Page({
   back,
   title,
-  onMenu,
   actions,
   children,
 }: {
   back?: string;
   title: ReactNode;
-  onMenu: () => void;
   actions?: ReactNode;
   children: ReactNode;
 }) {
@@ -246,9 +108,7 @@ export function Page({
                   <ArrowLeft aria-hidden />
                 </a>
               </Button>
-            ) : (
-              <MenuButton onMenu={onMenu} />
-            )}
+            ) : null}
             <h2 className="grow">{title}</h2>
             {actions}
           </header>

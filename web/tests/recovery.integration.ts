@@ -71,6 +71,7 @@ async function department(owner: Owner) {
       events,
       notice: {
         kind: "notice",
+        stream: "log",
         actor: { kind: "system" },
         initiated_by,
         linked_issue_id: issue_id,
@@ -105,7 +106,14 @@ async function department(owner: Owner) {
           },
         ]);
         expect(final.thread.messages.items).toMatchObject([
-          { kind: "result", actor: worker, initiated_by, run_id, body },
+          {
+            kind: "result",
+            stream: "log",
+            actor: worker,
+            initiated_by,
+            run_id,
+            body,
+          },
         ]);
         expect(
           final.thread.activity.items.filter(
@@ -360,6 +368,7 @@ test.describe("a worker in a long step", () => {
       ...interrupted.thread.messages.items,
       {
         kind: "result",
+        stream: "log",
         actor: run.worker,
         run_id: next.run_id,
         body: "Continued draft",

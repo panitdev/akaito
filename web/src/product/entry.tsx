@@ -1,7 +1,7 @@
 import { WorkspaceProvider } from "./data";
 import { DepartmentView } from "./home";
 import { IssuePane } from "./issue";
-import { Board, Lists } from "./lists";
+import { Lists } from "./lists";
 import type { Account, Workspace } from "./model";
 import type { Route } from "./routes";
 import { Setup } from "./setup";
@@ -32,45 +32,28 @@ export default function Product({
       onSessionEnd={onSessionEnd}
     >
       <Shell route={route} account={account} onSignOut={onSignOut}>
-        {(page, onMenu) => {
+        {(page, from) => {
           switch (page.kind) {
             case "issues":
             case "inbox":
-              return <Lists route={page} onMenu={onMenu} />;
-            case "home":
-            case "board":
+              return <Lists />;
             case "issue":
+              if (page.view !== "quick")
+                return (
+                  <IssuePane key={page.issueId} route={page} from={from} />
+                );
               return (
                 <DepartmentView
                   key={page.departmentId}
                   route={page}
-                  ownerName={account.name}
-                  onMenu={onMenu}
-                >
-                  {(department, covered, shown) => (
-                    <>
-                      {!covered && (
-                        <Board
-                          key={page.kind === "board" ? "board" : "home"}
-                          departmentId={page.departmentId}
-                          department={department}
-                        />
-                      )}
-                      {shown && (
-                        <IssuePane
-                          closing={page.kind !== "issue"}
-                          issueId={shown}
-                          departmentId={page.departmentId}
-                          department={department}
-                          onMenu={onMenu}
-                        />
-                      )}
-                    </>
-                  )}
-                </DepartmentView>
+                  from={from}
+                />
               );
+            case "home":
+            case "board":
+              return <DepartmentView key={page.departmentId} route={page} />;
             default:
-              return <Setup route={page} onMenu={onMenu} />;
+              return <Setup route={page} />;
           }
         }}
       </Shell>

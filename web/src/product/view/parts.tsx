@@ -6,8 +6,14 @@ import {
   DialogDescription,
   DialogFooter,
   DialogTitle,
+  DialogTrigger,
 } from "@charlotte-ui/dialog";
-import { motion } from "framer-motion";
+import {
+  AnimatePresence,
+  motion,
+  useIsPresent,
+  useReducedMotion,
+} from "framer-motion";
 import { useId, useState, type CSSProperties, type ReactNode } from "react";
 import { Problem } from "../../feedback";
 import { language } from "../../text";
@@ -222,42 +228,40 @@ function ReplyButton({
       size="sm"
       variant={reply.primary ? "default" : "outline"}
       disabled={busy || reply.disabled}
-      onClick={() => (confirm ? setAsking(true) : void onReply())}
+      onClick={confirm ? undefined : () => void onReply()}
     >
       {reply.label}
     </Button>
   );
   if (!confirm) return button;
   return (
-    <>
-      {button}
-      <Dialog open={asking} onOpenChange={setAsking}>
-        <DialogContent className="product" showCloseButton={false}>
-          <DialogTitle>{confirm.title}</DialogTitle>
-          <DialogDescription>{confirm.body}</DialogDescription>
-          {confirm.problem && <Problem>{confirm.problem}</Problem>}
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button autoFocus variant="outline">
-                {t("Cancel", "취소")}
-              </Button>
-            </DialogClose>
-            <Button
-              disabled={busy || reply.disabled}
-              onClick={async () => {
-                setSending(true);
-                // Only an explicit false means that it did not happen.
-                const done = await onReply();
-                setSending(false);
-                if (done !== false) setAsking(false);
-              }}
-            >
-              {reply.label}
+    <Dialog open={asking} onOpenChange={setAsking}>
+      <DialogTrigger asChild>{button}</DialogTrigger>
+      <DialogContent className="product" showCloseButton={false}>
+        <DialogTitle>{confirm.title}</DialogTitle>
+        <DialogDescription>{confirm.body}</DialogDescription>
+        {confirm.problem && <Problem>{confirm.problem}</Problem>}
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button autoFocus variant="outline">
+              {t("Cancel", "취소")}
             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
+          </DialogClose>
+          <Button
+            disabled={busy || reply.disabled}
+            onClick={async () => {
+              setSending(true);
+              // Only an explicit false means that it did not happen.
+              const done = await onReply();
+              setSending(false);
+              if (done !== false) setAsking(false);
+            }}
+          >
+            {reply.label}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -277,6 +281,65 @@ export function Replies({
           onReply={() => onReply(reply.id)}
         />
       ))}
+    </div>
+  );
+}
+
+function Leaving({ children }: { children: ReactNode }) {
+  return <div inert={!useIsPresent()}>{children}</div>;
+}
+
+// Replies and what came of them. Answered replies fold away, so the rows below
+// move up once.
+export function Answer({
+  replies,
+  feedback,
+  gap = 6,
+  onReply,
+}: {
+  replies?: Reply[];
+  feedback?: string;
+  gap?: number;
+  onReply: (id: string) => unknown;
+}) {
+  const [asked] = useState(!!replies?.length);
+  const reduce = useReducedMotion();
+  if (!asked && !replies?.length && !feedback) return null;
+  const style = { paddingBottom: feedback ? gap : 0 };
+  return (
+    <div className="v-answer">
+      {reduce ? (
+        !!replies?.length && (
+          <div style={style}>
+            <Replies replies={replies} onReply={onReply} />
+          </div>
+        )
+      ) : (
+        <AnimatePresence initial={false}>
+          {!!replies?.length && (
+            <motion.div
+              key="replies"
+              style={style}
+              exit={{
+                height: 0,
+                paddingBottom: 0,
+                opacity: 0,
+                overflow: "hidden",
+              }}
+              transition={travel}
+            >
+              <Leaving>
+                <Replies replies={replies} onReply={onReply} />
+              </Leaving>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      )}
+      {feedback && (
+        <span className="v-quiet" role="status">
+          {feedback}
+        </span>
+      )}
     </div>
   );
 }

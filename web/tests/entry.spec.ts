@@ -60,8 +60,9 @@ for (const ko of [false, true]) {
       await page.keyboard.press("Tab");
       await expect(open).toBeFocused();
       await page.keyboard.press("Enter");
+      if (ko) await page.locator(".v-roomlink").first().press("Enter");
       const chat = page.getByPlaceholder(
-        ko ? "Backend님에게 메시지 보내기" : "Message Backend",
+        ko ? "Backend에게 메시지" : "Message Backend",
       );
       await expect(chat).toBeVisible();
       await expect(page).toHaveURL(
@@ -70,7 +71,7 @@ for (const ko of [false, true]) {
       );
       await expect(page.locator("main")).toHaveCount(1);
       const reconnect = page
-        .locator(".home")
+        .locator(".v-room > .v-main")
         .getByRole("link", { name: /Resume runs/ });
       await expect(reconnect).toBeVisible();
       await chat.fill("Keep this draft");
@@ -83,6 +84,7 @@ for (const ko of [false, true]) {
       await expect(chat).toBeVisible();
       await expect(chat).toHaveValue("Keep this draft");
       await page.goBack();
+      if (ko) await page.goBack();
       await expect(picker).toHaveText(scene.workspace.name);
       expect(scene.posts).toEqual([]);
     });
@@ -117,9 +119,7 @@ for (const ko of [false, true]) {
         .getByRole("button", { name: ko ? "다시 시도" : "Try again" })
         .press("Enter");
       await expect(
-        page.getByPlaceholder(
-          ko ? "Backend님에게 메시지 보내기" : "Message Backend",
-        ),
+        page.getByPlaceholder(ko ? "Backend에게 메시지" : "Message Backend"),
       ).toBeVisible();
       expect(documents).toBe(2);
       expect(errors).toEqual([]);
@@ -164,7 +164,7 @@ test("a signed-out issue link waits for the matching account and supports sign-o
   ).toBeVisible();
   await page.route("**/logout", (route) => route.fulfill({ status: 204 }));
   await page.route("**/whoami", (route) => route.fulfill({ status: 401 }));
-  await page.getByRole("button", { name: "Studio" }).press("Enter");
+  await page.getByRole("button", { name: "Account: Mina" }).press("Enter");
   await page.getByRole("menuitem", { name: "Sign out" }).press("Enter");
   await expect(identifier).toBeVisible();
   await expect(page.locator(".product")).toHaveCount(0);
@@ -305,7 +305,7 @@ test("the workspace menu checks membership again and discards drafts on every wo
   const chat = page.getByPlaceholder("Message Backend");
   await chat.fill("Do not transfer");
   const { received } = await holdSession(page);
-  await page.getByRole("button", { name: "Studio" }).press("Enter");
+  await page.getByRole("button", { name: "Account: Mina" }).press("Enter");
   await page.getByRole("menuitem", { name: "Workshop" }).press("Enter");
   const check = await received;
   await expect(chat).toHaveCount(0);
@@ -315,7 +315,7 @@ test("the workspace menu checks membership again and discards drafts on every wo
     page.getByRole("heading", { name: "Set up Akaito" }),
   ).toBeVisible();
   await expect(page).toHaveURL("/" + href(second.id, { kind: "welcome" }));
-  await page.getByRole("button", { name: "Workshop" }).press("Enter");
+  await page.getByRole("button", { name: "Account: Mina" }).press("Enter");
   await page
     .getByRole("menuitem", { name: "Account and workspaces" })
     .press("Enter");
@@ -406,17 +406,17 @@ test("session expiry in the background removes the active dialog and workspace",
   expect(scene.posts).toEqual([]);
 });
 
-test("only the department chat draft survives switching issues", async ({
+test("room and issue drafts stay separate across navigation", async ({
   page,
   scene,
 }) => {
-  await scene.goto("issue");
+  await scene.goto("quick");
   const chat = page.getByPlaceholder("Message Backend");
-  const comment = page.getByPlaceholder("Comment, or @ someone");
+  const comment = page.locator(".v-quick textarea");
   await chat.fill("Backend draft");
   await comment.fill("Only for this issue");
   await page
-    .locator(".home")
+    .locator(".v-room > .v-main")
     .getByRole("link", { name: /Return 409/ })
     .press("Enter");
   await expect(page.getByRole("heading", { name: /Return 409/ })).toBeVisible();
@@ -425,7 +425,7 @@ test("only the department chat draft survives switching issues", async ({
   await scene.goto({ kind: "home", departmentId: ids.web });
   await expect(page.getByPlaceholder("Message Web")).toHaveValue("");
   await page.goBack();
-  await expect(chat).toHaveValue("");
+  await expect(chat).toHaveValue("Backend draft");
   expect(scene.posts).toEqual([]);
 });
 
@@ -434,9 +434,9 @@ test("a transient session failure keeps drafts private and reuses a lost write's
   scene,
 }) => {
   scene.onPost = (_, route) => route.abort();
-  await scene.goto("issue");
+  await scene.goto("quick");
   const chat = page.getByPlaceholder("Message Backend");
-  const comment = page.getByPlaceholder("Comment, or @ someone");
+  const comment = page.locator(".v-quick textarea");
   await comment.fill("Private comment");
   await chat.fill("Send only once");
   await chat.press("Enter");

@@ -11,10 +11,11 @@ import { ChevronDown } from "lucide-react";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { Loading, Problem } from "../../feedback";
 import { text } from "../../text";
-import { travel } from "../motion";
+import { travel, useTail } from "../motion";
 import { StatusGlyph } from "../shared";
 import { Composer } from "./composer";
 import {
+  Answer,
   Avatar,
   clock,
   dayLabel,
@@ -60,13 +61,11 @@ export function Details({
           ))}
         </div>
       )}
-      {!!item.replies?.length && (
-        <Replies
-          replies={item.replies}
-          onReply={(reply) => onReply(item.id, reply)}
-        />
-      )}
-      {item.feedback && <span className="v-quiet">{item.feedback}</span>}
+      <Answer
+        replies={item.replies}
+        feedback={item.feedback}
+        onReply={(reply) => onReply(item.id, reply)}
+      />
       {item.problem && <Problem>{item.problem}</Problem>}
       {item.delivery && <span className="v-quiet">{item.delivery}</span>}
     </>
@@ -306,6 +305,7 @@ export function Earlier({ pages }: { pages: Load["earlier"] }) {
 // Messages, events and folded exchanges with a composer: a room, the quick
 // view of an issue and its work log.
 export function Conversation({
+  scope,
   label,
   items,
   live,
@@ -318,6 +318,7 @@ export function Conversation({
   notices,
   onNotice,
 }: Load & {
+  scope?: string; // whose conversation it is, when one view shows several
   label: string;
   items: TimelineItem[];
   live: string | null;
@@ -329,12 +330,12 @@ export function Conversation({
   const { capture, landing } = useSendMotion(log, field);
   // Only what is newer than the first look arrives with motion. Older pages
   // and a room that is opened again do not.
-  const [first, setFirst] = useState(() => ({
+  const look = () => ({
+    scope,
     known: new Set(items.map((item) => item.id)),
     seen: items.length > 0,
-  }));
-  if (!first.seen && items.length)
-    setFirst({ known: new Set(items.map((item) => item.id)), seen: true });
+  });
+  const [first, setFirst] = useState(look);
   const firstShown = items.findIndex((item) => first.known.has(item.id));
 
   // The sent text stands in for its message until the list has it.
@@ -354,7 +355,12 @@ export function Conversation({
     )
       setSent(null);
   }
+  if (first.scope !== scope) {
+    setFirst(look());
+    setSent(null);
+  } else if (!first.seen && items.length) setFirst(look());
   const shown = landing && sent ? sent.before : items;
+  useTail(log, scope, !sent);
 
   const rows: ReactNode[] = [];
   let day: number | null = null;
@@ -397,6 +403,7 @@ export function Conversation({
     <>
       <Earlier pages={earlier} />
       <AgentChatLog
+        key={scope}
         ref={log}
         aria-label={label}
         className="v-log"

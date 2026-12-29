@@ -434,7 +434,10 @@
   background: var(--bubble);
   line-height: inherit;
 }
-/* Charlotte pads the text inside the bubble as well. */
+/* Charlotte pads and measures the text inside the bubble as well. */
+.v-frame .v-bubble.cui-chat-prose > div {
+  max-width: calc(min(560px, 100cqi) - 2 * var(--s4));
+}
 .v-frame .v-bubble .cui-chat-prose,
 .v-frame .v-bubble.cui-chat-prose > div {
   padding: 0;
@@ -444,11 +447,11 @@
 }
 .v-code {
   max-width: min(560px, 100%);
-  overflow-x: auto;
+  overflow-wrap: anywhere;
   padding: 10px var(--s4);
   border: 1px solid var(--border);
   border-radius: var(--r2);
-  white-space: pre;
+  white-space: pre-wrap;
 }
 .v-card {
   width: min(440px, 100%);
@@ -608,7 +611,7 @@
   color: var(--foreground);
 }
 .v-frame .v-compose > .v-note {
-  min-height: 20px;
+  min-height: 22px;
   padding: 2px var(--s4) 0;
 }
 .v-frame .v-compose > .v-mentions {
@@ -985,7 +988,7 @@
 .v-frame .v-ask [data-variant="outline"] {
   background: var(--background);
 }
-.v-group + .v-group {
+.v-row + h3 {
   margin-top: var(--s4);
 }
 .v-row {
@@ -1123,6 +1126,14 @@
   .v-frame .v-link,
   .v-frame .v-compose .v-mentions button {
     min-height: 44px;
+  }
+  /* A link in a line of text is easier to hit than it looks. */
+  :is(.v-said, .v-exchange, .v-ask) .v-quiet > a,
+  .v-ask .v-two > a {
+    display: inline-block;
+    min-width: 44px;
+    margin-block: -12px;
+    padding-block: 12px;
   }
   .v-frame .v-link {
     display: inline-flex;

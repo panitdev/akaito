@@ -20,11 +20,19 @@ import type {
   Issue,
   IssueDetail,
   Machine,
+  MessageStream,
   Run,
   Thread,
   Workspace,
 } from "./model";
-import { readIndex, readProgress, readThread, type Progress } from "./queries";
+import {
+  collect,
+  readIndex,
+  readProgress,
+  readThread,
+  threadLimit,
+  type Progress,
+} from "./queries";
 
 const errors = {
   forbidden: ["This action isn’t available.", "이 작업을 할 수 없습니다."],
@@ -239,9 +247,16 @@ type WorkspaceIndex = {
   error: string | null;
   refresh: () => void;
 };
-const Context = createContext<{ source: Source; index: WorkspaceIndex } | null>(
-  null,
-);
+type Draft = { text: string; held?: boolean };
+type WorkspaceState = {
+  source: Source;
+  index: WorkspaceIndex;
+  drafts: Map<string, Draft>;
+  setDrafts: React.Dispatch<React.SetStateAction<Map<string, Draft>>>;
+  receipts: Map<string, Approval>;
+  saveDecision: (receipt: Approval) => void;
+};
+const Context = createContext<WorkspaceState | null>(null);
 type Props = Pick<Scope, "identityId" | "onSessionEnd"> & {
   workspace: Workspace;
   paused?: boolean;
@@ -334,13 +349,61 @@ function WorkspaceData({
     machines: data?.machines ?? [],
     approvals: data?.approvals ?? [],
   };
-  return createElement(Context, { value: { source, index } }, children);
+  // Only the verified workspace lifetime owns drafts and local decisions.
+  const [drafts, setDrafts] = useState(() => new Map<string, Draft>());
+  const [receipts, setReceipts] = useState(() => new Map<string, Approval>());
+  function saveDecision(receipt: Approval) {
+    setReceipts((old) => {
+      const next = new Map(old).set(receipt.id, receipt);
+      if (next.size > threadLimit) next.delete(next.keys().next().value!);
+      return next;
+    });
+  }
+  return createElement(
+    Context,
+    { value: { source, index, drafts, setDrafts, receipts, saveDecision } },
+    children,
+  );
 }
 
 function useScope() {
   const context = useContext(Context);
   if (!context) throw new Error("Missing WorkspaceProvider");
   return context;
+}
+
+export function useDraft(key: string) {
+  const { drafts, setDrafts } = useScope();
+  const current = drafts.get(key);
+  const onDraft = useCallback(
+    (text: string, held = false) => {
+      setDrafts((old) => {
+        const next = new Map(old);
+        if (text) next.set(key, { text, held: held || old.get(key)?.held });
+        else next.delete(key);
+        return next;
+      });
+    },
+    [key, setDrafts],
+  );
+  function moveTo(target: string) {
+    setDrafts((old) => {
+      const text = old.get(key)?.text;
+      if (!text) return old;
+      const next = new Map(old);
+      const existing = old.get(target);
+      next.set(target, {
+        ...existing,
+        text: existing ? existing.text + "\n" + text : text,
+      });
+      next.delete(key);
+      return next;
+    });
+  }
+  return { draft: current?.text ?? "", held: current?.held, onDraft, moveTo };
+}
+export function useDecisions() {
+  return useScope().receipts;
 }
 
 export function useClient() {
@@ -371,21 +434,83 @@ export function useIssue(
   departmentId: string,
   issueId: string | null,
   poll = true,
+  stream?: MessageStream,
 ) {
   const { source, index } = useScope();
   return useQuery<IssueDetail>(
     source,
     index.paused,
-    issueId && departmentId + "/" + issueId,
+    issueId && [departmentId, issueId, stream].join("/"),
     poll ? "live" : "once",
     (previous, signal, older) =>
       readThread(
-        (query) => source.client.issue(departmentId, issueId!, query, signal),
+        (query) =>
+          source.client.issue(
+            departmentId,
+            issueId!,
+            { ...query, stream },
+            signal,
+          ),
         previous,
         older,
       ),
     () => (poll ? 1200 : null),
   );
+}
+
+// Read older decisions only on request. Each attempt has its own cursor.
+// A new run does not replace approval history that was already visible.
+export function useEarlierApprovals(
+  attempts: Run[],
+  current: Run | null,
+  requests: Approval[],
+) {
+  const { source, index } = useScope();
+  const [history, setHistory] = useState(() => new Map<string, Approval[]>());
+  const [selected, select] = useState<string[]>([]);
+  const older = useQuery<Array<readonly [string, Approval[]]>>(
+    source,
+    index.paused,
+    selected.length ? selected.join("/") : null,
+    "once",
+    async (_, signal) =>
+      Promise.all(
+        selected.map(async (id) => {
+          const page = await collect((before) =>
+            source.client.approvals({ run_id: id, before }, signal),
+          );
+          if (page.partial) throw new RequestError("limit");
+          return [id, page.items] as const;
+        }),
+      ),
+    () => null,
+  );
+  const previous = attempts.filter(
+    (r) => r.id !== current?.id && r.ended_at !== null,
+  );
+  const pending = previous.filter((r) => !history.has(r.id));
+  const id = current?.id;
+  if (older.data) {
+    setHistory(new Map([...history, ...older.data]));
+    select([]);
+  } else if (
+    id &&
+    requests.length &&
+    requests !== history.get(id) &&
+    requests.every((a) => a.decision !== null)
+  ) {
+    setHistory(new Map(history).set(id, requests));
+  }
+  return {
+    history,
+    busy: older.loading,
+    error: older.error,
+    load: older.error
+      ? older.refresh
+      : pending.length
+        ? () => select(pending.slice(-8).map((r) => r.id))
+        : undefined,
+  };
 }
 
 export function useRun(run: Run | null) {
@@ -429,6 +554,7 @@ export function useAction(scope?: string) {
   const {
     source,
     index: { paused },
+    saveDecision,
   } = useScope();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -478,12 +604,16 @@ export function useAction(scope?: string) {
     busy: busy || paused,
     error,
     clearError: useCallback(() => setError(null), []),
-    isChatRetry: source.client.isChatRetry,
-    isThreadCommentRetry: source.client.isThreadCommentRetry,
+    isRetry: source.client.isRetry,
     submit: (action: HumanAction) =>
       write((signal) => source.client.submit(action, signal)),
-    decide: (approval: Approval, decision: Decision) =>
-      write((signal) => source.client.decide(approval, decision, signal)),
+    decide: async (approval: Approval, decision: Decision) => {
+      const saved = await write((signal) =>
+        source.client.decide(approval, decision, signal),
+      );
+      if (saved) saveDecision(saved);
+      return saved;
+    },
     pair: () => write((signal) => source.client.pair(signal)),
     revoke: (machineId: string) =>
       write((signal) => source.client.revoke(machineId, signal)),

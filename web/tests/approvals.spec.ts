@@ -6,6 +6,7 @@ function openRequest(scene: Scene) {
     kind: "issue",
     departmentId: request.department_id,
     issueId: request.issue_id!,
+    view: "log",
   });
 }
 
@@ -24,7 +25,7 @@ test("a matching run and worker cannot expose another issue’s request", async 
   );
 
   await openRequest(scene);
-  const issue = page.getByRole("article");
+  const issue = page.locator(".v-page");
   await expect(issue.getByRole("alert")).toContainText("Couldn’t verify");
   await expect(issue).not.toContainText(wrong.summary);
   await expect(
@@ -59,21 +60,21 @@ test("streamed text cannot grant approval and a failed refresh preserves the hum
   };
 
   await openRequest(scene);
-  const issue = page.getByRole("article");
-  const card = issue.getByRole("group", { name: /Juniper/ });
+  const issue = page.locator(".v-page");
+  const card = issue.locator(".v-said:has(pre)");
   await expect(issue.getByText(text)).toBeVisible();
   await expect(card).toContainText(request.summary);
   expect(scene.posts).toHaveLength(0);
   await card.getByRole("button", { name: "Allow once" }).press("Enter");
   await expect(page.getByText(/Couldn’t load the latest data/)).toHaveCount(2);
-  await expect(card.getByRole("status")).toHaveText(
+  await expect(card.locator(".v-answer [role=status]")).toHaveText(
     "You allowed this once. No response from the machine yet.",
   );
   await expect(card.getByRole("button")).toHaveCount(0);
-  await expect(issue.locator("summary")).toContainText(
+  await expect(issue.locator(".v-live")).toContainText(
     "Waiting for the machine",
   );
-  await expect(issue.locator(".issue-facts")).toContainText(
+  await expect(issue.locator(".v-live-dot")).toHaveAccessibleName(
     "Waiting for the machine",
   );
 
@@ -82,7 +83,7 @@ test("streamed text cannot grant approval and a failed refresh preserves the hum
   request.allowed = false;
   await page.unroute(reads);
   await issue.getByRole("button", { name: "Try again" }).click();
-  await expect(card.getByRole("status")).toHaveText(
+  await expect(card.locator(".v-answer [role=status]")).toHaveText(
     "You allowed this once. The machine denied it.",
   );
   await expect(card.getByRole("button")).toHaveCount(0);
@@ -119,9 +120,9 @@ test("a lost denial locks only its own request to the original choice", async ({
   await scene.goto("inbox");
   await page.getByRole("button", { name: "Deny" }).click();
   await expect(page.getByRole("alert")).toContainText("Couldn’t confirm");
-  await page.getByRole("link", { name: /Juniper/ }).click();
-  const issue = page.getByRole("article");
-  const cards = issue.getByRole("group", { name: /Juniper/ });
+  await page.locator(".v-ask:has(pre) a").click();
+  const issue = page.locator(".v-page");
+  const cards = issue.locator(".v-said:has(pre)");
   const original = cards.filter({ hasText: first.summary });
   const other = cards.filter({ hasText: second.summary });
   await original.getByRole("button", { name: "Allow once" }).click();
@@ -130,15 +131,15 @@ test("a lost denial locks only its own request to the original choice", async ({
 
   scene.data.approvals.push(second);
   await other.getByRole("button", { name: "Allow once" }).click();
-  await expect(other.getByRole("status")).toContainText(
+  await expect(other.locator(".v-answer [role=status]")).toContainText(
     "You allowed this once.",
   );
-  await expect(issue.locator("summary")).toContainText("Needs approval");
+  await expect(issue.locator(".v-live")).toContainText("Needs approval");
   await original.getByRole("button", { name: "Deny" }).click();
-  await expect(original.getByRole("status")).toContainText(
+  await expect(original.locator(".v-answer [role=status]")).toContainText(
     "You denied this request.",
   );
-  await expect(issue.locator("summary")).toContainText(
+  await expect(issue.locator(".v-live")).toContainText(
     "Waiting for the machine",
   );
   await expect(cards.getByRole("button")).toHaveCount(0);
@@ -151,7 +152,7 @@ test("the deadline blocks keyboard approval before the server records expiry", a
 }) => {
   const [request] = scene.data.approvals;
   await openRequest(scene);
-  const card = page.getByRole("group", { name: /Juniper/ });
+  const card = page.locator(".v-said:has(pre)");
   const allow = card.getByRole("button", { name: "Allow once" });
   await allow.focus();
   // Move the wall clock to the deadline before the countdown can repaint.
@@ -163,14 +164,16 @@ test("the deadline blocks keyboard approval before the server records expiry", a
   await page.keyboard.press("Enter");
   expect(scene.posts).toHaveLength(0);
   await page.clock.runFor(1000);
-  await expect(card.getByRole("status")).toContainText(
+  await expect(card.locator(".v-answer [role=status]")).toContainText(
     "approval deadline passed",
   );
   await expect(card.getByRole("button")).toHaveCount(0);
   request.decision = "expired";
   request.decided_at = request.expires_at;
   await page.clock.resume();
-  await expect(card.getByRole("status")).toContainText("denied automatically");
+  await expect(card.locator(".v-answer [role=status]")).toContainText(
+    "denied automatically",
+  );
   expect(scene.posts).toHaveLength(0);
 });
 
@@ -204,7 +207,7 @@ test("Mark done applies to the reviewed issue and leaves the approval pending", 
   };
 
   await scene.goto("inbox");
-  const row = page.getByRole("region", { name: /Sorrel/ });
+  const row = page.locator(".v-ask").filter({ hasText: "Sorrel" });
   await expect(row.getByText(result.body)).toBeVisible();
   await expect(row).not.toContainText("Report from a different attempt");
   await row.getByRole("button", { name: "Mark done" }).press("Enter");
@@ -237,13 +240,15 @@ test("finishing a review from the issue names the run on screen", async ({
     departmentId: review.issue.department_id,
     issueId: review.issue.id,
   });
-  const issue = page.getByRole("region", { name: /^Issue / });
-  await issue.getByRole("button", { name: "In review" }).click();
-  await page.getByRole("menuitemradio", { name: "Done" }).click();
+  const issue = page.locator(".v-page");
+  await issue.getByRole("combobox", { name: "Status" }).click();
+  await page.getByRole("option", { name: "Done" }).click();
   await expect(
     issue.getByText("This request has changed. Check its current status."),
   ).toBeVisible();
-  await expect(issue.getByRole("button", { name: "In review" })).toBeVisible();
+  await expect(issue.getByRole("combobox", { name: "Status" })).toContainText(
+    "In review",
+  );
   expect(scene.posts.map((post) => post.postDataJSON())).toEqual([
     {
       action: "mark_done",
@@ -260,8 +265,8 @@ test("a withdrawn grant leaves history and only the next request is actionable",
   const [first] = scene.data.approvals;
   const events = scene.data.events.get(first.run_id)!;
   await openRequest(scene);
-  const issue = page.getByRole("article");
-  const cards = issue.getByRole("group", { name: /Juniper/ });
+  const issue = page.locator(".v-page");
+  const cards = issue.locator(".v-said:has(pre)");
   const original = cards.filter({ hasText: first.summary });
   await expect(
     original.getByRole("button", { name: "Allow once" }),
@@ -279,11 +284,15 @@ test("a withdrawn grant leaves history and only the next request is actionable",
     created_at: now,
     event: { type: "request_withdrawn", approval_id: first.id },
   });
-  await expect(original.getByRole("status")).toHaveText(
+  await expect(original.locator(".v-answer [role=status]")).toHaveText(
     "You allowed this once. The runtime withdrew the request.",
   );
   await expect(original.getByRole("button")).toHaveCount(0);
-  await expect(issue.getByText("Approval withdrawn")).toBeVisible();
+  await issue.getByRole("button", { name: "Run details" }).click();
+  await expect(
+    page.getByRole("dialog").getByText("Approval withdrawn"),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(
     cards
       .filter({ hasText: next.summary })
@@ -291,10 +300,9 @@ test("a withdrawn grant leaves history and only the next request is actionable",
   ).toBeEnabled();
   await page.screenshot({ path: info.outputPath("withdrawal.png") });
   await page.setViewportSize({ width: 390, height: 900 });
-  await expect(original.getByRole("status")).toBeVisible();
+  await expect(original.locator(".v-answer [role=status]")).toBeVisible();
   await page.screenshot({ path: info.outputPath("withdrawal-phone.png") });
-  await issue.locator("summary").click();
-  await expect(original).toHaveCount(0);
+  await expect(original).toBeVisible();
   await expect(cards.getByRole("button", { name: "Allow once" })).toBeEnabled();
   expect(scene.posts).toHaveLength(0);
 });
@@ -313,8 +321,7 @@ test("Start fresh sends the worker named in the confirmation", async ({
   });
   const worker = issue.worker!;
   const fresh = { name: "Start fresh", exact: true };
-  await page.getByRole("button", { name: worker.name }).click();
-  await page.getByRole("menuitem", fresh).click();
+  await page.getByRole("button", fresh).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText(worker.name);
   scene.onPost = async (_, route) => {

@@ -1,85 +1,11 @@
 import { animate, useReducedMotion } from "framer-motion";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 // Duration-based springs use the same curve for both ends of a reversal.
 export const travel = { type: "spring", duration: 0.28, bounce: 0 } as const;
 export const quick = { ...travel, duration: 0.14 };
 export const still = { duration: 0 };
 export const loaderDelay = 150;
-
-export function usePane(issueId?: string) {
-  const root = useRef<HTMLElement>(null);
-  const reduce = useReducedMotion();
-  const open = !!issueId;
-  const [covered, setCovered] = useState(open);
-  const [shown, setShown] = useState(issueId);
-  const progress = useRef(Number(open));
-  if (open && shown !== issueId) setShown(issueId);
-  useLayoutEffect(() => {
-    const main = root.current!;
-    const pane = main.querySelector<HTMLElement>(".detail");
-    const chat = main.querySelector<HTMLElement>(".home")!;
-    const target = Number(open);
-    if (!pane) return;
-    const finish = () => {
-      progress.current = target;
-      chat.style.removeProperty("--shift");
-      pane.style.transform = open ? "" : "translateX(100%)";
-      setCovered(open);
-      delete main.dataset.sliding;
-      if (!open) setShown(undefined);
-    };
-    if (reduce || progress.current === target) {
-      finish();
-      return;
-    }
-    main.dataset.sliding = "";
-    // Grid tracks have already changed. Measure once, then translate the
-    // final layout around its center without resizing text during travel.
-    const width = pane.getBoundingClientRect().width;
-    const board = parseFloat(
-      getComputedStyle(main).getPropertyValue("--board"),
-    );
-    const delta = matchMedia("(min-width:1181px)").matches
-      ? (width - board) / 2
-      : 0;
-    function paint(value: number) {
-      progress.current = value;
-      pane!.style.transform = "translateX(" + width * (1 - value) + "px)";
-      chat.style.setProperty("--shift", delta * (target - value) + "px");
-    }
-    paint(progress.current);
-    const animation = animate(progress.current, target, {
-      ...travel,
-      onUpdate: paint,
-      onComplete: finish,
-    });
-    return () => animation.stop();
-  }, [open, reduce]);
-  return { root, covered: open && covered, shown: issueId ?? shown };
-}
-
-// Only the row changing group should paint above the rows making space.
-export function useMovingRow(status?: string) {
-  const ref = useRef<HTMLAnchorElement>(null);
-  const previous = useRef(status);
-  useLayoutEffect(() => {
-    const row = ref.current;
-    if (!row || status === previous.current) return;
-    previous.current = status;
-    if (!status) return;
-    row.style.zIndex = "1";
-    const reset = () => {
-      row.style.zIndex = "";
-    };
-    const timer = setTimeout(reset, travel.duration * 1000);
-    return () => {
-      clearTimeout(timer);
-      reset();
-    };
-  }, [status]);
-  return ref;
-}
 
 // Opens and closes a side pane beside `.v-main`. The columns change at once and
 // both parts travel from where they were, so text wraps once, not every frame.
@@ -134,4 +60,56 @@ export function useSide(open: boolean) {
     return () => animation.stop();
   }, [open, mounted, reduce]);
   return { root, mounted };
+}
+
+// The log jumps to its end when something arrives. Start the rows above it
+// where they were, so that they move up once. A reader further up stays in place.
+export function useTail(
+  root: RefObject<HTMLElement | null>,
+  scope: string | undefined,
+  moves: boolean,
+) {
+  const reduce = useReducedMotion();
+  const before = useRef({ scope, moves, rows: new Set<Element>() });
+  const moving = useRef<() => void>(null);
+  useLayoutEffect(() => {
+    const log = root.current;
+    if (!log) return;
+    const old = before.current;
+    const rows = [
+      ...log.querySelectorAll<HTMLElement>(
+        ":scope > :is([data-item], .v-day, .v-mine)",
+      ),
+    ];
+    before.current = { scope, moves, rows: new Set(rows) };
+    if (reduce || !moves || !old.moves || !old.rows.size || old.scope !== scope)
+      return;
+    if (log.scrollHeight - log.clientHeight - log.scrollTop > 1) return;
+    let below = log.lastElementChild!.getBoundingClientRect().bottom;
+    let shift = 0;
+    const shifts: [HTMLElement, number][] = [];
+    for (const row of rows.reverse()) {
+      const { top } = row.getBoundingClientRect();
+      if (!old.rows.has(row)) shift += below - top;
+      else if (shift) shifts.push([row, Math.min(shift, log.clientHeight)]);
+      below = top;
+    }
+    if (!shifts.length) return;
+    moving.current?.();
+    const paint = (left: number) => {
+      for (const [row, y] of shifts) row.style.translate = `0 ${y * left}px`;
+    };
+    paint(1);
+    const animation = animate(1, 0, {
+      ...travel,
+      onUpdate: paint,
+      onComplete: () => moving.current?.(),
+    });
+    moving.current = () => {
+      animation.stop();
+      for (const [row] of shifts) row.style.translate = "";
+      moving.current = null;
+    };
+  });
+  useLayoutEffect(() => () => moving.current?.(), []);
 }

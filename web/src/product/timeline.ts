@@ -59,7 +59,7 @@ type TurnRow =
       run?: Run;
       issues?: Issue[];
     }
-  | { type: "notice"; message: Message; issue?: Issue; card: boolean }
+  | { type: "notice"; message: Message; issue?: Issue }
   | {
       type: "human";
       message: Message;
@@ -104,7 +104,6 @@ export function transcript(
   }
   // A card may be anchored by an attempt or its input/result on a separate page.
   const visibleTurns = new Set([...runs.keys(), ...origins.values()]);
-  const mentioned = new Set<string>();
   const issues = new Map<string, Issue>();
   const cards = new Map<string, Issue[]>();
   for (const issue of [...indexed].reverse()) {
@@ -114,7 +113,6 @@ export function transcript(
       issue.run_id ??
       (issue.origin_message_id && origins.get(issue.origin_message_id));
     if (key && visibleTurns.has(key)) {
-      mentioned.add(issue.id);
       const group = cards.get(key) ?? [];
       group.push(issue);
       cards.set(key, group);
@@ -143,9 +141,7 @@ export function transcript(
       const id = message.linked_issue_id;
       if (!id) continue;
       const issue = issues.get(id);
-      const card = !!issue && !mentioned.has(id);
-      if (card) mentioned.add(id);
-      rows.push({ type: "notice", message, issue, card });
+      rows.push({ type: "notice", message, issue });
     } else if (message.actor.kind === "human") {
       const attached =
         !replies.has(key) && !target && !shown.has(key)
@@ -184,7 +180,7 @@ export function transcript(
   return rows;
 }
 
-export const statuses: IssueStatus[] = [
+const statuses: IssueStatus[] = [
   "open",
   "in_progress",
   "in_review",

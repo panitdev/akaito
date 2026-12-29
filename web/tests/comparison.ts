@@ -183,6 +183,6 @@ export async function compareLayout(page: Page, screen: Screen) {
   } finally {
     await reference.close();
   }
-  expect(failures, name + "\n" + failures.join("\n")).toEqual([]);
+  expect.soft(failures, name + "\n" + failures.join("\n")).toEqual([]);
   return paths;
 }

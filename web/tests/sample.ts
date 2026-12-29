@@ -179,6 +179,7 @@ export function sample() {
       initiated_by: mina,
       run_id: null,
       kind: "comment",
+      stream: "log",
       delivery: "delivered",
       delivery_run_id: target.id,
       linked_issue_id: null,

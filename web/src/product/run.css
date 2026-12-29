@@ -1,31 +1,8 @@
-.product .run-progress,
-.product .run-approval {
+.product .run-progress {
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.product .run-progress summary {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  padding-block: var(--s1);
-  cursor: pointer;
-  list-style: none;
-  font-weight: 500;
-}
-
-.product .run-progress summary::-webkit-details-marker {
-  display: none;
-}
-
-.product .run-progress summary .sm {
-  font-weight: 400;
-}
-
-.run-progress summary.finished {
-  color: var(--muted-foreground);
-  font: var(--quiet);
-}
 .product .run-steps {
   margin-top: var(--s1);
 }
@@ -68,50 +45,6 @@
   --agent-line: var(--thread);
 }
 
-.product .run-progress > .row,
-.product .run-approval .row {
-  flex-wrap: wrap;
-}
-
-.product .run-info,
-.product .run-problem {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--s1);
-  margin-block: var(--s1);
-  color: var(--muted-foreground);
-}
-
-.product .run-problem {
-  color: var(--destructive);
-}
-
-.product :is(.run-info, .run-problem) > svg {
-  flex: none;
-  margin-top: var(--s1);
-}
-
-.product .run-approval {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--s2);
-  margin-top: var(--s3);
-}
-.product .run-approval[data-pending] pre {
-  background: var(--attention-bg);
-}
-.product .run-approval .row > .mut {
-  flex: 1 1 10ch;
-}
-
-.product .run-approval pre {
-  padding: var(--s2) var(--s3);
-  border-radius: var(--r1);
-  background: var(--card);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 /* Keep the Labs rail at 26px, with the layout's smaller, neutral markers.
    A tool finishing does not tell us if it succeeded. */
 .product .run-tool > div:first-child > svg path:first-child {
@@ -136,7 +69,6 @@
 }
 
 @media (max-width: 820px) {
-  .product .run-progress summary,
   .product .run-tool button[aria-expanded] {
     min-height: 44px !important;
   }
@@ -147,25 +79,4 @@
     height: auto !important;
     bottom: 0;
   }
-}
-.fold {
-  overflow: clip;
-  padding-inline: var(--s1);
-}
-.run-approval {
-  position: relative;
-}
-.settle > div {
-  overflow: clip;
-}
-.run-approval:not([data-pending]) .decision {
-  interactivity: inert;
-  pointer-events: none;
-}
-.inbox .run-approval[data-pending] .command-title {
-  position: absolute;
-  clip-path: inset(50%);
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
 }

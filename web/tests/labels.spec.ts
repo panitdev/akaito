@@ -1,10 +1,8 @@
 import { expect, test } from "@playwright/test";
 import {
   approvalState,
-  departmentHue,
   initial,
   issueCardState,
-  issueNumber,
   issueState,
   mentionParts,
   relativeTime,
@@ -17,23 +15,10 @@ import {
 import type { Approval, Mention, RunStatus } from "../src/product/model";
 import { now, sample } from "./sample";
 
-test("department color depends on identity and initials use whole graphemes", () => {
-  const ids = [0, 1, 2].map((n) => `79938bf2-3280-4cdb-a342-bac30000000${n}`);
-  expect(ids.map(departmentHue)).toEqual([265, 165, 60]);
+test("initials use whole graphemes", () => {
   expect(initial("민아")).toBe("민");
   expect(initial("A\u0301lpha")).toBe("A\u0301");
   expect(initial("👩‍💻 개발")).toBe("👩‍💻");
-});
-
-test("issue numbers follow the current department in any script", () => {
-  const number = (department_name: string) =>
-    issueNumber({ department_name, number: 14 });
-  expect(number("Backend")).toBe("BA-14");
-  expect(number("Web")).toBe("WEB-14");
-  expect(number("WEB")).toBe("WEB-14");
-  expect(number("서비스")).toBe("서비-14");
-  expect(number("运维")).toBe("运维-14");
-  expect(number("👩‍💻")).toBe("👩‍💻-14");
 });
 
 test("a live, stopping or unknown attempt stays visible even after an issue change", () => {

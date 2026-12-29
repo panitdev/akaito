@@ -161,13 +161,21 @@ test("the CLI pairs once, runs the coordinator and worker, preserves edits and e
       allowed: true,
     },
   ]);
-  const result = { kind: "result", actor: worker, initiated_by };
+  const result = { kind: "result", stream: "log", actor: worker, initiated_by };
   const first = { ...result, run_id, body: "Ready for review" };
+  const comments = await api(issue + "?stream=comments");
+  expect(comments.thread.messages.items).toMatchObject([
+    { body: "Looks good", stream: "comments" },
+  ]);
+  expect(
+    (await api(issue + "?stream=log")).thread.messages.items,
+  ).toMatchObject([first]);
   const finished = await api(issue);
   expect(finished.issue.status).toBe("in_review");
   expect(finished.thread.messages.items).toMatchObject([
     {
       kind: "comment",
+      stream: "comments",
       actor: worker,
       initiated_by,
       run_id,
