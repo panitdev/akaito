@@ -7,12 +7,14 @@ import {
   DialogFooter,
   DialogTitle,
 } from "@charlotte-ui/dialog";
-import { useState, type CSSProperties } from "react";
+import { motion } from "framer-motion";
+import { useId, useState, type CSSProperties, type ReactNode } from "react";
 import { Problem } from "../../feedback";
 import { language } from "../../text";
 import { initial } from "../labels";
+import { travel } from "../motion";
 import { StatusGlyph } from "../shared";
-import type { IssueItem, Person, Reply, TextPart } from "./types";
+import type { IssueItem, IssueRef, Person, Reply, TextPart } from "./types";
 
 export const t = (en: string, ko: string) => (language === "ko" ? ko : en);
 
@@ -68,12 +70,6 @@ export function Says({ parts }: { parts: TextPart[] }) {
   );
 }
 
-export function plain(parts: TextPart[]) {
-  return parts
-    .map((part) => (typeof part === "string" ? part : `@${part.mention.name}`))
-    .join("");
-}
-
 const clockFormat = new Intl.DateTimeFormat(language, { timeStyle: "short" });
 const dateFormat = new Intl.DateTimeFormat(language, {
   month: "long",
@@ -101,6 +97,85 @@ export function Time({ at, short }: { at: number; short?: boolean }) {
     <time dateTime={new Date(at).toISOString()}>
       {short && daysAgo(at) !== 0 ? dayLabel(at) : clock(at)}
     </time>
+  );
+}
+
+// A change names its issue by number. The number is the link.
+export function EventText({ text, issue }: { text: string; issue?: IssueRef }) {
+  if (!issue) return text;
+  const link = (label: string) => (
+    <a href={issue.href} title={issue.title}>
+      {label}
+    </a>
+  );
+  const number = `#${issue.number}`;
+  const at = text.search(new RegExp(number + "(?!\\d)"));
+  if (at < 0)
+    return (
+      <>
+        {text} · {link(`${number} ${issue.title}`)}
+      </>
+    );
+  return (
+    <>
+      {text.slice(0, at)}
+      {link(number)}
+      {text.slice(at + number.length)}
+    </>
+  );
+}
+
+// Two or more views of the same thing. Links when each has an address.
+export function Segments({
+  label,
+  items,
+}: {
+  label: string;
+  items: {
+    id: string;
+    label: ReactNode;
+    on: boolean;
+    href?: string;
+    onSelect?: () => void;
+  }[];
+}) {
+  const id = useId();
+  return (
+    <div role="group" aria-label={label} className="v-segments">
+      {items.map((item) => {
+        const inside = (
+          <>
+            {item.on && (
+              <motion.span
+                aria-hidden
+                className="v-selected"
+                layoutId={id}
+                transition={travel}
+              />
+            )}
+            {item.label}
+          </>
+        );
+        return item.href ? (
+          <a
+            key={item.id}
+            href={item.href}
+            aria-current={item.on ? "page" : undefined}
+          >
+            {inside}
+          </a>
+        ) : (
+          <button
+            key={item.id}
+            type="button"
+            aria-pressed={item.on}
+            onClick={item.onSelect}
+          >
+            {inside}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 

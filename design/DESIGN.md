@@ -180,47 +180,52 @@ number or a row here needs the owner's approval.
 
 ## Web
 
-Started on 2026-12-28 after the owner found the web layout and motion crude.
-Draft until the owner accepts it. The desktop app does not change.
+The conversation UI, set on 2026-12-30. It replaces the draft in `web.html`,
+which stays only as history. `web/preview.html` under `bun run dev` shows every
+screen with sample data. The desktop app does not change. The rules for red,
+amber, actor shapes, status labels, wording, widths, 44 px targets, keyboard use
+and reduced motion still apply.
 
-`web.html` is the draft: `#home`, `#BA-12` (an open issue), `#issues`, `#inbox`,
-`#settings`, `#settings-key` (no key yet), `#settings-machine`, `#keys` and
-`#wake`.
-Its CSS variables are the values. It shows direction, not every state; machines,
-welcome, dialogs and all the states below use the same parts. The
-rules for red, amber, actor shapes, status labels, wording, widths, keyboard
-use and reduced motion still apply.
-
-- **Few values.** Five text styles, six spacing steps and three corner radii,
-  named once in `styles.css`. No other font size, spacing, radius, duration or
-  easing in a screen's CSS, except the size of a fixed part.
-- **One header line.** Every pane and page has the same 52 px header. Titles,
-  icons and the sidebar's first row share its center line. No rule under it.
-- **Boxes are rare.** Issue lists are rows without boxes or a border per group.
-  Issues made in one answer are one bordered group. Chat replies are plain text;
-  only the user's messages have a bubble.
+- **A messenger.** A narrow rail switches between Rooms and Issues. Each room is
+  a department, with its working and waiting issues hanging under it on a
+  thread. The thread is red only to an issue that is running. Machines, API keys
+  and sign-out are in the account menu.
+- **Few values.** The text styles, spacing steps, corners and motion are named
+  once, in `styles.css` and `motion.ts`. Corners are 12, 16 and 22 px. Controls
+  keep Charlotte's own size and pill shape; do not override them.
+- **Everyone has a bubble.** Yours is on the right without a name. Others have
+  their mark, name and time above. Say who a message is for only when that is
+  another agent.
+- **People keep a color.** It comes from their id and is the same everywhere.
+  Shape still tells the role: rounded square, outlined circle, solid circle.
+- **Boxes mean something.** A bubble, a card of issues opened by a message, a
+  comment, a request that needs you. Lists have no boxes and no lines.
 - **One quiet line.** At most one line of secondary text per item. Show delivery
-  only while it is not yet delivered or has a problem. A finished run is one
-  quiet "How this was done" control above its answer, never a success label.
-  Failed, stopped and unknown runs still say so.
-- **Issue.** Title, then chips for status, worker and repository, then the body
-  and activity on one thin line. Branch and author details go in the chips'
-  menu or the first entry. "Start fresh" goes in the worker chip's menu.
-- **The open issue** is marked by a soft fill and a short red bar, not an outline.
-- **Buttons** are solid (one per view), soft or icon-only. Both composers use the
-  same box and round send button.
-- **Phone width.** The issue has a back arrow. Chat shows an "Issues" button with
-  a count.
-
+  only while it is missing or has a problem. Tool steps, tokens and the model
+  are not in a conversation; "Run details" in the work log opens them.
+- **Agents talking to each other** are one line that opens to each message with
+  its issue number. Workers do not read the room, so it must not look shared.
+- **Reply where you are asked.** Buttons sit under the message that asks. An
+  issue's own actions are in one place: the top of the quick view, or beside the
+  content on the full page. The work log does not repeat them.
+- **The composer names its recipient**, and a line under it says who gets the
+  message. The draft stays until it is saved.
+- **An issue has two sizes.** Beside its room it shows the work log. The full
+  page has the title, description, properties and one timeline of comments and
+  changes, with the work log on a second tab. Text is edited where it stands and
+  saves when you leave it. Below 1181 px the properties fold under the title.
+- **The Issues page** starts with what needs you, as cards you can answer, then
+  lists every issue by state or room.
+- **Standing conditions**, such as a machine that is off or a promised wake-up,
+  are lines above the composer. They go when they are over.
+- **Phone width.** Rooms and Issues are a bar at the bottom. A room or an issue
+  takes the whole screen with a back arrow. The side panel covers the room.
 - **Settings** are three parts: department, coordinator, worker. The coordinator's
   place is a choice between the machine's name and the server, each with one line
   on what it can and cannot do. Provider and model appear under it only for the
   server. Without a key, the key field takes the model's place.
 - **API keys** belong to the workspace and are managed in one dialog, opened from
   the settings. A saved key is never shown, not even in part.
-- **A promised wake-up** is one quiet line on top of the composer with Cancel. It
-  goes when the coordinator wakes. If it expires or the machine is removed, the
-  line says so until the next message.
 
 ### Web motion acceptance
 
@@ -232,10 +237,10 @@ one shared set of springs in one file; CSS only for hover and press.
 | Open and close an issue, over 820 px | The pane slides from the right as the chat narrows, in one movement; closing reverses it. Works again from the shown position when reversed midway | Chat jumps or its text wraps on every frame; opening waits for data |
 | Open and close, up to 820 px | The issue travels the full width over the chat and back | Cut, or a blank page in between |
 | Switch between issues | Header and composer stay; only the content changes | The pane slides again or blinks |
-| Change page | New content appears within 160 ms with at most 8 px of travel; the sidebar's selection slides to the new row | Whole screen blinks |
+| Change page | New content appears within 160 ms with at most 8 px of travel; the selection slides to the new tab or room | Whole screen blinks |
 | Status change | The row moves to its new group once, and its glyph changes in place | Row disappears and reappears |
 | New row or message | Neighbors make room in one movement; someone reading history does not move | List jumps |
-| Expand and collapse a run | Height and chevron move together, reversible | Snap; content overflows |
+| Expand and collapse an exchange or the properties | Height and chevron move together, reversible | Snap; content overflows |
 | Decide an approval | Card settles from request to result in one movement | Buttons vanish before the card settles |
 | Press and hover | Buttons scale slightly, rows tint, within 100 ms | Rows scale, or feedback leaves the shape |
 | Loading | No loader under 150 ms; content replaces it without moving anything | Flash of a loader; layout shift |

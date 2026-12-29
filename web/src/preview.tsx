@@ -2,6 +2,8 @@ import { MotionConfig } from "framer-motion";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Frame } from "./product/view/frame";
+import { IssuePage, QuickIssue } from "./product/view/issue";
+import { IssuesPage } from "./product/view/issues";
 import { Room } from "./product/view/room";
 import { sample } from "./product/view/sample";
 import type { RoomProps, TimelineItem } from "./product/view/types";
@@ -18,6 +20,7 @@ function Screen({ name }: { name: string }) {
   const [panel, setPanel] = useState(
     () => matchMedia("(min-width: 1181px)").matches,
   );
+  const [by, setBy] = useState<"state" | "room">("state");
   const [said, setSaid] = useState<TimelineItem[]>([]);
   const room = (props: RoomProps) => (
     <Room
@@ -58,29 +61,49 @@ function Screen({ name }: { name: string }) {
       return room(data.firstRoom);
     case "room-offline":
       return room(data.offlineRoom);
-    default:
-      // The props of a screen whose component does not exist yet.
+    case "quick":
+      return room({
+        ...data.room,
+        children: (
+          <QuickIssue
+            {...data.quickIssue}
+            composer={{ ...data.quickIssue.composer, draft, onDraft: setDraft }}
+          />
+        ),
+      });
+    case "issue":
+    case "issue-log": {
+      const page = data.issuePage;
+      const pane = name === "issue" ? page.activity : page.log;
+      const composer = { ...pane.composer, draft, onDraft: setDraft };
       return (
-        <pre className="overflow-auto p-4 whitespace-pre-wrap wrap-anywhere">
-          {JSON.stringify(pending[name], null, 2)}
-        </pre>
+        <IssuePage
+          {...page}
+          tab={name === "issue" ? "activity" : "log"}
+          activity={{ ...page.activity, composer }}
+          log={{ ...page.log, composer }}
+        />
       );
+    }
+    case "issue-loading":
+      return <IssuePage {...data.loadingIssue} />;
+    case "issues":
+      return <IssuesPage {...data.issuesPage} groupBy={by} onGroupBy={setBy} />;
+    default:
+      return null;
   }
 }
 
-const pending: Record<string, unknown> = {
-  quick: data.quickIssue,
-  issue: data.issuePage,
-  "issue-log": { ...data.issuePage, tab: "log" },
-  "issue-loading": data.loadingIssue,
-  issues: data.issuesPage,
-};
 const screens = [
   "rooms",
   "room",
   "room-first",
   "room-offline",
-  ...Object.keys(pending),
+  "quick",
+  "issue",
+  "issue-log",
+  "issue-loading",
+  "issues",
 ];
 
 function Preview() {
@@ -115,7 +138,8 @@ function Preview() {
         current: room.id === current,
       }))}
     >
-      <Screen key={name} name={name} />
+      {/* The quick view opens and closes beside a room that stays. */}
+      <Screen key={name === "quick" ? "room" : name} name={name} />
     </Frame>
   );
 }

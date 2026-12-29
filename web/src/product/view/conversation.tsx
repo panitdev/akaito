@@ -19,6 +19,7 @@ import {
   clock,
   dayLabel,
   daysAgo,
+  EventText,
   Faces,
   IssueLink,
   Replies,
@@ -33,7 +34,13 @@ type Message = Extract<TimelineItem, { type: "message" }>;
 type Exchange = Extract<TimelineItem, { type: "exchange" }>;
 type OnReply = (itemId: string, replyId: string) => void;
 
-function Details({ item, onReply }: { item: Message; onReply: OnReply }) {
+export function Details({
+  item,
+  onReply,
+}: {
+  item: Message;
+  onReply: OnReply;
+}) {
   return (
     <>
       {item.code && (
@@ -245,6 +252,57 @@ function NoticeRow({
   );
 }
 
+// What stands in the way: a machine that is off, a page that did not load.
+export function Conditions({
+  notices,
+  onNotice,
+  problem,
+  onRetry,
+}: Pick<Load, "notices" | "onNotice" | "problem" | "onRetry">) {
+  return (
+    <>
+      {notices?.map((notice) => (
+        <NoticeRow key={notice.id} notice={notice} onNotice={onNotice} />
+      ))}
+      {problem && (
+        <div className="v-notice">
+          <Problem>{problem}</Problem>
+          {onRetry && (
+            <Button variant="outline" size="sm" onClick={onRetry}>
+              {text.retry}
+            </Button>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+export function Earlier({ pages }: { pages: Load["earlier"] }) {
+  if (!pages?.length) return null;
+  return (
+    <div className="v-earlier">
+      {pages.map((page) =>
+        page.onLoad ? (
+          <Button
+            key={page.id}
+            variant="outline"
+            size="sm"
+            disabled={page.busy}
+            onClick={page.onLoad}
+          >
+            {page.label}
+          </Button>
+        ) : (
+          <span key={page.id} className="v-quiet">
+            {page.label}
+          </span>
+        ),
+      )}
+    </div>
+  );
+}
+
 // Messages, events and folded exchanges with a composer: a room, the quick
 // view of an issue and its work log.
 export function Conversation({
@@ -328,7 +386,8 @@ export function Conversation({
         <p className="v-event v-quiet" key={item.id} data-item={item.id}>
           {item.status && <StatusGlyph status={item.status} decorative />}
           <span>
-            {item.text} · <Time at={item.at} />
+            <EventText text={item.text} issue={item.issue} /> ·{" "}
+            <Time at={item.at} />
           </span>
         </p>,
       );
@@ -336,27 +395,7 @@ export function Conversation({
 
   return (
     <>
-      {!!earlier?.length && (
-        <div className="v-earlier">
-          {earlier.map((page) =>
-            page.onLoad ? (
-              <Button
-                key={page.id}
-                variant="outline"
-                size="sm"
-                disabled={page.busy}
-                onClick={page.onLoad}
-              >
-                {page.label}
-              </Button>
-            ) : (
-              <span key={page.id} className="v-quiet">
-                {page.label}
-              </span>
-            ),
-          )}
-        </div>
-      )}
+      <Earlier pages={earlier} />
       <AgentChatLog
         ref={log}
         aria-label={label}
@@ -394,19 +433,12 @@ export function Conversation({
             </>
           )}
         </p>
-        {notices?.map((notice) => (
-          <NoticeRow key={notice.id} notice={notice} onNotice={onNotice} />
-        ))}
-        {problem && (
-          <div className="v-notice">
-            <Problem>{problem}</Problem>
-            {onRetry && (
-              <Button variant="outline" size="sm" onClick={onRetry}>
-                {text.retry}
-              </Button>
-            )}
-          </div>
-        )}
+        <Conditions
+          notices={notices}
+          onNotice={onNotice}
+          problem={problem}
+          onRetry={onRetry}
+        />
         <Composer
           {...composer}
           field={field}

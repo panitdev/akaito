@@ -1,5 +1,6 @@
 import { Button } from "@charlotte-ui/button";
 import { ChevronLeft, Plus, SlidersHorizontal, X } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { useSide } from "../motion";
 import { Conversation } from "./conversation";
 import { Avatar, IssueLink, t } from "./parts";
@@ -92,7 +93,12 @@ export function Room({
   ...conversation
 }: RoomProps) {
   const listed = issues.length > 0 || !!issuesPartial;
-  const { root, mounted } = useSide(panelOpen && listed && !children);
+  const panel = panelOpen && listed;
+  // A quick view that is leaving shows what it last showed.
+  const [quick, setQuick] = useState<ReactNode>(null);
+  const next = children || (panel ? null : quick);
+  if (next !== quick) setQuick(next);
+  const { root, mounted } = useSide(!!children || panel);
   const waiting = issues.filter((issue) => issue.group === "needs_you").length;
   const people = members
     .filter((person) => person.id !== coordinator?.id)
@@ -156,16 +162,16 @@ export function Room({
         </header>
         <Conversation {...conversation} label={t("Messages", "메시지")} />
       </section>
-      {mounted && (
-        <Panel
-          issues={issues}
-          partial={issuesPartial}
-          place={place}
-          onNew={onNew}
-          onClose={() => onPanel(false)}
-        />
-      )}
-      {children}
+      {mounted &&
+        (quick || (
+          <Panel
+            issues={issues}
+            partial={issuesPartial}
+            place={place}
+            onNew={onNew}
+            onClose={() => onPanel(false)}
+          />
+        ))}
     </main>
   );
 }

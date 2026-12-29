@@ -22,6 +22,32 @@ GPT the containers. A request for the other side's files is one line here.
 - For GPT: keep one `Room` mounted per department, with its own draft. New
   messages arrive with motion only when their id was not in the first list.
 
+- Changed after the freeze: `closing` is gone. `Room` keeps a quick view on
+  screen while it leaves, so the container only stops passing `children`.
+- For GPT: a result in an issue's own work log carries no `replies`. The same
+  actions are above it. Approvals keep theirs.
+
+## Conversation UI · step 3, layout side · 2026-12-30
+
+- Built the quick view, the issue page with both tabs, the properties and the
+  Issues page. `design/DESIGN.md` describes the new web design.
+- Opened all nine screens at 1440, 1000 and 390 px in both languages and themes:
+  no page errors, no sideways scrolling, no target under 44 px on a phone.
+- Sampled per frame at 1440: the quick view opens and closes in about 300 ms and
+  the room's text wraps once. It takes the panel's place at once. Focus moves to
+  the issue's title and back to its link. On a phone the covered room leaves the
+  tab order.
+- Tried by hand in the preview: title editing with Enter and Escape, status,
+  labels, mentions, the confirm dialog and grouping by room.
+- Not verified: comment arrival motion, a screen reader, real data.
+- `bun run format:check`, `lint` and `build` pass. `bun run test`: 190 passed.
+
+## Conversation UI · step 2, wiring side · 2026-12-30
+
+- Codex wrote `adapt.ts`, the shared timeline, the four groups with one count of
+  what needs you, and the routes for the quick view and the work log.
+- Read and checked by Claude. `bun run test`: 190 passed, 11 of them new.
+
 ## Conversation UI · step 2, layout side · 2026-12-30
 
 - Buttons have Charlotte's own size and pill shape again. Rows and cards use

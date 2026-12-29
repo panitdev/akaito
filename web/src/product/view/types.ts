@@ -176,7 +176,6 @@ export type RoomProps = Load & {
 export type UnloadedIssueProps = Load & {
   issue: null;
   closeHref: string;
-  closing: boolean;
 };
 
 // The side panel in a room. It shows the work log.
@@ -191,7 +190,6 @@ export type LoadedQuickIssueProps = Load & {
   onReply: (itemId: string, replyId: string) => void;
   detailHref: string; // the full page
   closeHref: string;
-  closing: boolean;
   composer: ComposerProps;
 };
 
@@ -235,7 +233,6 @@ export type LoadedIssuePageProps = {
   actions: Reply[];
   onAction: (id: string) => Promise<boolean>; // false: it did not happen
   closeHref: string;
-  closing: boolean;
 };
 
 export type IssuesPageProps = Load & {

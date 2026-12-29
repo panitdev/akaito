@@ -477,7 +477,7 @@ export function sample(language: "en" | "ko", now = Date.now()) {
       ],
       { to: sorrel },
     ),
-    say(sorrel, 4, [reviewText], { to: mina, replies: review }),
+    say(sorrel, 4, [reviewText], { to: mina }),
   ];
 
   const quickIssue: LoadedQuickIssueProps = {
@@ -504,7 +504,6 @@ export function sample(language: "en" | "ko", now = Date.now()) {
     onReply: nothing,
     detailHref: "#issue",
     closeHref: "#room",
-    closing: false,
     composer: composer(
       sorrel,
       [sorrel],
@@ -631,7 +630,6 @@ export function sample(language: "en" | "ko", now = Date.now()) {
     actions: quickIssue.actions,
     onAction: async () => true,
     closeHref: "#room",
-    closing: false,
   };
 
   const labels: Record<Group, string> = {
@@ -717,7 +715,6 @@ export function sample(language: "en" | "ko", now = Date.now()) {
     issue: null,
     loading: true,
     closeHref: "#room",
-    closing: false,
   };
 
   return {

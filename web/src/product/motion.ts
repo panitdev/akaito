@@ -89,17 +89,26 @@ export function useSide(open: boolean) {
   const reduce = useReducedMotion();
   const [mounted, setMounted] = useState(open);
   const progress = useRef(Number(open));
+  const opener = useRef<HTMLElement>(null);
   if (open && !mounted) setMounted(true);
   useLayoutEffect(() => {
     const main = root.current;
     const side = main?.querySelector<HTMLElement>(":scope > .v-side");
     if (!main || !side) return;
     const target = Number(open);
+    const focused = document.activeElement as HTMLElement | null;
+    side.inert = !open;
+    if (open && focused && !side.contains(focused)) opener.current = focused;
+    // On a phone the pane covers the rest, which leaves the tab order then.
+    if (!open) delete main.dataset.side;
+    if (!open && (focused === document.body || side.contains(focused)))
+      opener.current?.focus({ preventScroll: true });
     const finish = () => {
       progress.current = target;
       main.style.removeProperty("--shift");
       side.style.transform = open ? "" : "translateX(100%)";
-      if (!open) setMounted(false);
+      if (open) main.dataset.side = "";
+      else setMounted(false);
     };
     // A leaving pane gives up its column first, so the text wraps only once.
     side.style.position = open ? "" : "absolute";
