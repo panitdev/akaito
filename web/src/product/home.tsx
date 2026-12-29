@@ -242,7 +242,7 @@ export function DepartmentView({ route, from }: Props) {
         issues={room?.issues ?? []}
         issuesPartial={room?.issuesPartial}
         items={room?.items ?? []}
-        loading={detail.loading}
+        loading={detail.loading || index.loading}
         earlier={
           data
             ? [
@@ -290,7 +290,8 @@ export function DepartmentView({ route, from }: Props) {
           progress.current.refresh();
           if (calls.error) calls.refresh();
         }}
-        onNew={data ? create.onNew : undefined}
+        // Where it belongs depends on whether the room has issues.
+        onNew={data && !index.loading ? create.onNew : undefined}
         onReply={(itemId, id) => {
           const item = room?.items.find((i) => i.id === itemId);
           if (item?.type !== "message") return;

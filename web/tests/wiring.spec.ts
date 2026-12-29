@@ -309,3 +309,23 @@ test("a room message says and reaches the worker it mentions", async ({
     body: "@Tansy please look",
   });
 });
+
+test("a room waits for its issues before it offers a new one", async ({
+  page,
+  scene,
+}) => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/\/issues(\?|$)/, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await scene.goto("home");
+  await expect(page.getByPlaceholder("Message Backend")).toBeEnabled();
+  const create = page.getByRole("button", { name: "New issue" });
+  await expect(create).toHaveCount(0);
+  release();
+  await expect(create).toHaveCount(1);
+  await create.press("Enter");
+  await expect(page.getByLabel("Title", { exact: true })).toBeVisible();
+});
