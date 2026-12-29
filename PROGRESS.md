@@ -27,6 +27,55 @@ GPT the containers. A request for the other side's files is one line here.
 - For GPT: a result in an issue's own work log carries no `replies`. The same
   actions are above it. Approvals keep theirs.
 
+- Codex made the inline save and draft fixes in the web views at Claude's
+  request, after a review. Only the issue ID and edit logic changed in the two web views.
+  The view contract, layout, wording and motion are unchanged.
+
+## Conversation UI review · 2026-12-30
+
+- Findings 1 through 7 were reproduced before the fixes. Approval buttons
+  require the matching service capabilities, and only offered actions are
+  accepted. Notification tests use a fake on a private bus.
+- Web and desktop keep title and description drafts in memory per signed-in
+  account, workspace, issue and field. A blurred edit waits for the current
+  save, even after navigation. A successful edit retires older retries for
+  its field or membership, including a link viewed from the other issue.
+- Human activity deliveries belong in the existing room folds per
+  `docs/product.md`. Both clients validate the owner and show recipients
+  from delivery records. The calls API and composer predictions are unchanged.
+- A revoked machine on an unknown run leaves a missed call in a group
+  message. The same lookup still has to find the machine in the workspace,
+  and database failures still abort the transaction.
+- Using the local target, `cargo build --workspace --locked`,
+  `cargo clippy --workspace --all-targets --locked -- -D warnings` and
+  `cargo test --workspace --locked --no-fail-fast` passed (482 tests, none
+  ignored). After adding the database failure assertion, reran
+  `cargo fmt --all -- --check`, workspace Clippy and
+  `cargo test --locked -p akaito-server --test daemon_scope` (6 passed).
+- In desktop, `cargo fmt --check`,
+  `cargo clippy --all-targets --all-features --locked --offline -- -D warnings`
+  and `cargo test --all-features --locked --offline` passed (45 library and
+  35 application tests). The private bus subprocess is part of those 35.
+  `scripts/native-flow cargo run --manifest-path desktop/Cargo.toml --locked --offline -j4 --example native_flow`
+  passed with the local server and daemon.
+- `scripts/desktop-reference "$PWD/target/review-scenes"` matched 200 of
+  200 scenes. Independent review covered every pair on contact sheets and
+  two Korean scenes at full size. The known text rasterization, Korean
+  line breaks, shadow and avatar edge differences remain in `QUESTIONS.md`.
+- The independent review caught a retry-order case on desktop and queued
+  edits after Escape, stale reads and duplicate blurs on web. Reproduced
+  the first two with `editing_retries_are_bound_to_the_complete_payload`
+  and `Escape discards a waiting edit without canceling the in-flight request`.
+  Added tests for the other cases as well.
+- In web, `bun run format:check`, `bun run lint`, `bun run build` and
+  `bun run test --project pages --workers=3` passed (217 tests).
+  `bun run test --project frames --workers=1` passed all 17 tests.
+  `bun run test:integration` passed all 6 with `AKAITO_TEST_SERVER` and
+  `AKAITO_TEST_DAEMON` set to the local debug binaries.
+- Claude read the changes and ran all of these checks again before committing.
+- One finding is left open. See "The recipient line before sending" in
+  `QUESTIONS.md`.
+
 ## Issue fields and notifications on the desktop · 2026-12-30
 
 - The desktop edits title, description, priority, labels and related issues as

@@ -252,3 +252,17 @@ height when they arrive, so this no longer happens (`tests/arrive.spec.ts`).
 From reading the code, not seen in a test: a bubble that still grows after its
 last update, above an approval, may leave the end out of view until the next
 update. Watching every turn in Charlotte would close it. Should it?
+
+## The recipient line before sending · 2026-12-30 (open)
+
+The line above the message box names who will get a message. It can be wrong in
+two rare cases. The server still delivers to the right agents, and the sent
+message shows the real recipients.
+
+- The workspace has more than 1,000 issues, and the mentioned worker belongs to
+  an older one that the app has not loaded.
+- A name differs from the mention only by a letter that Unicode folds specially,
+  such as `Straße` and `@STRASSE`.
+
+Options: ask the server who a draft would reach, hide the line while the issue
+list is incomplete, or leave it. It is unchanged for now.
