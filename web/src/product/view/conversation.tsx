@@ -140,7 +140,8 @@ function MessageRow({
                       .join("")
               }
               streaming={item.streaming}
-              fresh={fresh || item.streaming}
+              // Someone waits for an answer: show the question at once.
+              fresh={(fresh && !item.replies?.length) || item.streaming}
               labels={{
                 thinking: t("Thinking", "생각 중"),
                 responding: t("Responding", "답변 중"),
