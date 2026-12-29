@@ -1,0 +1,2160 @@
+{
+ "now": 1798606800000,
+ "frame": {
+  "tab": "rooms",
+  "roomsHref": "#rooms",
+  "issuesHref": "#issues",
+  "needsYou": 3,
+  "rooms": [
+   {
+    "id": "backend",
+    "name": "Backend",
+    "person": {
+     "id": "backend",
+     "kind": "coordinator",
+     "name": "Backend"
+    },
+    "href": "#room",
+    "current": true,
+    "preview": "Juniper is waiting for permission",
+    "at": 1798606680000,
+    "needsYou": 2,
+    "issues": [
+     {
+      "id": "backend-15",
+      "number": 15,
+      "title": "Never assign the same work twice",
+      "href": "#quick",
+      "departmentId": "backend",
+      "departmentName": "Backend",
+      "worker": {
+       "id": "juniper",
+       "kind": "worker",
+       "name": "Juniper"
+      },
+      "group": "needs_you",
+      "status": "waiting_approval",
+      "state": "Juniper is waiting for permission",
+      "openedBy": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798606680000
+     },
+     {
+      "id": "backend-12",
+      "number": 12,
+      "title": "Expire pairing codes after 10 minutes",
+      "href": "#quick",
+      "departmentId": "backend",
+      "departmentName": "Backend",
+      "worker": {
+       "id": "sorrel",
+       "kind": "worker",
+       "name": "Sorrel"
+      },
+      "group": "needs_you",
+      "status": "in_review",
+      "state": "Ready for your review",
+      "openedBy": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798606560000
+     },
+     {
+      "id": "backend-14",
+      "number": 14,
+      "title": "Resume work after a lost connection",
+      "href": "#quick",
+      "departmentId": "backend",
+      "departmentName": "Backend",
+      "worker": {
+       "id": "tansy",
+       "kind": "worker",
+       "name": "Tansy"
+      },
+      "group": "working",
+      "status": "running",
+      "state": "Tansy is working",
+      "openedBy": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798606500000
+     }
+    ]
+   },
+   {
+    "id": "web",
+    "name": "Web",
+    "person": {
+     "id": "web",
+     "kind": "coordinator",
+     "name": "Web"
+    },
+    "href": "#room",
+    "current": false,
+    "preview": "Hazel got stuck and stopped",
+    "at": 1798606200000,
+    "needsYou": 1,
+    "issues": [
+     {
+      "id": "web-8",
+      "number": 8,
+      "title": "Smoother lists on phones",
+      "href": "#quick",
+      "departmentId": "web",
+      "departmentName": "Web",
+      "worker": {
+       "id": "hazel",
+       "kind": "worker",
+       "name": "Hazel"
+      },
+      "group": "needs_you",
+      "status": "failed",
+      "state": "Hazel got stuck and stopped",
+      "openedBy": {
+       "id": "web",
+       "kind": "coordinator",
+       "name": "Web"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798606200000
+     },
+     {
+      "id": "web-7",
+      "number": 7,
+      "title": "Keep your place when messages arrive",
+      "href": "#quick",
+      "departmentId": "web",
+      "departmentName": "Web",
+      "worker": {
+       "id": "clover",
+       "kind": "worker",
+       "name": "Clover"
+      },
+      "group": "working",
+      "status": "running",
+      "state": "Clover is working",
+      "openedBy": {
+       "id": "web",
+       "kind": "coordinator",
+       "name": "Web"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798606080000
+     }
+    ]
+   },
+   {
+    "id": "infrastructure",
+    "name": "Infrastructure",
+    "person": {
+     "id": "infrastructure",
+     "kind": "coordinator",
+     "name": "Infrastructure"
+    },
+    "href": "#room-offline",
+    "current": false,
+    "preview": "Linden starts when home-server is on",
+    "at": 1798603800000,
+    "needsYou": 0,
+    "issues": []
+   }
+  ],
+  "newRoomHref": "#new",
+  "account": {
+   "name": "Mina",
+   "workspaceName": "Studio",
+   "links": [
+    {
+     "label": "Machines",
+     "href": "#machines"
+    },
+    {
+     "label": "API keys",
+     "href": "#keys"
+    }
+   ]
+  }
+ },
+ "loadingIssue": {
+  "issue": null,
+  "loading": true,
+  "closeHref": "#room"
+ },
+ "room": {
+  "name": "Backend",
+  "coordinator": {
+   "id": "backend",
+   "kind": "coordinator",
+   "name": "Backend"
+  },
+  "members": [
+   {
+    "id": "backend",
+    "kind": "coordinator",
+    "name": "Backend"
+   },
+   {
+    "id": "tansy",
+    "kind": "worker",
+    "name": "Tansy"
+   },
+   {
+    "id": "juniper",
+    "kind": "worker",
+    "name": "Juniper"
+   },
+   {
+    "id": "sorrel",
+    "kind": "worker",
+    "name": "Sorrel"
+   },
+   {
+    "id": "alder",
+    "kind": "worker",
+    "name": "Alder"
+   }
+  ],
+  "place": "Works on desktop · on",
+  "settingsHref": "#settings",
+  "backHref": "#rooms",
+  "items": [
+   {
+    "type": "message",
+    "id": "message-1",
+    "from": {
+     "id": "mina",
+     "kind": "human",
+     "name": "Mina"
+    },
+    "at": 1798605840000,
+    "body": [
+     "Work stops when my laptop sleeps, and sometimes two workers take the same job."
+    ],
+    "to": [
+     {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     }
+    ]
+   },
+   {
+    "type": "message",
+    "id": "message-2",
+    "from": {
+     "id": "backend",
+     "kind": "coordinator",
+     "name": "Backend"
+    },
+    "at": 1798605960000,
+    "body": [
+     "I’ll split this into two issues, for Tansy and Juniper."
+    ],
+    "to": [
+     {
+      "id": "mina",
+      "kind": "human",
+      "name": "Mina"
+     }
+    ],
+    "issues": [
+     {
+      "id": "backend-14",
+      "number": 14,
+      "title": "Resume work after a lost connection",
+      "href": "#quick",
+      "departmentId": "backend",
+      "departmentName": "Backend",
+      "worker": {
+       "id": "tansy",
+       "kind": "worker",
+       "name": "Tansy"
+      },
+      "group": "working",
+      "status": "running",
+      "state": "Tansy is working",
+      "openedBy": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798606500000
+     },
+     {
+      "id": "backend-15",
+      "number": 15,
+      "title": "Never assign the same work twice",
+      "href": "#quick",
+      "departmentId": "backend",
+      "departmentName": "Backend",
+      "worker": {
+       "id": "juniper",
+       "kind": "worker",
+       "name": "Juniper"
+      },
+      "group": "needs_you",
+      "status": "waiting_approval",
+      "state": "Juniper is waiting for permission",
+      "openedBy": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798606680000
+     }
+    ]
+   },
+   {
+    "type": "exchange",
+    "id": "exchange-1",
+    "people": [
+     {
+      "id": "tansy",
+      "kind": "worker",
+      "name": "Tansy"
+     },
+     {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     },
+     {
+      "id": "juniper",
+      "kind": "worker",
+      "name": "Juniper"
+     }
+    ],
+    "summary": "Backend passed Tansy’s question to Juniper",
+    "lines": [
+     {
+      "id": "line-1",
+      "from": {
+       "id": "tansy",
+       "kind": "worker",
+       "name": "Tansy"
+      },
+      "to": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      },
+      "issue": {
+       "id": "backend-14",
+       "number": 14,
+       "title": "Resume work after a lost connection",
+       "href": "#quick",
+       "departmentId": "backend",
+       "departmentName": "Backend",
+       "worker": {
+        "id": "tansy",
+        "kind": "worker",
+        "name": "Tansy"
+       },
+       "group": "working",
+       "status": "running",
+       "state": "Tansy is working",
+       "openedBy": {
+        "id": "backend",
+        "kind": "coordinator",
+        "name": "Backend"
+       },
+       "initiatedBy": {
+        "id": "mina",
+        "kind": "human",
+        "name": "Mina"
+       },
+       "updatedAt": 1798606500000
+      },
+      "body": [
+       {
+        "mention": {
+         "id": "backend",
+         "kind": "coordinator",
+         "name": "Backend"
+        }
+       },
+       " After a reconnect the same request may be sent again. Can #15 filter it?"
+      ]
+     },
+     {
+      "id": "line-2",
+      "from": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      },
+      "to": {
+       "id": "juniper",
+       "kind": "worker",
+       "name": "Juniper"
+      },
+      "issue": {
+       "id": "backend-15",
+       "number": 15,
+       "title": "Never assign the same work twice",
+       "href": "#quick",
+       "departmentId": "backend",
+       "departmentName": "Backend",
+       "worker": {
+        "id": "juniper",
+        "kind": "worker",
+        "name": "Juniper"
+       },
+       "group": "needs_you",
+       "status": "waiting_approval",
+       "state": "Juniper is waiting for permission",
+       "openedBy": {
+        "id": "backend",
+        "kind": "coordinator",
+        "name": "Backend"
+       },
+       "initiatedBy": {
+        "id": "mina",
+        "kind": "human",
+        "name": "Mina"
+       },
+       "updatedAt": 1798606680000
+      },
+      "body": [
+       {
+        "mention": {
+         "id": "juniper",
+         "kind": "worker",
+         "name": "Juniper"
+        }
+       },
+       " If the request number is the same, return the first result."
+      ]
+     },
+     {
+      "id": "line-3",
+      "from": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      },
+      "to": {
+       "id": "tansy",
+       "kind": "worker",
+       "name": "Tansy"
+      },
+      "issue": {
+       "id": "backend-14",
+       "number": 14,
+       "title": "Resume work after a lost connection",
+       "href": "#quick",
+       "departmentId": "backend",
+       "departmentName": "Backend",
+       "worker": {
+        "id": "tansy",
+        "kind": "worker",
+        "name": "Tansy"
+       },
+       "group": "working",
+       "status": "running",
+       "state": "Tansy is working",
+       "openedBy": {
+        "id": "backend",
+        "kind": "coordinator",
+        "name": "Backend"
+       },
+       "initiatedBy": {
+        "id": "mina",
+        "kind": "human",
+        "name": "Mina"
+       },
+       "updatedAt": 1798606500000
+      },
+      "body": [
+       {
+        "mention": {
+         "id": "tansy",
+         "kind": "worker",
+         "name": "Tansy"
+        }
+       },
+       " #15 will filter it. Save the number and send it again unchanged."
+      ]
+     }
+    ]
+   },
+   {
+    "type": "message",
+    "id": "message-3",
+    "from": {
+     "id": "sorrel",
+     "kind": "worker",
+     "name": "Sorrel"
+    },
+    "at": 1798606560000,
+    "body": [
+     "Pairing codes now expire after 10 minutes. Could you take a look?"
+    ],
+    "to": [
+     {
+      "id": "mina",
+      "kind": "human",
+      "name": "Mina"
+     }
+    ],
+    "source": {
+     "id": "backend-12",
+     "number": 12,
+     "title": "Expire pairing codes after 10 minutes",
+     "href": "#quick",
+     "departmentId": "backend",
+     "departmentName": "Backend",
+     "worker": {
+      "id": "sorrel",
+      "kind": "worker",
+      "name": "Sorrel"
+     },
+     "group": "needs_you",
+     "status": "in_review",
+     "state": "Ready for your review",
+     "openedBy": {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     },
+     "initiatedBy": {
+      "id": "mina",
+      "kind": "human",
+      "name": "Mina"
+     },
+     "updatedAt": 1798606560000
+    },
+    "replies": [
+     {
+      "id": "mark_done",
+      "label": "Mark done",
+      "primary": true
+     },
+     {
+      "id": "open",
+      "label": "Open issue"
+     }
+    ]
+   },
+   {
+    "type": "message",
+    "id": "message-4",
+    "from": {
+     "id": "juniper",
+     "kind": "worker",
+     "name": "Juniper"
+    },
+    "at": 1798606680000,
+    "body": [
+     "May I run this command on desktop?"
+    ],
+    "to": [
+     {
+      "id": "mina",
+      "kind": "human",
+      "name": "Mina"
+     }
+    ],
+    "source": {
+     "id": "backend-15",
+     "number": 15,
+     "title": "Never assign the same work twice",
+     "href": "#quick",
+     "departmentId": "backend",
+     "departmentName": "Backend",
+     "worker": {
+      "id": "juniper",
+      "kind": "worker",
+      "name": "Juniper"
+     },
+     "group": "needs_you",
+     "status": "waiting_approval",
+     "state": "Juniper is waiting for permission",
+     "openedBy": {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     },
+     "initiatedBy": {
+      "id": "mina",
+      "kind": "human",
+      "name": "Mina"
+     },
+     "updatedAt": 1798606680000
+    },
+    "code": "cargo install sqlx-cli",
+    "feedback": "28 minutes left to answer",
+    "replies": [
+     {
+      "id": "allow_once",
+      "label": "Allow once",
+      "primary": true
+     },
+     {
+      "id": "deny",
+      "label": "Deny"
+     }
+    ]
+   }
+  ],
+  "live": "Tansy is working",
+  "issues": [
+   {
+    "id": "backend-15",
+    "number": 15,
+    "title": "Never assign the same work twice",
+    "href": "#quick",
+    "departmentId": "backend",
+    "departmentName": "Backend",
+    "worker": {
+     "id": "juniper",
+     "kind": "worker",
+     "name": "Juniper"
+    },
+    "group": "needs_you",
+    "status": "waiting_approval",
+    "state": "Juniper is waiting for permission",
+    "openedBy": {
+     "id": "backend",
+     "kind": "coordinator",
+     "name": "Backend"
+    },
+    "initiatedBy": {
+     "id": "mina",
+     "kind": "human",
+     "name": "Mina"
+    },
+    "updatedAt": 1798606680000
+   },
+   {
+    "id": "backend-12",
+    "number": 12,
+    "title": "Expire pairing codes after 10 minutes",
+    "href": "#quick",
+    "departmentId": "backend",
+    "departmentName": "Backend",
+    "worker": {
+     "id": "sorrel",
+     "kind": "worker",
+     "name": "Sorrel"
+    },
+    "group": "needs_you",
+    "status": "in_review",
+    "state": "Ready for your review",
+    "openedBy": {
+     "id": "backend",
+     "kind": "coordinator",
+     "name": "Backend"
+    },
+    "initiatedBy": {
+     "id": "mina",
+     "kind": "human",
+     "name": "Mina"
+    },
+    "updatedAt": 1798606560000
+   },
+   {
+    "id": "backend-14",
+    "number": 14,
+    "title": "Resume work after a lost connection",
+    "href": "#quick",
+    "departmentId": "backend",
+    "departmentName": "Backend",
+    "worker": {
+     "id": "tansy",
+     "kind": "worker",
+     "name": "Tansy"
+    },
+    "group": "working",
+    "status": "running",
+    "state": "Tansy is working",
+    "openedBy": {
+     "id": "backend",
+     "kind": "coordinator",
+     "name": "Backend"
+    },
+    "initiatedBy": {
+     "id": "mina",
+     "kind": "human",
+     "name": "Mina"
+    },
+    "updatedAt": 1798606500000
+   },
+   {
+    "id": "backend-16",
+    "number": 16,
+    "title": "Find an issue’s history faster",
+    "href": "#quick",
+    "departmentId": "backend",
+    "departmentName": "Backend",
+    "worker": {
+     "id": "alder",
+     "kind": "worker",
+     "name": "Alder"
+    },
+    "group": "next",
+    "status": "queued",
+    "state": "Alder starts when a slot is free",
+    "openedBy": {
+     "id": "backend",
+     "kind": "coordinator",
+     "name": "Backend"
+    },
+    "initiatedBy": {
+     "id": "mina",
+     "kind": "human",
+     "name": "Mina"
+    },
+    "updatedAt": 1798605000000
+   },
+   {
+    "id": "backend-9",
+    "number": 9,
+    "title": "Store credentials safely",
+    "href": "#quick",
+    "departmentId": "backend",
+    "departmentName": "Backend",
+    "worker": {
+     "id": "rowan",
+     "kind": "worker",
+     "name": "Rowan"
+    },
+    "group": "done",
+    "status": "done",
+    "state": "Finished",
+    "openedBy": {
+     "id": "backend",
+     "kind": "coordinator",
+     "name": "Backend"
+    },
+    "initiatedBy": {
+     "id": "mina",
+     "kind": "human",
+     "name": "Mina"
+    },
+    "updatedAt": 1798516800000
+   }
+  ],
+  "panelOpen": true,
+  "composer": {
+   "draft": "",
+   "to": {
+    "id": "backend",
+    "kind": "coordinator",
+    "name": "Backend"
+   },
+   "recipients": [
+    {
+     "id": "backend",
+     "kind": "coordinator",
+     "name": "Backend"
+    },
+    {
+     "id": "tansy",
+     "kind": "worker",
+     "name": "Tansy"
+    },
+    {
+     "id": "juniper",
+     "kind": "worker",
+     "name": "Juniper"
+    },
+    {
+     "id": "sorrel",
+     "kind": "worker",
+     "name": "Sorrel"
+    },
+    {
+     "id": "alder",
+     "kind": "worker",
+     "name": "Alder"
+    }
+   ],
+   "mentions": [
+    {
+     "id": "backend",
+     "kind": "coordinator",
+     "name": "Backend"
+    },
+    {
+     "id": "tansy",
+     "kind": "worker",
+     "name": "Tansy"
+    },
+    {
+     "id": "juniper",
+     "kind": "worker",
+     "name": "Juniper"
+    },
+    {
+     "id": "sorrel",
+     "kind": "worker",
+     "name": "Sorrel"
+    },
+    {
+     "id": "alder",
+     "kind": "worker",
+     "name": "Alder"
+    }
+   ],
+   "state": "ready",
+   "note": "Backend will get this"
+  }
+ },
+ "firstRoom": {
+  "name": "Backend",
+  "coordinator": {
+   "id": "backend",
+   "kind": "coordinator",
+   "name": "Backend"
+  },
+  "members": [
+   {
+    "id": "backend",
+    "kind": "coordinator",
+    "name": "Backend"
+   }
+  ],
+  "place": "Works on desktop · on",
+  "settingsHref": "#settings",
+  "backHref": "#rooms",
+  "items": [
+   {
+    "type": "message",
+    "id": "message-5",
+    "from": {
+     "id": "mina",
+     "kind": "human",
+     "name": "Mina"
+    },
+    "at": 1798606740000,
+    "body": [
+     "Hi."
+    ],
+    "to": [
+     {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     }
+    ]
+   },
+   {
+    "type": "message",
+    "id": "message-6",
+    "from": {
+     "id": "backend",
+     "kind": "coordinator",
+     "name": "Backend"
+    },
+    "at": 1798606800000,
+    "body": [
+     "Hello! What should we look at first today?"
+    ],
+    "to": [
+     {
+      "id": "mina",
+      "kind": "human",
+      "name": "Mina"
+     }
+    ]
+   }
+  ],
+  "live": null,
+  "issues": [],
+  "panelOpen": false,
+  "composer": {
+   "draft": "",
+   "to": {
+    "id": "backend",
+    "kind": "coordinator",
+    "name": "Backend"
+   },
+   "recipients": [
+    {
+     "id": "backend",
+     "kind": "coordinator",
+     "name": "Backend"
+    }
+   ],
+   "mentions": [
+    {
+     "id": "backend",
+     "kind": "coordinator",
+     "name": "Backend"
+    }
+   ],
+   "state": "ready",
+   "note": "Backend will get this"
+  }
+ },
+ "offlineRoom": {
+  "name": "Infrastructure",
+  "coordinator": {
+   "id": "infrastructure",
+   "kind": "coordinator",
+   "name": "Infrastructure"
+  },
+  "members": [
+   {
+    "id": "infrastructure",
+    "kind": "coordinator",
+    "name": "Infrastructure"
+   },
+   {
+    "id": "linden",
+    "kind": "worker",
+    "name": "Linden"
+   }
+  ],
+  "place": "Works on home-server · off",
+  "settingsHref": "#settings",
+  "backHref": "#rooms",
+  "items": [
+   {
+    "type": "message",
+    "id": "message-7",
+    "from": {
+     "id": "mina",
+     "kind": "human",
+     "name": "Mina"
+    },
+    "at": 1798603680000,
+    "body": [
+     "Please deploy staging automatically."
+    ],
+    "to": [
+     {
+      "id": "infrastructure",
+      "kind": "coordinator",
+      "name": "Infrastructure"
+     }
+    ]
+   },
+   {
+    "type": "message",
+    "id": "message-8",
+    "from": {
+     "id": "infrastructure",
+     "kind": "coordinator",
+     "name": "Infrastructure"
+    },
+    "at": 1798603800000,
+    "body": [
+     "I gave this to Linden. Work starts when home-server is on."
+    ],
+    "to": [
+     {
+      "id": "mina",
+      "kind": "human",
+      "name": "Mina"
+     }
+    ],
+    "issues": [
+     {
+      "id": "infrastructure-5",
+      "number": 5,
+      "title": "Deploy staging automatically",
+      "href": "#quick",
+      "departmentId": "infrastructure",
+      "departmentName": "Infrastructure",
+      "worker": {
+       "id": "linden",
+       "kind": "worker",
+       "name": "Linden"
+      },
+      "group": "next",
+      "status": "queued",
+      "state": "Linden starts when home-server is on",
+      "openedBy": {
+       "id": "infrastructure",
+       "kind": "coordinator",
+       "name": "Infrastructure"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798603800000
+     }
+    ]
+   },
+   {
+    "type": "message",
+    "id": "message-9",
+    "from": {
+     "id": "mina",
+     "kind": "human",
+     "name": "Mina"
+    },
+    "at": 1798606740000,
+    "body": [
+     "Any news?"
+    ],
+    "to": [
+     {
+      "id": "infrastructure",
+      "kind": "coordinator",
+      "name": "Infrastructure"
+     }
+    ],
+    "delivery": "Waiting for the machine"
+   }
+  ],
+  "live": null,
+  "issues": [
+   {
+    "id": "infrastructure-5",
+    "number": 5,
+    "title": "Deploy staging automatically",
+    "href": "#quick",
+    "departmentId": "infrastructure",
+    "departmentName": "Infrastructure",
+    "worker": {
+     "id": "linden",
+     "kind": "worker",
+     "name": "Linden"
+    },
+    "group": "next",
+    "status": "queued",
+    "state": "Linden starts when home-server is on",
+    "openedBy": {
+     "id": "infrastructure",
+     "kind": "coordinator",
+     "name": "Infrastructure"
+    },
+    "initiatedBy": {
+     "id": "mina",
+     "kind": "human",
+     "name": "Mina"
+    },
+    "updatedAt": 1798603800000
+   }
+  ],
+  "panelOpen": true,
+  "composer": {
+   "draft": "",
+   "to": {
+    "id": "infrastructure",
+    "kind": "coordinator",
+    "name": "Infrastructure"
+   },
+   "recipients": [
+    {
+     "id": "infrastructure",
+     "kind": "coordinator",
+     "name": "Infrastructure"
+    },
+    {
+     "id": "linden",
+     "kind": "worker",
+     "name": "Linden"
+    }
+   ],
+   "mentions": [
+    {
+     "id": "infrastructure",
+     "kind": "coordinator",
+     "name": "Infrastructure"
+    },
+    {
+     "id": "linden",
+     "kind": "worker",
+     "name": "Linden"
+    }
+   ],
+   "state": "ready"
+  },
+  "notices": [
+   {
+    "id": "offline",
+    "text": "home-server is off.",
+    "link": {
+     "label": "Machines",
+     "href": "#machines"
+    }
+   },
+   {
+    "id": "wakeup",
+    "text": "Infrastructure continues when it is back on.",
+    "action": {
+     "id": "cancel_wakeup",
+     "label": "Cancel"
+    }
+   }
+  ]
+ },
+ "quickIssue": {
+  "issue": {
+   "id": "backend-12",
+   "number": 12,
+   "title": "Expire pairing codes after 10 minutes",
+   "href": "#quick",
+   "departmentId": "backend",
+   "departmentName": "Backend",
+   "worker": {
+    "id": "sorrel",
+    "kind": "worker",
+    "name": "Sorrel"
+   },
+   "group": "needs_you",
+   "status": "in_review",
+   "state": "Ready for your review",
+   "openedBy": {
+    "id": "backend",
+    "kind": "coordinator",
+    "name": "Backend"
+   },
+   "initiatedBy": {
+    "id": "mina",
+    "kind": "human",
+    "name": "Mina"
+   },
+   "updatedAt": 1798606560000
+  },
+  "people": [
+   {
+    "id": "sorrel",
+    "kind": "worker",
+    "name": "Sorrel"
+   },
+   {
+    "id": "backend",
+    "kind": "coordinator",
+    "name": "Backend"
+   }
+  ],
+  "items": [
+   {
+    "type": "event",
+    "id": "event-10",
+    "kind": "started",
+    "by": {
+     "id": "backend",
+     "kind": "coordinator",
+     "name": "Backend"
+    },
+    "at": 1798605120000,
+    "text": "Backend started this with Sorrel"
+   },
+   {
+    "type": "message",
+    "id": "message-11",
+    "from": {
+     "id": "backend",
+     "kind": "coordinator",
+     "name": "Backend"
+    },
+    "at": 1798605120000,
+    "body": [
+     {
+      "mention": {
+       "id": "sorrel",
+       "kind": "worker",
+       "name": "Sorrel"
+      }
+     },
+     " Please make pairing codes expire after 10 minutes."
+    ],
+    "to": [
+     {
+      "id": "sorrel",
+      "kind": "worker",
+      "name": "Sorrel"
+     }
+    ]
+   },
+   {
+    "type": "message",
+    "id": "message-12",
+    "from": {
+     "id": "sorrel",
+     "kind": "worker",
+     "name": "Sorrel"
+    },
+    "at": 1798605600000,
+    "body": [
+     {
+      "mention": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      }
+     },
+     " Can I store the code as it is?"
+    ],
+    "to": [
+     {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     }
+    ]
+   },
+   {
+    "type": "message",
+    "id": "message-13",
+    "from": {
+     "id": "backend",
+     "kind": "coordinator",
+     "name": "Backend"
+    },
+    "at": 1798605660000,
+    "body": [
+     {
+      "mention": {
+       "id": "sorrel",
+       "kind": "worker",
+       "name": "Sorrel"
+      }
+     },
+     " No. Do it the way #9 stores credentials."
+    ],
+    "to": [
+     {
+      "id": "sorrel",
+      "kind": "worker",
+      "name": "Sorrel"
+     }
+    ]
+   },
+   {
+    "type": "message",
+    "id": "message-14",
+    "from": {
+     "id": "sorrel",
+     "kind": "worker",
+     "name": "Sorrel"
+    },
+    "at": 1798606560000,
+    "body": [
+     "Pairing codes now expire after 10 minutes. Could you take a look?"
+    ],
+    "to": [
+     {
+      "id": "mina",
+      "kind": "human",
+      "name": "Mina"
+     }
+    ]
+   }
+  ],
+  "live": null,
+  "actions": [
+   {
+    "id": "mark_done",
+    "label": "Mark done",
+    "primary": true
+   },
+   {
+    "id": "start",
+    "label": "Continue"
+   },
+   {
+    "id": "start_fresh",
+    "label": "Start fresh",
+    "confirm": {
+     "title": "Start fresh?",
+     "body": "This retires Sorrel and assigns a new worker. The existing worktree stays in place."
+    }
+   }
+  ],
+  "detailHref": "#issue",
+  "closeHref": "#room",
+  "composer": {
+   "draft": "",
+   "to": {
+    "id": "sorrel",
+    "kind": "worker",
+    "name": "Sorrel"
+   },
+   "recipients": [
+    {
+     "id": "sorrel",
+     "kind": "worker",
+     "name": "Sorrel"
+    }
+   ],
+   "mentions": [
+    {
+     "id": "sorrel",
+     "kind": "worker",
+     "name": "Sorrel"
+    }
+   ],
+   "state": "ready",
+   "note": "Sorrel will get this"
+  }
+ },
+ "issuePage": {
+  "issue": {
+   "id": "backend-12",
+   "number": 12,
+   "title": "Expire pairing codes after 10 minutes",
+   "href": "#quick",
+   "departmentId": "backend",
+   "departmentName": "Backend",
+   "worker": {
+    "id": "sorrel",
+    "kind": "worker",
+    "name": "Sorrel"
+   },
+   "group": "needs_you",
+   "status": "in_review",
+   "state": "Ready for your review",
+   "openedBy": {
+    "id": "backend",
+    "kind": "coordinator",
+    "name": "Backend"
+   },
+   "initiatedBy": {
+    "id": "mina",
+    "kind": "human",
+    "name": "Mina"
+   },
+   "updatedAt": 1798606560000
+  },
+  "title": {
+   "value": "Expire pairing codes after 10 minutes"
+  },
+  "description": {
+   "value": "A pairing code keeps working once it is made.\nMake it stop after 10 minutes, and never accept a used code again."
+  },
+  "properties": {
+   "status": {
+    "value": "in_review"
+   },
+   "priority": {
+    "value": "medium"
+   },
+   "worker": {
+    "id": "sorrel",
+    "kind": "worker",
+    "name": "Sorrel"
+   },
+   "labels": {
+    "value": [
+     "Security"
+    ],
+    "known": [
+     "Security",
+     "Bug",
+     "Performance"
+    ]
+   },
+   "room": {
+    "name": "Backend",
+    "href": "#room"
+   },
+   "related": {
+    "items": [
+     {
+      "id": "backend-9",
+      "number": 9,
+      "title": "Store credentials safely",
+      "href": "#quick",
+      "departmentId": "backend",
+      "departmentName": "Backend",
+      "worker": {
+       "id": "rowan",
+       "kind": "worker",
+       "name": "Rowan"
+      },
+      "group": "done",
+      "status": "done",
+      "state": "Finished",
+      "openedBy": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798516800000
+     }
+    ]
+   },
+   "facts": [
+    {
+     "label": "Repository",
+     "value": "orders-api"
+    },
+    {
+     "label": "Branch",
+     "value": "akaito/issue-12"
+    },
+    {
+     "label": "Machine",
+     "value": "desktop"
+    }
+   ]
+  },
+  "tab": "activity",
+  "activityHref": "#issue",
+  "logHref": "#issue-log",
+  "comments": 3,
+  "activity": {
+   "items": [
+    {
+     "type": "event",
+     "id": "event-15",
+     "kind": "created",
+     "by": {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     },
+     "at": 1798605060000,
+     "text": "Backend created this issue"
+    },
+    {
+     "type": "event",
+     "id": "event-16",
+     "kind": "started",
+     "by": {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     },
+     "at": 1798605120000,
+     "text": "Backend started this with Sorrel"
+    },
+    {
+     "type": "message",
+     "id": "message-17",
+     "from": {
+      "id": "mina",
+      "kind": "human",
+      "name": "Mina"
+     },
+     "at": 1798605420000,
+     "body": [
+      "Machines that are already paired must not be affected."
+     ],
+     "to": []
+    },
+    {
+     "type": "message",
+     "id": "message-18",
+     "from": {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     },
+     "at": 1798605480000,
+     "body": [
+      "Right, they stay connected. ",
+      {
+       "mention": {
+        "id": "sorrel",
+        "kind": "worker",
+        "name": "Sorrel"
+       }
+      },
+      " Please check that too."
+     ],
+     "to": [
+      {
+       "id": "sorrel",
+       "kind": "worker",
+       "name": "Sorrel"
+      }
+     ]
+    },
+    {
+     "type": "event",
+     "id": "event-19",
+     "kind": "relation",
+     "by": {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     },
+     "at": 1798605660000,
+     "text": "Backend added #9 as a related issue",
+     "issue": {
+      "id": "backend-9",
+      "number": 9,
+      "title": "Store credentials safely",
+      "href": "#quick",
+      "departmentId": "backend",
+      "departmentName": "Backend",
+      "worker": {
+       "id": "rowan",
+       "kind": "worker",
+       "name": "Rowan"
+      },
+      "group": "done",
+      "status": "done",
+      "state": "Finished",
+      "openedBy": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798516800000
+     }
+    },
+    {
+     "type": "event",
+     "id": "event-20",
+     "kind": "status",
+     "by": {
+      "id": "sorrel",
+      "kind": "worker",
+      "name": "Sorrel"
+     },
+     "at": 1798606560000,
+     "text": "Sorrel moved this to In review",
+     "status": "in_review"
+    },
+    {
+     "type": "message",
+     "id": "message-21",
+     "from": {
+      "id": "sorrel",
+      "kind": "worker",
+      "name": "Sorrel"
+     },
+     "at": 1798606560000,
+     "body": [
+      "Codes expire after 10 minutes and work once. Paired machines stay connected."
+     ],
+     "to": []
+    }
+   ],
+   "composer": {
+    "draft": "",
+    "to": null,
+    "recipients": [],
+    "mentions": [
+     {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     },
+     {
+      "id": "sorrel",
+      "kind": "worker",
+      "name": "Sorrel"
+     }
+    ],
+    "state": "ready",
+    "note": "Without a mention, Backend gets this"
+   }
+  },
+  "log": {
+   "items": [
+    {
+     "type": "event",
+     "id": "event-10",
+     "kind": "started",
+     "by": {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     },
+     "at": 1798605120000,
+     "text": "Backend started this with Sorrel"
+    },
+    {
+     "type": "message",
+     "id": "message-11",
+     "from": {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     },
+     "at": 1798605120000,
+     "body": [
+      {
+       "mention": {
+        "id": "sorrel",
+        "kind": "worker",
+        "name": "Sorrel"
+       }
+      },
+      " Please make pairing codes expire after 10 minutes."
+     ],
+     "to": [
+      {
+       "id": "sorrel",
+       "kind": "worker",
+       "name": "Sorrel"
+      }
+     ]
+    },
+    {
+     "type": "message",
+     "id": "message-12",
+     "from": {
+      "id": "sorrel",
+      "kind": "worker",
+      "name": "Sorrel"
+     },
+     "at": 1798605600000,
+     "body": [
+      {
+       "mention": {
+        "id": "backend",
+        "kind": "coordinator",
+        "name": "Backend"
+       }
+      },
+      " Can I store the code as it is?"
+     ],
+     "to": [
+      {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      }
+     ]
+    },
+    {
+     "type": "message",
+     "id": "message-13",
+     "from": {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     },
+     "at": 1798605660000,
+     "body": [
+      {
+       "mention": {
+        "id": "sorrel",
+        "kind": "worker",
+        "name": "Sorrel"
+       }
+      },
+      " No. Do it the way #9 stores credentials."
+     ],
+     "to": [
+      {
+       "id": "sorrel",
+       "kind": "worker",
+       "name": "Sorrel"
+      }
+     ]
+    },
+    {
+     "type": "message",
+     "id": "message-14",
+     "from": {
+      "id": "sorrel",
+      "kind": "worker",
+      "name": "Sorrel"
+     },
+     "at": 1798606560000,
+     "body": [
+      "Pairing codes now expire after 10 minutes. Could you take a look?"
+     ],
+     "to": [
+      {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      }
+     ]
+    }
+   ],
+   "composer": {
+    "draft": "",
+    "to": {
+     "id": "sorrel",
+     "kind": "worker",
+     "name": "Sorrel"
+    },
+    "recipients": [
+     {
+      "id": "sorrel",
+      "kind": "worker",
+      "name": "Sorrel"
+     }
+    ],
+    "mentions": [
+     {
+      "id": "sorrel",
+      "kind": "worker",
+      "name": "Sorrel"
+     }
+    ],
+    "state": "ready",
+    "note": "Sorrel will get this"
+   },
+   "live": null
+  },
+  "actions": [
+   {
+    "id": "mark_done",
+    "label": "Mark done",
+    "primary": true
+   },
+   {
+    "id": "start",
+    "label": "Continue"
+   },
+   {
+    "id": "start_fresh",
+    "label": "Start fresh",
+    "confirm": {
+     "title": "Start fresh?",
+     "body": "This retires Sorrel and assigns a new worker. The existing worktree stays in place."
+    }
+   }
+  ],
+  "closeHref": "#room"
+ },
+ "issuesPage": {
+  "waiting": [
+   {
+    "id": "backend-15",
+    "issue": {
+     "id": "backend-15",
+     "number": 15,
+     "title": "Never assign the same work twice",
+     "href": "#quick",
+     "departmentId": "backend",
+     "departmentName": "Backend",
+     "worker": {
+      "id": "juniper",
+      "kind": "worker",
+      "name": "Juniper"
+     },
+     "group": "needs_you",
+     "status": "waiting_approval",
+     "state": "Juniper is waiting for permission",
+     "openedBy": {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     },
+     "initiatedBy": {
+      "id": "mina",
+      "kind": "human",
+      "name": "Mina"
+     },
+     "updatedAt": 1798606680000
+    },
+    "from": {
+     "id": "juniper",
+     "kind": "worker",
+     "name": "Juniper"
+    },
+    "href": "#quick",
+    "at": 1798606680000,
+    "says": [
+     "May I run this command on desktop?"
+    ],
+    "code": "cargo install sqlx-cli",
+    "feedback": "28 minutes left to answer",
+    "replies": [
+     {
+      "id": "allow_once",
+      "label": "Allow once",
+      "primary": true
+     },
+     {
+      "id": "deny",
+      "label": "Deny"
+     }
+    ]
+   },
+   {
+    "id": "backend-12",
+    "issue": {
+     "id": "backend-12",
+     "number": 12,
+     "title": "Expire pairing codes after 10 minutes",
+     "href": "#quick",
+     "departmentId": "backend",
+     "departmentName": "Backend",
+     "worker": {
+      "id": "sorrel",
+      "kind": "worker",
+      "name": "Sorrel"
+     },
+     "group": "needs_you",
+     "status": "in_review",
+     "state": "Ready for your review",
+     "openedBy": {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     },
+     "initiatedBy": {
+      "id": "mina",
+      "kind": "human",
+      "name": "Mina"
+     },
+     "updatedAt": 1798606560000
+    },
+    "from": {
+     "id": "sorrel",
+     "kind": "worker",
+     "name": "Sorrel"
+    },
+    "href": "#quick",
+    "at": 1798606560000,
+    "says": [
+     "Pairing codes now expire after 10 minutes. Could you take a look?"
+    ],
+    "replies": [
+     {
+      "id": "mark_done",
+      "label": "Mark done",
+      "primary": true
+     },
+     {
+      "id": "open",
+      "label": "Open issue"
+     }
+    ]
+   },
+   {
+    "id": "web-8",
+    "issue": {
+     "id": "web-8",
+     "number": 8,
+     "title": "Smoother lists on phones",
+     "href": "#quick",
+     "departmentId": "web",
+     "departmentName": "Web",
+     "worker": {
+      "id": "hazel",
+      "kind": "worker",
+      "name": "Hazel"
+     },
+     "group": "needs_you",
+     "status": "failed",
+     "state": "Hazel got stuck and stopped",
+     "openedBy": {
+      "id": "web",
+      "kind": "coordinator",
+      "name": "Web"
+     },
+     "initiatedBy": {
+      "id": "mina",
+      "kind": "human",
+      "name": "Mina"
+     },
+     "updatedAt": 1798606200000
+    },
+    "from": {
+     "id": "hazel",
+     "kind": "worker",
+     "name": "Hazel"
+    },
+    "href": "#quick",
+    "at": 1798606200000,
+    "says": [
+     "The tests took over 10 minutes, so I stopped."
+    ],
+    "replies": [
+     {
+      "id": "continue",
+      "label": "Continue",
+      "primary": true
+     },
+     {
+      "id": "open",
+      "label": "Open issue"
+     }
+    ]
+   }
+  ],
+  "groupBy": "state",
+  "groups": [
+   {
+    "id": "needs_you",
+    "label": "Needs you",
+    "items": [
+     {
+      "id": "backend-15",
+      "number": 15,
+      "title": "Never assign the same work twice",
+      "href": "#quick",
+      "departmentId": "backend",
+      "departmentName": "Backend",
+      "worker": {
+       "id": "juniper",
+       "kind": "worker",
+       "name": "Juniper"
+      },
+      "group": "needs_you",
+      "status": "waiting_approval",
+      "state": "Juniper is waiting for permission",
+      "openedBy": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798606680000
+     },
+     {
+      "id": "backend-12",
+      "number": 12,
+      "title": "Expire pairing codes after 10 minutes",
+      "href": "#quick",
+      "departmentId": "backend",
+      "departmentName": "Backend",
+      "worker": {
+       "id": "sorrel",
+       "kind": "worker",
+       "name": "Sorrel"
+      },
+      "group": "needs_you",
+      "status": "in_review",
+      "state": "Ready for your review",
+      "openedBy": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798606560000
+     },
+     {
+      "id": "web-8",
+      "number": 8,
+      "title": "Smoother lists on phones",
+      "href": "#quick",
+      "departmentId": "web",
+      "departmentName": "Web",
+      "worker": {
+       "id": "hazel",
+       "kind": "worker",
+       "name": "Hazel"
+      },
+      "group": "needs_you",
+      "status": "failed",
+      "state": "Hazel got stuck and stopped",
+      "openedBy": {
+       "id": "web",
+       "kind": "coordinator",
+       "name": "Web"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798606200000
+     }
+    ]
+   },
+   {
+    "id": "working",
+    "label": "Working",
+    "items": [
+     {
+      "id": "backend-14",
+      "number": 14,
+      "title": "Resume work after a lost connection",
+      "href": "#quick",
+      "departmentId": "backend",
+      "departmentName": "Backend",
+      "worker": {
+       "id": "tansy",
+       "kind": "worker",
+       "name": "Tansy"
+      },
+      "group": "working",
+      "status": "running",
+      "state": "Tansy is working",
+      "openedBy": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798606500000
+     },
+     {
+      "id": "web-7",
+      "number": 7,
+      "title": "Keep your place when messages arrive",
+      "href": "#quick",
+      "departmentId": "web",
+      "departmentName": "Web",
+      "worker": {
+       "id": "clover",
+       "kind": "worker",
+       "name": "Clover"
+      },
+      "group": "working",
+      "status": "running",
+      "state": "Clover is working",
+      "openedBy": {
+       "id": "web",
+       "kind": "coordinator",
+       "name": "Web"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798606080000
+     }
+    ]
+   },
+   {
+    "id": "next",
+    "label": "Next",
+    "items": [
+     {
+      "id": "backend-16",
+      "number": 16,
+      "title": "Find an issue’s history faster",
+      "href": "#quick",
+      "departmentId": "backend",
+      "departmentName": "Backend",
+      "worker": {
+       "id": "alder",
+       "kind": "worker",
+       "name": "Alder"
+      },
+      "group": "next",
+      "status": "queued",
+      "state": "Alder starts when a slot is free",
+      "openedBy": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798605000000
+     },
+     {
+      "id": "infrastructure-5",
+      "number": 5,
+      "title": "Deploy staging automatically",
+      "href": "#quick",
+      "departmentId": "infrastructure",
+      "departmentName": "Infrastructure",
+      "worker": {
+       "id": "linden",
+       "kind": "worker",
+       "name": "Linden"
+      },
+      "group": "next",
+      "status": "queued",
+      "state": "Linden starts when home-server is on",
+      "openedBy": {
+       "id": "infrastructure",
+       "kind": "coordinator",
+       "name": "Infrastructure"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798603800000
+     }
+    ]
+   },
+   {
+    "id": "done",
+    "label": "Done",
+    "items": [
+     {
+      "id": "backend-9",
+      "number": 9,
+      "title": "Store credentials safely",
+      "href": "#quick",
+      "departmentId": "backend",
+      "departmentName": "Backend",
+      "worker": {
+       "id": "rowan",
+       "kind": "worker",
+       "name": "Rowan"
+      },
+      "group": "done",
+      "status": "done",
+      "state": "Finished",
+      "openedBy": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798516800000
+     }
+    ]
+   }
+  ]
+ }
+}

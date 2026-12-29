@@ -1,0 +1,2160 @@
+{
+ "now": 1798606800000,
+ "frame": {
+  "tab": "rooms",
+  "roomsHref": "#rooms",
+  "issuesHref": "#issues",
+  "needsYou": 3,
+  "rooms": [
+   {
+    "id": "backend",
+    "name": "Backend",
+    "person": {
+     "id": "backend",
+     "kind": "coordinator",
+     "name": "Backend"
+    },
+    "href": "#room",
+    "current": true,
+    "preview": "Juniper가 허용을 기다려요",
+    "at": 1798606680000,
+    "needsYou": 2,
+    "issues": [
+     {
+      "id": "backend-15",
+      "number": 15,
+      "title": "같은 일을 두 번 맡지 않게 하기",
+      "href": "#quick",
+      "departmentId": "backend",
+      "departmentName": "Backend",
+      "worker": {
+       "id": "juniper",
+       "kind": "worker",
+       "name": "Juniper"
+      },
+      "group": "needs_you",
+      "status": "waiting_approval",
+      "state": "Juniper가 허용을 기다려요",
+      "openedBy": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798606680000
+     },
+     {
+      "id": "backend-12",
+      "number": 12,
+      "title": "페어링 코드 10분 뒤 만료",
+      "href": "#quick",
+      "departmentId": "backend",
+      "departmentName": "Backend",
+      "worker": {
+       "id": "sorrel",
+       "kind": "worker",
+       "name": "Sorrel"
+      },
+      "group": "needs_you",
+      "status": "in_review",
+      "state": "내가 보면 끝나요",
+      "openedBy": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798606560000
+     },
+     {
+      "id": "backend-14",
+      "number": 14,
+      "title": "연결이 끊겨도 하던 일 이어가기",
+      "href": "#quick",
+      "departmentId": "backend",
+      "departmentName": "Backend",
+      "worker": {
+       "id": "tansy",
+       "kind": "worker",
+       "name": "Tansy"
+      },
+      "group": "working",
+      "status": "running",
+      "state": "Tansy가 일하는 중",
+      "openedBy": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798606500000
+     }
+    ]
+   },
+   {
+    "id": "web",
+    "name": "Web",
+    "person": {
+     "id": "web",
+     "kind": "coordinator",
+     "name": "Web"
+    },
+    "href": "#room",
+    "current": false,
+    "preview": "Hazel이 막혀서 멈췄어요",
+    "at": 1798606200000,
+    "needsYou": 1,
+    "issues": [
+     {
+      "id": "web-8",
+      "number": 8,
+      "title": "휴대폰에서 목록 부드럽게",
+      "href": "#quick",
+      "departmentId": "web",
+      "departmentName": "Web",
+      "worker": {
+       "id": "hazel",
+       "kind": "worker",
+       "name": "Hazel"
+      },
+      "group": "needs_you",
+      "status": "failed",
+      "state": "Hazel이 막혀서 멈췄어요",
+      "openedBy": {
+       "id": "web",
+       "kind": "coordinator",
+       "name": "Web"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798606200000
+     },
+     {
+      "id": "web-7",
+      "number": 7,
+      "title": "메시지가 와도 읽던 자리 지키기",
+      "href": "#quick",
+      "departmentId": "web",
+      "departmentName": "Web",
+      "worker": {
+       "id": "clover",
+       "kind": "worker",
+       "name": "Clover"
+      },
+      "group": "working",
+      "status": "running",
+      "state": "Clover가 일하는 중",
+      "openedBy": {
+       "id": "web",
+       "kind": "coordinator",
+       "name": "Web"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798606080000
+     }
+    ]
+   },
+   {
+    "id": "infrastructure",
+    "name": "Infrastructure",
+    "person": {
+     "id": "infrastructure",
+     "kind": "coordinator",
+     "name": "Infrastructure"
+    },
+    "href": "#room-offline",
+    "current": false,
+    "preview": "home-server가 켜지면 Linden이 시작해요",
+    "at": 1798603800000,
+    "needsYou": 0,
+    "issues": []
+   }
+  ],
+  "newRoomHref": "#new",
+  "account": {
+   "name": "Mina",
+   "workspaceName": "Studio",
+   "links": [
+    {
+     "label": "머신",
+     "href": "#machines"
+    },
+    {
+     "label": "API 키",
+     "href": "#keys"
+    }
+   ]
+  }
+ },
+ "loadingIssue": {
+  "issue": null,
+  "loading": true,
+  "closeHref": "#room"
+ },
+ "room": {
+  "name": "Backend",
+  "coordinator": {
+   "id": "backend",
+   "kind": "coordinator",
+   "name": "Backend"
+  },
+  "members": [
+   {
+    "id": "backend",
+    "kind": "coordinator",
+    "name": "Backend"
+   },
+   {
+    "id": "tansy",
+    "kind": "worker",
+    "name": "Tansy"
+   },
+   {
+    "id": "juniper",
+    "kind": "worker",
+    "name": "Juniper"
+   },
+   {
+    "id": "sorrel",
+    "kind": "worker",
+    "name": "Sorrel"
+   },
+   {
+    "id": "alder",
+    "kind": "worker",
+    "name": "Alder"
+   }
+  ],
+  "place": "desktop에서 일해요 · 켜짐",
+  "settingsHref": "#settings",
+  "backHref": "#rooms",
+  "items": [
+   {
+    "type": "message",
+    "id": "message-1",
+    "from": {
+     "id": "mina",
+     "kind": "human",
+     "name": "Mina"
+    },
+    "at": 1798605840000,
+    "body": [
+     "노트북이 잠들면 하던 일이 끊기고, 같은 일을 두 명이 맡기도 해요."
+    ],
+    "to": [
+     {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     }
+    ]
+   },
+   {
+    "type": "message",
+    "id": "message-2",
+    "from": {
+     "id": "backend",
+     "kind": "coordinator",
+     "name": "Backend"
+    },
+    "at": 1798605960000,
+    "body": [
+     "이슈 두 개로 나눌게요. Tansy와 Juniper가 맡아요."
+    ],
+    "to": [
+     {
+      "id": "mina",
+      "kind": "human",
+      "name": "Mina"
+     }
+    ],
+    "issues": [
+     {
+      "id": "backend-14",
+      "number": 14,
+      "title": "연결이 끊겨도 하던 일 이어가기",
+      "href": "#quick",
+      "departmentId": "backend",
+      "departmentName": "Backend",
+      "worker": {
+       "id": "tansy",
+       "kind": "worker",
+       "name": "Tansy"
+      },
+      "group": "working",
+      "status": "running",
+      "state": "Tansy가 일하는 중",
+      "openedBy": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798606500000
+     },
+     {
+      "id": "backend-15",
+      "number": 15,
+      "title": "같은 일을 두 번 맡지 않게 하기",
+      "href": "#quick",
+      "departmentId": "backend",
+      "departmentName": "Backend",
+      "worker": {
+       "id": "juniper",
+       "kind": "worker",
+       "name": "Juniper"
+      },
+      "group": "needs_you",
+      "status": "waiting_approval",
+      "state": "Juniper가 허용을 기다려요",
+      "openedBy": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798606680000
+     }
+    ]
+   },
+   {
+    "type": "exchange",
+    "id": "exchange-1",
+    "people": [
+     {
+      "id": "tansy",
+      "kind": "worker",
+      "name": "Tansy"
+     },
+     {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     },
+     {
+      "id": "juniper",
+      "kind": "worker",
+      "name": "Juniper"
+     }
+    ],
+    "summary": "Tansy가 물어본 것을 Backend가 Juniper에게 전했어요",
+    "lines": [
+     {
+      "id": "line-1",
+      "from": {
+       "id": "tansy",
+       "kind": "worker",
+       "name": "Tansy"
+      },
+      "to": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      },
+      "issue": {
+       "id": "backend-14",
+       "number": 14,
+       "title": "연결이 끊겨도 하던 일 이어가기",
+       "href": "#quick",
+       "departmentId": "backend",
+       "departmentName": "Backend",
+       "worker": {
+        "id": "tansy",
+        "kind": "worker",
+        "name": "Tansy"
+       },
+       "group": "working",
+       "status": "running",
+       "state": "Tansy가 일하는 중",
+       "openedBy": {
+        "id": "backend",
+        "kind": "coordinator",
+        "name": "Backend"
+       },
+       "initiatedBy": {
+        "id": "mina",
+        "kind": "human",
+        "name": "Mina"
+       },
+       "updatedAt": 1798606500000
+      },
+      "body": [
+       {
+        "mention": {
+         "id": "backend",
+         "kind": "coordinator",
+         "name": "Backend"
+        }
+       },
+       " 다시 연결되면 같은 요청을 또 보낼 수 있어요. #15에서 걸러 줄 수 있을까요?"
+      ]
+     },
+     {
+      "id": "line-2",
+      "from": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      },
+      "to": {
+       "id": "juniper",
+       "kind": "worker",
+       "name": "Juniper"
+      },
+      "issue": {
+       "id": "backend-15",
+       "number": 15,
+       "title": "같은 일을 두 번 맡지 않게 하기",
+       "href": "#quick",
+       "departmentId": "backend",
+       "departmentName": "Backend",
+       "worker": {
+        "id": "juniper",
+        "kind": "worker",
+        "name": "Juniper"
+       },
+       "group": "needs_you",
+       "status": "waiting_approval",
+       "state": "Juniper가 허용을 기다려요",
+       "openedBy": {
+        "id": "backend",
+        "kind": "coordinator",
+        "name": "Backend"
+       },
+       "initiatedBy": {
+        "id": "mina",
+        "kind": "human",
+        "name": "Mina"
+       },
+       "updatedAt": 1798606680000
+      },
+      "body": [
+       {
+        "mention": {
+         "id": "juniper",
+         "kind": "worker",
+         "name": "Juniper"
+        }
+       },
+       " 요청 번호가 같으면 처음 결과를 그대로 돌려주세요."
+      ]
+     },
+     {
+      "id": "line-3",
+      "from": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      },
+      "to": {
+       "id": "tansy",
+       "kind": "worker",
+       "name": "Tansy"
+      },
+      "issue": {
+       "id": "backend-14",
+       "number": 14,
+       "title": "연결이 끊겨도 하던 일 이어가기",
+       "href": "#quick",
+       "departmentId": "backend",
+       "departmentName": "Backend",
+       "worker": {
+        "id": "tansy",
+        "kind": "worker",
+        "name": "Tansy"
+       },
+       "group": "working",
+       "status": "running",
+       "state": "Tansy가 일하는 중",
+       "openedBy": {
+        "id": "backend",
+        "kind": "coordinator",
+        "name": "Backend"
+       },
+       "initiatedBy": {
+        "id": "mina",
+        "kind": "human",
+        "name": "Mina"
+       },
+       "updatedAt": 1798606500000
+      },
+      "body": [
+       {
+        "mention": {
+         "id": "tansy",
+         "kind": "worker",
+         "name": "Tansy"
+        }
+       },
+       " #15에서 걸러요. 번호를 저장해 뒀다가 그대로 다시 보내 주세요."
+      ]
+     }
+    ]
+   },
+   {
+    "type": "message",
+    "id": "message-3",
+    "from": {
+     "id": "sorrel",
+     "kind": "worker",
+     "name": "Sorrel"
+    },
+    "at": 1798606560000,
+    "body": [
+     "페어링 코드가 10분 뒤 만료되게 했어요. 봐 주실래요?"
+    ],
+    "to": [
+     {
+      "id": "mina",
+      "kind": "human",
+      "name": "Mina"
+     }
+    ],
+    "source": {
+     "id": "backend-12",
+     "number": 12,
+     "title": "페어링 코드 10분 뒤 만료",
+     "href": "#quick",
+     "departmentId": "backend",
+     "departmentName": "Backend",
+     "worker": {
+      "id": "sorrel",
+      "kind": "worker",
+      "name": "Sorrel"
+     },
+     "group": "needs_you",
+     "status": "in_review",
+     "state": "내가 보면 끝나요",
+     "openedBy": {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     },
+     "initiatedBy": {
+      "id": "mina",
+      "kind": "human",
+      "name": "Mina"
+     },
+     "updatedAt": 1798606560000
+    },
+    "replies": [
+     {
+      "id": "mark_done",
+      "label": "마무리하기",
+      "primary": true
+     },
+     {
+      "id": "open",
+      "label": "이슈 열기"
+     }
+    ]
+   },
+   {
+    "type": "message",
+    "id": "message-4",
+    "from": {
+     "id": "juniper",
+     "kind": "worker",
+     "name": "Juniper"
+    },
+    "at": 1798606680000,
+    "body": [
+     "desktop에서 이 명령을 실행해도 될까요?"
+    ],
+    "to": [
+     {
+      "id": "mina",
+      "kind": "human",
+      "name": "Mina"
+     }
+    ],
+    "source": {
+     "id": "backend-15",
+     "number": 15,
+     "title": "같은 일을 두 번 맡지 않게 하기",
+     "href": "#quick",
+     "departmentId": "backend",
+     "departmentName": "Backend",
+     "worker": {
+      "id": "juniper",
+      "kind": "worker",
+      "name": "Juniper"
+     },
+     "group": "needs_you",
+     "status": "waiting_approval",
+     "state": "Juniper가 허용을 기다려요",
+     "openedBy": {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     },
+     "initiatedBy": {
+      "id": "mina",
+      "kind": "human",
+      "name": "Mina"
+     },
+     "updatedAt": 1798606680000
+    },
+    "code": "cargo install sqlx-cli",
+    "feedback": "28분 안에 답해 주세요",
+    "replies": [
+     {
+      "id": "allow_once",
+      "label": "이번만 허용",
+      "primary": true
+     },
+     {
+      "id": "deny",
+      "label": "거절"
+     }
+    ]
+   }
+  ],
+  "live": "Tansy가 일하는 중",
+  "issues": [
+   {
+    "id": "backend-15",
+    "number": 15,
+    "title": "같은 일을 두 번 맡지 않게 하기",
+    "href": "#quick",
+    "departmentId": "backend",
+    "departmentName": "Backend",
+    "worker": {
+     "id": "juniper",
+     "kind": "worker",
+     "name": "Juniper"
+    },
+    "group": "needs_you",
+    "status": "waiting_approval",
+    "state": "Juniper가 허용을 기다려요",
+    "openedBy": {
+     "id": "backend",
+     "kind": "coordinator",
+     "name": "Backend"
+    },
+    "initiatedBy": {
+     "id": "mina",
+     "kind": "human",
+     "name": "Mina"
+    },
+    "updatedAt": 1798606680000
+   },
+   {
+    "id": "backend-12",
+    "number": 12,
+    "title": "페어링 코드 10분 뒤 만료",
+    "href": "#quick",
+    "departmentId": "backend",
+    "departmentName": "Backend",
+    "worker": {
+     "id": "sorrel",
+     "kind": "worker",
+     "name": "Sorrel"
+    },
+    "group": "needs_you",
+    "status": "in_review",
+    "state": "내가 보면 끝나요",
+    "openedBy": {
+     "id": "backend",
+     "kind": "coordinator",
+     "name": "Backend"
+    },
+    "initiatedBy": {
+     "id": "mina",
+     "kind": "human",
+     "name": "Mina"
+    },
+    "updatedAt": 1798606560000
+   },
+   {
+    "id": "backend-14",
+    "number": 14,
+    "title": "연결이 끊겨도 하던 일 이어가기",
+    "href": "#quick",
+    "departmentId": "backend",
+    "departmentName": "Backend",
+    "worker": {
+     "id": "tansy",
+     "kind": "worker",
+     "name": "Tansy"
+    },
+    "group": "working",
+    "status": "running",
+    "state": "Tansy가 일하는 중",
+    "openedBy": {
+     "id": "backend",
+     "kind": "coordinator",
+     "name": "Backend"
+    },
+    "initiatedBy": {
+     "id": "mina",
+     "kind": "human",
+     "name": "Mina"
+    },
+    "updatedAt": 1798606500000
+   },
+   {
+    "id": "backend-16",
+    "number": 16,
+    "title": "이슈별 기록 빨리 찾기",
+    "href": "#quick",
+    "departmentId": "backend",
+    "departmentName": "Backend",
+    "worker": {
+     "id": "alder",
+     "kind": "worker",
+     "name": "Alder"
+    },
+    "group": "next",
+    "status": "queued",
+    "state": "자리가 나면 Alder가 시작해요",
+    "openedBy": {
+     "id": "backend",
+     "kind": "coordinator",
+     "name": "Backend"
+    },
+    "initiatedBy": {
+     "id": "mina",
+     "kind": "human",
+     "name": "Mina"
+    },
+    "updatedAt": 1798605000000
+   },
+   {
+    "id": "backend-9",
+    "number": 9,
+    "title": "자격 증명 안전하게 저장",
+    "href": "#quick",
+    "departmentId": "backend",
+    "departmentName": "Backend",
+    "worker": {
+     "id": "rowan",
+     "kind": "worker",
+     "name": "Rowan"
+    },
+    "group": "done",
+    "status": "done",
+    "state": "마무리했어요",
+    "openedBy": {
+     "id": "backend",
+     "kind": "coordinator",
+     "name": "Backend"
+    },
+    "initiatedBy": {
+     "id": "mina",
+     "kind": "human",
+     "name": "Mina"
+    },
+    "updatedAt": 1798516800000
+   }
+  ],
+  "panelOpen": true,
+  "composer": {
+   "draft": "",
+   "to": {
+    "id": "backend",
+    "kind": "coordinator",
+    "name": "Backend"
+   },
+   "recipients": [
+    {
+     "id": "backend",
+     "kind": "coordinator",
+     "name": "Backend"
+    },
+    {
+     "id": "tansy",
+     "kind": "worker",
+     "name": "Tansy"
+    },
+    {
+     "id": "juniper",
+     "kind": "worker",
+     "name": "Juniper"
+    },
+    {
+     "id": "sorrel",
+     "kind": "worker",
+     "name": "Sorrel"
+    },
+    {
+     "id": "alder",
+     "kind": "worker",
+     "name": "Alder"
+    }
+   ],
+   "mentions": [
+    {
+     "id": "backend",
+     "kind": "coordinator",
+     "name": "Backend"
+    },
+    {
+     "id": "tansy",
+     "kind": "worker",
+     "name": "Tansy"
+    },
+    {
+     "id": "juniper",
+     "kind": "worker",
+     "name": "Juniper"
+    },
+    {
+     "id": "sorrel",
+     "kind": "worker",
+     "name": "Sorrel"
+    },
+    {
+     "id": "alder",
+     "kind": "worker",
+     "name": "Alder"
+    }
+   ],
+   "state": "ready",
+   "note": "Backend에게 보내요"
+  }
+ },
+ "firstRoom": {
+  "name": "Backend",
+  "coordinator": {
+   "id": "backend",
+   "kind": "coordinator",
+   "name": "Backend"
+  },
+  "members": [
+   {
+    "id": "backend",
+    "kind": "coordinator",
+    "name": "Backend"
+   }
+  ],
+  "place": "desktop에서 일해요 · 켜짐",
+  "settingsHref": "#settings",
+  "backHref": "#rooms",
+  "items": [
+   {
+    "type": "message",
+    "id": "message-5",
+    "from": {
+     "id": "mina",
+     "kind": "human",
+     "name": "Mina"
+    },
+    "at": 1798606740000,
+    "body": [
+     "안녕."
+    ],
+    "to": [
+     {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     }
+    ]
+   },
+   {
+    "type": "message",
+    "id": "message-6",
+    "from": {
+     "id": "backend",
+     "kind": "coordinator",
+     "name": "Backend"
+    },
+    "at": 1798606800000,
+    "body": [
+     "안녕하세요! 오늘은 무엇부터 같이 볼까요?"
+    ],
+    "to": [
+     {
+      "id": "mina",
+      "kind": "human",
+      "name": "Mina"
+     }
+    ]
+   }
+  ],
+  "live": null,
+  "issues": [],
+  "panelOpen": false,
+  "composer": {
+   "draft": "",
+   "to": {
+    "id": "backend",
+    "kind": "coordinator",
+    "name": "Backend"
+   },
+   "recipients": [
+    {
+     "id": "backend",
+     "kind": "coordinator",
+     "name": "Backend"
+    }
+   ],
+   "mentions": [
+    {
+     "id": "backend",
+     "kind": "coordinator",
+     "name": "Backend"
+    }
+   ],
+   "state": "ready",
+   "note": "Backend에게 보내요"
+  }
+ },
+ "offlineRoom": {
+  "name": "Infrastructure",
+  "coordinator": {
+   "id": "infrastructure",
+   "kind": "coordinator",
+   "name": "Infrastructure"
+  },
+  "members": [
+   {
+    "id": "infrastructure",
+    "kind": "coordinator",
+    "name": "Infrastructure"
+   },
+   {
+    "id": "linden",
+    "kind": "worker",
+    "name": "Linden"
+   }
+  ],
+  "place": "home-server에서 일해요 · 꺼짐",
+  "settingsHref": "#settings",
+  "backHref": "#rooms",
+  "items": [
+   {
+    "type": "message",
+    "id": "message-7",
+    "from": {
+     "id": "mina",
+     "kind": "human",
+     "name": "Mina"
+    },
+    "at": 1798603680000,
+    "body": [
+     "스테이징 배포를 자동으로 돌려 주세요."
+    ],
+    "to": [
+     {
+      "id": "infrastructure",
+      "kind": "coordinator",
+      "name": "Infrastructure"
+     }
+    ]
+   },
+   {
+    "type": "message",
+    "id": "message-8",
+    "from": {
+     "id": "infrastructure",
+     "kind": "coordinator",
+     "name": "Infrastructure"
+    },
+    "at": 1798603800000,
+    "body": [
+     "Linden에게 맡겼어요. home-server가 켜지면 바로 시작할게요."
+    ],
+    "to": [
+     {
+      "id": "mina",
+      "kind": "human",
+      "name": "Mina"
+     }
+    ],
+    "issues": [
+     {
+      "id": "infrastructure-5",
+      "number": 5,
+      "title": "스테이징 자동 배포",
+      "href": "#quick",
+      "departmentId": "infrastructure",
+      "departmentName": "Infrastructure",
+      "worker": {
+       "id": "linden",
+       "kind": "worker",
+       "name": "Linden"
+      },
+      "group": "next",
+      "status": "queued",
+      "state": "home-server가 켜지면 Linden이 시작해요",
+      "openedBy": {
+       "id": "infrastructure",
+       "kind": "coordinator",
+       "name": "Infrastructure"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798603800000
+     }
+    ]
+   },
+   {
+    "type": "message",
+    "id": "message-9",
+    "from": {
+     "id": "mina",
+     "kind": "human",
+     "name": "Mina"
+    },
+    "at": 1798606740000,
+    "body": [
+     "어떻게 됐어요?"
+    ],
+    "to": [
+     {
+      "id": "infrastructure",
+      "kind": "coordinator",
+      "name": "Infrastructure"
+     }
+    ],
+    "delivery": "머신을 기다리는 중"
+   }
+  ],
+  "live": null,
+  "issues": [
+   {
+    "id": "infrastructure-5",
+    "number": 5,
+    "title": "스테이징 자동 배포",
+    "href": "#quick",
+    "departmentId": "infrastructure",
+    "departmentName": "Infrastructure",
+    "worker": {
+     "id": "linden",
+     "kind": "worker",
+     "name": "Linden"
+    },
+    "group": "next",
+    "status": "queued",
+    "state": "home-server가 켜지면 Linden이 시작해요",
+    "openedBy": {
+     "id": "infrastructure",
+     "kind": "coordinator",
+     "name": "Infrastructure"
+    },
+    "initiatedBy": {
+     "id": "mina",
+     "kind": "human",
+     "name": "Mina"
+    },
+    "updatedAt": 1798603800000
+   }
+  ],
+  "panelOpen": true,
+  "composer": {
+   "draft": "",
+   "to": {
+    "id": "infrastructure",
+    "kind": "coordinator",
+    "name": "Infrastructure"
+   },
+   "recipients": [
+    {
+     "id": "infrastructure",
+     "kind": "coordinator",
+     "name": "Infrastructure"
+    },
+    {
+     "id": "linden",
+     "kind": "worker",
+     "name": "Linden"
+    }
+   ],
+   "mentions": [
+    {
+     "id": "infrastructure",
+     "kind": "coordinator",
+     "name": "Infrastructure"
+    },
+    {
+     "id": "linden",
+     "kind": "worker",
+     "name": "Linden"
+    }
+   ],
+   "state": "ready"
+  },
+  "notices": [
+   {
+    "id": "offline",
+    "text": "home-server가 꺼져 있어요.",
+    "link": {
+     "label": "머신",
+     "href": "#machines"
+    }
+   },
+   {
+    "id": "wakeup",
+    "text": "다시 켜지면 Infrastructure가 이어서 해요.",
+    "action": {
+     "id": "cancel_wakeup",
+     "label": "취소"
+    }
+   }
+  ]
+ },
+ "quickIssue": {
+  "issue": {
+   "id": "backend-12",
+   "number": 12,
+   "title": "페어링 코드 10분 뒤 만료",
+   "href": "#quick",
+   "departmentId": "backend",
+   "departmentName": "Backend",
+   "worker": {
+    "id": "sorrel",
+    "kind": "worker",
+    "name": "Sorrel"
+   },
+   "group": "needs_you",
+   "status": "in_review",
+   "state": "내가 보면 끝나요",
+   "openedBy": {
+    "id": "backend",
+    "kind": "coordinator",
+    "name": "Backend"
+   },
+   "initiatedBy": {
+    "id": "mina",
+    "kind": "human",
+    "name": "Mina"
+   },
+   "updatedAt": 1798606560000
+  },
+  "people": [
+   {
+    "id": "sorrel",
+    "kind": "worker",
+    "name": "Sorrel"
+   },
+   {
+    "id": "backend",
+    "kind": "coordinator",
+    "name": "Backend"
+   }
+  ],
+  "items": [
+   {
+    "type": "event",
+    "id": "event-10",
+    "kind": "started",
+    "by": {
+     "id": "backend",
+     "kind": "coordinator",
+     "name": "Backend"
+    },
+    "at": 1798605120000,
+    "text": "Backend가 Sorrel에게 맡기고 시작했어요"
+   },
+   {
+    "type": "message",
+    "id": "message-11",
+    "from": {
+     "id": "backend",
+     "kind": "coordinator",
+     "name": "Backend"
+    },
+    "at": 1798605120000,
+    "body": [
+     {
+      "mention": {
+       "id": "sorrel",
+       "kind": "worker",
+       "name": "Sorrel"
+      }
+     },
+     " 페어링 코드가 10분 뒤에 만료되게 해 주세요."
+    ],
+    "to": [
+     {
+      "id": "sorrel",
+      "kind": "worker",
+      "name": "Sorrel"
+     }
+    ]
+   },
+   {
+    "type": "message",
+    "id": "message-12",
+    "from": {
+     "id": "sorrel",
+     "kind": "worker",
+     "name": "Sorrel"
+    },
+    "at": 1798605600000,
+    "body": [
+     {
+      "mention": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      }
+     },
+     " 코드를 그대로 저장해도 될까요?"
+    ],
+    "to": [
+     {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     }
+    ]
+   },
+   {
+    "type": "message",
+    "id": "message-13",
+    "from": {
+     "id": "backend",
+     "kind": "coordinator",
+     "name": "Backend"
+    },
+    "at": 1798605660000,
+    "body": [
+     {
+      "mention": {
+       "id": "sorrel",
+       "kind": "worker",
+       "name": "Sorrel"
+      }
+     },
+     " 아니요. #9에서 자격 증명을 저장한 방식과 똑같이 해 주세요."
+    ],
+    "to": [
+     {
+      "id": "sorrel",
+      "kind": "worker",
+      "name": "Sorrel"
+     }
+    ]
+   },
+   {
+    "type": "message",
+    "id": "message-14",
+    "from": {
+     "id": "sorrel",
+     "kind": "worker",
+     "name": "Sorrel"
+    },
+    "at": 1798606560000,
+    "body": [
+     "페어링 코드가 10분 뒤 만료되게 했어요. 봐 주실래요?"
+    ],
+    "to": [
+     {
+      "id": "mina",
+      "kind": "human",
+      "name": "Mina"
+     }
+    ]
+   }
+  ],
+  "live": null,
+  "actions": [
+   {
+    "id": "mark_done",
+    "label": "마무리하기",
+    "primary": true
+   },
+   {
+    "id": "start",
+    "label": "이어서 하기"
+   },
+   {
+    "id": "start_fresh",
+    "label": "새로 시작",
+    "confirm": {
+     "title": "새로 시작할까요?",
+     "body": "Sorrel의 배정을 종료하고 새 작업자를 배정합니다. 기존 작업 트리는 유지합니다."
+    }
+   }
+  ],
+  "detailHref": "#issue",
+  "closeHref": "#room",
+  "composer": {
+   "draft": "",
+   "to": {
+    "id": "sorrel",
+    "kind": "worker",
+    "name": "Sorrel"
+   },
+   "recipients": [
+    {
+     "id": "sorrel",
+     "kind": "worker",
+     "name": "Sorrel"
+    }
+   ],
+   "mentions": [
+    {
+     "id": "sorrel",
+     "kind": "worker",
+     "name": "Sorrel"
+    }
+   ],
+   "state": "ready",
+   "note": "Sorrel에게 보내요"
+  }
+ },
+ "issuePage": {
+  "issue": {
+   "id": "backend-12",
+   "number": 12,
+   "title": "페어링 코드 10분 뒤 만료",
+   "href": "#quick",
+   "departmentId": "backend",
+   "departmentName": "Backend",
+   "worker": {
+    "id": "sorrel",
+    "kind": "worker",
+    "name": "Sorrel"
+   },
+   "group": "needs_you",
+   "status": "in_review",
+   "state": "내가 보면 끝나요",
+   "openedBy": {
+    "id": "backend",
+    "kind": "coordinator",
+    "name": "Backend"
+   },
+   "initiatedBy": {
+    "id": "mina",
+    "kind": "human",
+    "name": "Mina"
+   },
+   "updatedAt": 1798606560000
+  },
+  "title": {
+   "value": "페어링 코드 10분 뒤 만료"
+  },
+  "description": {
+   "value": "페어링 코드가 한 번 만들면 계속 살아 있어요.\n10분이 지나면 못 쓰게 하고, 이미 쓴 코드도 다시 못 쓰게 해 주세요."
+  },
+  "properties": {
+   "status": {
+    "value": "in_review"
+   },
+   "priority": {
+    "value": "medium"
+   },
+   "worker": {
+    "id": "sorrel",
+    "kind": "worker",
+    "name": "Sorrel"
+   },
+   "labels": {
+    "value": [
+     "보안"
+    ],
+    "known": [
+     "보안",
+     "버그",
+     "성능"
+    ]
+   },
+   "room": {
+    "name": "Backend",
+    "href": "#room"
+   },
+   "related": {
+    "items": [
+     {
+      "id": "backend-9",
+      "number": 9,
+      "title": "자격 증명 안전하게 저장",
+      "href": "#quick",
+      "departmentId": "backend",
+      "departmentName": "Backend",
+      "worker": {
+       "id": "rowan",
+       "kind": "worker",
+       "name": "Rowan"
+      },
+      "group": "done",
+      "status": "done",
+      "state": "마무리했어요",
+      "openedBy": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798516800000
+     }
+    ]
+   },
+   "facts": [
+    {
+     "label": "저장소",
+     "value": "orders-api"
+    },
+    {
+     "label": "브랜치",
+     "value": "akaito/issue-12"
+    },
+    {
+     "label": "머신",
+     "value": "desktop"
+    }
+   ]
+  },
+  "tab": "activity",
+  "activityHref": "#issue",
+  "logHref": "#issue-log",
+  "comments": 3,
+  "activity": {
+   "items": [
+    {
+     "type": "event",
+     "id": "event-15",
+     "kind": "created",
+     "by": {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     },
+     "at": 1798605060000,
+     "text": "Backend가 이슈를 만들었어요"
+    },
+    {
+     "type": "event",
+     "id": "event-16",
+     "kind": "started",
+     "by": {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     },
+     "at": 1798605120000,
+     "text": "Backend가 Sorrel에게 맡기고 시작했어요"
+    },
+    {
+     "type": "message",
+     "id": "message-17",
+     "from": {
+      "id": "mina",
+      "kind": "human",
+      "name": "Mina"
+     },
+     "at": 1798605420000,
+     "body": [
+      "이미 연결된 컴퓨터는 영향이 없어야 해요."
+     ],
+     "to": []
+    },
+    {
+     "type": "message",
+     "id": "message-18",
+     "from": {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     },
+     "at": 1798605480000,
+     "body": [
+      "네, 코드가 만료돼도 연결은 그대로 둘게요. ",
+      {
+       "mention": {
+        "id": "sorrel",
+        "kind": "worker",
+        "name": "Sorrel"
+       }
+      },
+      " 이 조건도 확인해 주세요."
+     ],
+     "to": [
+      {
+       "id": "sorrel",
+       "kind": "worker",
+       "name": "Sorrel"
+      }
+     ]
+    },
+    {
+     "type": "event",
+     "id": "event-19",
+     "kind": "relation",
+     "by": {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     },
+     "at": 1798605660000,
+     "text": "Backend가 관련 이슈로 #9를 더했어요",
+     "issue": {
+      "id": "backend-9",
+      "number": 9,
+      "title": "자격 증명 안전하게 저장",
+      "href": "#quick",
+      "departmentId": "backend",
+      "departmentName": "Backend",
+      "worker": {
+       "id": "rowan",
+       "kind": "worker",
+       "name": "Rowan"
+      },
+      "group": "done",
+      "status": "done",
+      "state": "마무리했어요",
+      "openedBy": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798516800000
+     }
+    },
+    {
+     "type": "event",
+     "id": "event-20",
+     "kind": "status",
+     "by": {
+      "id": "sorrel",
+      "kind": "worker",
+      "name": "Sorrel"
+     },
+     "at": 1798606560000,
+     "text": "Sorrel이 상태를 검토 중으로 바꿨어요",
+     "status": "in_review"
+    },
+    {
+     "type": "message",
+     "id": "message-21",
+     "from": {
+      "id": "sorrel",
+      "kind": "worker",
+      "name": "Sorrel"
+     },
+     "at": 1798606560000,
+     "body": [
+      "코드는 10분 뒤 만료되고 한 번만 쓸 수 있어요. 연결된 컴퓨터는 그대로예요."
+     ],
+     "to": []
+    }
+   ],
+   "composer": {
+    "draft": "",
+    "to": null,
+    "recipients": [],
+    "mentions": [
+     {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     },
+     {
+      "id": "sorrel",
+      "kind": "worker",
+      "name": "Sorrel"
+     }
+    ],
+    "state": "ready",
+    "note": "멘션이 없으면 Backend가 받아요"
+   }
+  },
+  "log": {
+   "items": [
+    {
+     "type": "event",
+     "id": "event-10",
+     "kind": "started",
+     "by": {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     },
+     "at": 1798605120000,
+     "text": "Backend가 Sorrel에게 맡기고 시작했어요"
+    },
+    {
+     "type": "message",
+     "id": "message-11",
+     "from": {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     },
+     "at": 1798605120000,
+     "body": [
+      {
+       "mention": {
+        "id": "sorrel",
+        "kind": "worker",
+        "name": "Sorrel"
+       }
+      },
+      " 페어링 코드가 10분 뒤에 만료되게 해 주세요."
+     ],
+     "to": [
+      {
+       "id": "sorrel",
+       "kind": "worker",
+       "name": "Sorrel"
+      }
+     ]
+    },
+    {
+     "type": "message",
+     "id": "message-12",
+     "from": {
+      "id": "sorrel",
+      "kind": "worker",
+      "name": "Sorrel"
+     },
+     "at": 1798605600000,
+     "body": [
+      {
+       "mention": {
+        "id": "backend",
+        "kind": "coordinator",
+        "name": "Backend"
+       }
+      },
+      " 코드를 그대로 저장해도 될까요?"
+     ],
+     "to": [
+      {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      }
+     ]
+    },
+    {
+     "type": "message",
+     "id": "message-13",
+     "from": {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     },
+     "at": 1798605660000,
+     "body": [
+      {
+       "mention": {
+        "id": "sorrel",
+        "kind": "worker",
+        "name": "Sorrel"
+       }
+      },
+      " 아니요. #9에서 자격 증명을 저장한 방식과 똑같이 해 주세요."
+     ],
+     "to": [
+      {
+       "id": "sorrel",
+       "kind": "worker",
+       "name": "Sorrel"
+      }
+     ]
+    },
+    {
+     "type": "message",
+     "id": "message-14",
+     "from": {
+      "id": "sorrel",
+      "kind": "worker",
+      "name": "Sorrel"
+     },
+     "at": 1798606560000,
+     "body": [
+      "페어링 코드가 10분 뒤 만료되게 했어요. 봐 주실래요?"
+     ],
+     "to": [
+      {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      }
+     ]
+    }
+   ],
+   "composer": {
+    "draft": "",
+    "to": {
+     "id": "sorrel",
+     "kind": "worker",
+     "name": "Sorrel"
+    },
+    "recipients": [
+     {
+      "id": "sorrel",
+      "kind": "worker",
+      "name": "Sorrel"
+     }
+    ],
+    "mentions": [
+     {
+      "id": "sorrel",
+      "kind": "worker",
+      "name": "Sorrel"
+     }
+    ],
+    "state": "ready",
+    "note": "Sorrel에게 보내요"
+   },
+   "live": null
+  },
+  "actions": [
+   {
+    "id": "mark_done",
+    "label": "마무리하기",
+    "primary": true
+   },
+   {
+    "id": "start",
+    "label": "이어서 하기"
+   },
+   {
+    "id": "start_fresh",
+    "label": "새로 시작",
+    "confirm": {
+     "title": "새로 시작할까요?",
+     "body": "Sorrel의 배정을 종료하고 새 작업자를 배정합니다. 기존 작업 트리는 유지합니다."
+    }
+   }
+  ],
+  "closeHref": "#room"
+ },
+ "issuesPage": {
+  "waiting": [
+   {
+    "id": "backend-15",
+    "issue": {
+     "id": "backend-15",
+     "number": 15,
+     "title": "같은 일을 두 번 맡지 않게 하기",
+     "href": "#quick",
+     "departmentId": "backend",
+     "departmentName": "Backend",
+     "worker": {
+      "id": "juniper",
+      "kind": "worker",
+      "name": "Juniper"
+     },
+     "group": "needs_you",
+     "status": "waiting_approval",
+     "state": "Juniper가 허용을 기다려요",
+     "openedBy": {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     },
+     "initiatedBy": {
+      "id": "mina",
+      "kind": "human",
+      "name": "Mina"
+     },
+     "updatedAt": 1798606680000
+    },
+    "from": {
+     "id": "juniper",
+     "kind": "worker",
+     "name": "Juniper"
+    },
+    "href": "#quick",
+    "at": 1798606680000,
+    "says": [
+     "desktop에서 이 명령을 실행해도 될까요?"
+    ],
+    "code": "cargo install sqlx-cli",
+    "feedback": "28분 안에 답해 주세요",
+    "replies": [
+     {
+      "id": "allow_once",
+      "label": "이번만 허용",
+      "primary": true
+     },
+     {
+      "id": "deny",
+      "label": "거절"
+     }
+    ]
+   },
+   {
+    "id": "backend-12",
+    "issue": {
+     "id": "backend-12",
+     "number": 12,
+     "title": "페어링 코드 10분 뒤 만료",
+     "href": "#quick",
+     "departmentId": "backend",
+     "departmentName": "Backend",
+     "worker": {
+      "id": "sorrel",
+      "kind": "worker",
+      "name": "Sorrel"
+     },
+     "group": "needs_you",
+     "status": "in_review",
+     "state": "내가 보면 끝나요",
+     "openedBy": {
+      "id": "backend",
+      "kind": "coordinator",
+      "name": "Backend"
+     },
+     "initiatedBy": {
+      "id": "mina",
+      "kind": "human",
+      "name": "Mina"
+     },
+     "updatedAt": 1798606560000
+    },
+    "from": {
+     "id": "sorrel",
+     "kind": "worker",
+     "name": "Sorrel"
+    },
+    "href": "#quick",
+    "at": 1798606560000,
+    "says": [
+     "페어링 코드가 10분 뒤 만료되게 했어요. 봐 주실래요?"
+    ],
+    "replies": [
+     {
+      "id": "mark_done",
+      "label": "마무리하기",
+      "primary": true
+     },
+     {
+      "id": "open",
+      "label": "이슈 열기"
+     }
+    ]
+   },
+   {
+    "id": "web-8",
+    "issue": {
+     "id": "web-8",
+     "number": 8,
+     "title": "휴대폰에서 목록 부드럽게",
+     "href": "#quick",
+     "departmentId": "web",
+     "departmentName": "Web",
+     "worker": {
+      "id": "hazel",
+      "kind": "worker",
+      "name": "Hazel"
+     },
+     "group": "needs_you",
+     "status": "failed",
+     "state": "Hazel이 막혀서 멈췄어요",
+     "openedBy": {
+      "id": "web",
+      "kind": "coordinator",
+      "name": "Web"
+     },
+     "initiatedBy": {
+      "id": "mina",
+      "kind": "human",
+      "name": "Mina"
+     },
+     "updatedAt": 1798606200000
+    },
+    "from": {
+     "id": "hazel",
+     "kind": "worker",
+     "name": "Hazel"
+    },
+    "href": "#quick",
+    "at": 1798606200000,
+    "says": [
+     "테스트가 10분을 넘겨서 멈췄어요."
+    ],
+    "replies": [
+     {
+      "id": "continue",
+      "label": "이어서 하기",
+      "primary": true
+     },
+     {
+      "id": "open",
+      "label": "이슈 열기"
+     }
+    ]
+   }
+  ],
+  "groupBy": "state",
+  "groups": [
+   {
+    "id": "needs_you",
+    "label": "확인 필요",
+    "items": [
+     {
+      "id": "backend-15",
+      "number": 15,
+      "title": "같은 일을 두 번 맡지 않게 하기",
+      "href": "#quick",
+      "departmentId": "backend",
+      "departmentName": "Backend",
+      "worker": {
+       "id": "juniper",
+       "kind": "worker",
+       "name": "Juniper"
+      },
+      "group": "needs_you",
+      "status": "waiting_approval",
+      "state": "Juniper가 허용을 기다려요",
+      "openedBy": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798606680000
+     },
+     {
+      "id": "backend-12",
+      "number": 12,
+      "title": "페어링 코드 10분 뒤 만료",
+      "href": "#quick",
+      "departmentId": "backend",
+      "departmentName": "Backend",
+      "worker": {
+       "id": "sorrel",
+       "kind": "worker",
+       "name": "Sorrel"
+      },
+      "group": "needs_you",
+      "status": "in_review",
+      "state": "내가 보면 끝나요",
+      "openedBy": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798606560000
+     },
+     {
+      "id": "web-8",
+      "number": 8,
+      "title": "휴대폰에서 목록 부드럽게",
+      "href": "#quick",
+      "departmentId": "web",
+      "departmentName": "Web",
+      "worker": {
+       "id": "hazel",
+       "kind": "worker",
+       "name": "Hazel"
+      },
+      "group": "needs_you",
+      "status": "failed",
+      "state": "Hazel이 막혀서 멈췄어요",
+      "openedBy": {
+       "id": "web",
+       "kind": "coordinator",
+       "name": "Web"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798606200000
+     }
+    ]
+   },
+   {
+    "id": "working",
+    "label": "작업 중",
+    "items": [
+     {
+      "id": "backend-14",
+      "number": 14,
+      "title": "연결이 끊겨도 하던 일 이어가기",
+      "href": "#quick",
+      "departmentId": "backend",
+      "departmentName": "Backend",
+      "worker": {
+       "id": "tansy",
+       "kind": "worker",
+       "name": "Tansy"
+      },
+      "group": "working",
+      "status": "running",
+      "state": "Tansy가 일하는 중",
+      "openedBy": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798606500000
+     },
+     {
+      "id": "web-7",
+      "number": 7,
+      "title": "메시지가 와도 읽던 자리 지키기",
+      "href": "#quick",
+      "departmentId": "web",
+      "departmentName": "Web",
+      "worker": {
+       "id": "clover",
+       "kind": "worker",
+       "name": "Clover"
+      },
+      "group": "working",
+      "status": "running",
+      "state": "Clover가 일하는 중",
+      "openedBy": {
+       "id": "web",
+       "kind": "coordinator",
+       "name": "Web"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798606080000
+     }
+    ]
+   },
+   {
+    "id": "next",
+    "label": "다음",
+    "items": [
+     {
+      "id": "backend-16",
+      "number": 16,
+      "title": "이슈별 기록 빨리 찾기",
+      "href": "#quick",
+      "departmentId": "backend",
+      "departmentName": "Backend",
+      "worker": {
+       "id": "alder",
+       "kind": "worker",
+       "name": "Alder"
+      },
+      "group": "next",
+      "status": "queued",
+      "state": "자리가 나면 Alder가 시작해요",
+      "openedBy": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798605000000
+     },
+     {
+      "id": "infrastructure-5",
+      "number": 5,
+      "title": "스테이징 자동 배포",
+      "href": "#quick",
+      "departmentId": "infrastructure",
+      "departmentName": "Infrastructure",
+      "worker": {
+       "id": "linden",
+       "kind": "worker",
+       "name": "Linden"
+      },
+      "group": "next",
+      "status": "queued",
+      "state": "home-server가 켜지면 Linden이 시작해요",
+      "openedBy": {
+       "id": "infrastructure",
+       "kind": "coordinator",
+       "name": "Infrastructure"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798603800000
+     }
+    ]
+   },
+   {
+    "id": "done",
+    "label": "완료",
+    "items": [
+     {
+      "id": "backend-9",
+      "number": 9,
+      "title": "자격 증명 안전하게 저장",
+      "href": "#quick",
+      "departmentId": "backend",
+      "departmentName": "Backend",
+      "worker": {
+       "id": "rowan",
+       "kind": "worker",
+       "name": "Rowan"
+      },
+      "group": "done",
+      "status": "done",
+      "state": "마무리했어요",
+      "openedBy": {
+       "id": "backend",
+       "kind": "coordinator",
+       "name": "Backend"
+      },
+      "initiatedBy": {
+       "id": "mina",
+       "kind": "human",
+       "name": "Mina"
+      },
+      "updatedAt": 1798516800000
+     }
+    ]
+   }
+  ]
+ }
+}
