@@ -51,7 +51,9 @@ async function openSample(
       await expect(main.locator(".v-change")).toHaveCount(2);
       await expect(
         main.getByPlaceholder(ko ? "댓글 쓰기" : "Write a comment"),
-      ).toHaveAccessibleDescription(ko ? /알림 없이/ : /nobody is notified/);
+      ).toHaveAccessibleDescription(
+        ko ? /^Backend에게 전달/ : /^To Backend\. Mention @Tansy/,
+      );
       break;
     case "issues":
       await expect(
