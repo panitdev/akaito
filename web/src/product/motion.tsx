@@ -139,15 +139,17 @@ export function useSide(open: boolean, known = true) {
 }
 
 // The log jumps to its end when something arrives. Start the rows above it
-// where they were, so that they move up once. A reader further up stays in place.
+// where they were and let them move up once, together with what arrived. Each
+// row has its full height from the start, so nothing is cut off on the way.
+// A reader further up stays in place.
 export function useTail(
   root: RefObject<HTMLElement | null>,
   scope: string | undefined,
-  moves: boolean,
+  sending: boolean,
 ) {
   const reduce = useReducedMotion();
-  const before = useRef({ scope, moves, rows: new Set<Element>() });
-  const moving = useRef<() => void>(null);
+  const before = useRef({ scope, sent: 0, rows: new Set<Element>() });
+  const moving = useRef<() => Map<HTMLElement, number>>(null);
   useLayoutEffect(() => {
     const log = root.current;
     if (!log) return;
@@ -157,35 +159,78 @@ export function useTail(
         ":scope > :is([data-item], .v-day, .v-mine)",
       ),
     ];
-    before.current = { scope, moves, rows: new Set(rows) };
-    if (reduce || !moves || !old.moves || !old.rows.size || old.scope !== scope)
-      return;
+    // A sent text already has its place when its saved message replaces it.
+    const sent = sending ? (rows.at(-1)?.offsetHeight ?? 0) : 0;
+    before.current = { scope, sent, rows: new Set(rows) };
+    if (reduce || sending || !old.rows.size || old.scope !== scope) return;
+    if (rows.every((row) => old.rows.has(row))) return;
     if (log.scrollHeight - log.clientHeight - log.scrollTop > 1) return;
-    let below = log.lastElementChild!.getBoundingClientRect().bottom;
+    const left = moving.current?.();
+    const saved = old.sent
+      ? [...rows]
+          .reverse()
+          .find((row) => !old.rows.has(row) && row.matches(".v-mine"))
+      : undefined;
     let shift = 0;
-    const shifts: [HTMLElement, number][] = [];
+    let arrived: HTMLElement[] = [];
+    const moves: { row: HTMLElement; from: number; fade: boolean }[] = [];
     for (const row of rows.reverse()) {
-      const { top } = row.getBoundingClientRect();
-      if (!old.rows.has(row)) shift += below - top;
-      else if (shift) shifts.push([row, Math.min(shift, log.clientHeight)]);
-      below = top;
+      if (row !== saved && !old.rows.has(row)) {
+        shift += row.offsetHeight + parseFloat(getComputedStyle(row).marginTop);
+        arrived.push(row);
+        continue;
+      }
+      const from = Math.min(shift, log.clientHeight);
+      // Older pages open above every known row and do not move.
+      for (const row of arrived)
+        moves.push({ row, from: Math.min(from, rise), fade: true });
+      arrived = [];
+      const y = from + (left?.get(row) ?? 0);
+      if (y) moves.push({ row, from: y, fade: false });
     }
-    if (!shifts.length) return;
-    moving.current?.();
-    const paint = (left: number) => {
-      for (const [row, y] of shifts) row.style.translate = `0 ${y * left}px`;
+    // What stands under the saved text opens there. The text stays whole.
+    const opens = saved ? saved.offsetHeight - old.sent : 0;
+    const under = saved
+      ? [
+          ...saved.querySelectorAll<HTMLElement>(
+            ":scope > .cui-chat-user-message ~ *",
+          ),
+        ]
+      : [];
+    if (!moves.length && opens <= 0) return;
+    // Room to rise from, so that a moving row does not lengthen the log.
+    log.style.setProperty("padding-bottom", `calc(var(--s3) + ${rise}px)`);
+    log.style.setProperty("margin-bottom", `-${rise}px`);
+    const paint = (rest: number) => {
+      for (const { row, from, fade } of moves) {
+        row.style.translate = `0 ${from * rest}px`;
+        if (fade) row.style.opacity = String(1 - rest);
+      }
+      if (!saved || opens <= 0) return;
+      saved.style.overflow = "clip";
+      saved.style.height = `${old.sent + opens * (1 - rest)}px`;
+      for (const e of under) e.style.opacity = String(1 - rest);
+      log.scrollTo(0, log.scrollHeight);
     };
-    paint(1);
+    let rest = 1;
+    paint(rest);
     const animation = animate(1, 0, {
       ...travel,
-      onUpdate: paint,
-      onComplete: () => moving.current?.(),
+      onUpdate: (value) => paint((rest = value)),
+      onComplete: () => void moving.current?.(),
     });
     moving.current = () => {
       animation.stop();
-      for (const [row] of shifts) row.style.translate = "";
+      for (const { row } of moves) row.style.translate = row.style.opacity = "";
+      for (const e of under) e.style.opacity = "";
+      if (saved) saved.style.overflow = saved.style.height = "";
+      log.style.removeProperty("padding-bottom");
+      log.style.removeProperty("margin-bottom");
       moving.current = null;
+      return new Map(moves.map(({ row, from }) => [row, from * rest]));
     };
   });
-  useLayoutEffect(() => () => moving.current?.(), []);
+  useLayoutEffect(() => () => void moving.current?.(), []);
 }
+
+const rise = 24;

@@ -206,14 +206,13 @@ stay mounted, focus returns to its opener, rows and replies move once, bubbles
 and commands wrap, phone links are 44 px. The comment count shows `50+` while
 older comments are not loaded. API keys stay in settings. No library changed.
 
-## Web · a reply above a waiting approval · 2026-12-30 (open)
+## Web · a reply above a waiting approval · 2026-12-30 (open, minor)
 
 A waiting approval stays at the end of a room, so a new reply opens above it.
 Charlotte's `useAgentChatFollow` (labs, `agent-chat.tsx`) watches only the last
-turn for growth. The log therefore stops following partway: in the browser test
-scene it rests at 569 px of 601, which leaves the approval's buttons 32 px below
-the visible end until the next update. The reply also steps down 7 px as it
-opens.
+turn for growth. The log used to stop 32 px early here. Rows now have their full
+height when they arrive, so this no longer happens (`tests/arrive.spec.ts`).
 
-Options: watch every turn in Charlotte and raise the version here
-(recommended), follow the end from Akaito as well, or leave it.
+From reading the code, not seen in a test: a bubble that still grows after its
+last update, above an approval, may leave the end out of view until the next
+update. Watching every turn in Charlotte would close it. Should it?

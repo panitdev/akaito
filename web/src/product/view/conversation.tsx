@@ -108,7 +108,7 @@ function MessageRow({
     );
   const words = body.every((part) => typeof part === "string");
   return (
-    <AgentChatTurn fresh={fresh} data-item={item.id}>
+    <AgentChatTurn data-item={item.id}>
       <div className="v-theirs">
         <Avatar person={from} size={36} />
         <div className="v-said">
@@ -366,7 +366,7 @@ export function Conversation({
     setSent(null);
   } else if (!first.seen && items.length) setFirst(look());
   const shown = landing && sent ? sent.before : items;
-  useTail(log, scope, !sent);
+  useTail(log, scope, !!sent);
 
   const rows: ReactNode[] = [];
   let day: number | null = null;
