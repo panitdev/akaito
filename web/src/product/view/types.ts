@@ -8,7 +8,9 @@ export type Person = {
   name: string;
   kind: "human" | "coordinator" | "worker" | "system";
 };
-export type TextPart = string | { mention: Person };
+export type MentionTarget =
+  Person | { id: string; name: string; kind: "department" };
+export type TextPart = string | { mention: MentionTarget };
 export type IssueRef = {
   id: string;
   number: number;
@@ -17,6 +19,19 @@ export type IssueRef = {
 };
 
 export type Status = "open" | "in_progress" | "in_review" | "done" | "canceled";
+export type IssueState =
+  | Status
+  | "queued"
+  | "starting"
+  | "running"
+  | "waiting_approval"
+  | "waiting_machine"
+  | "canceling"
+  | "stopped"
+  | "succeeded"
+  | "failed"
+  | "interrupted"
+  | "unknown";
 export type Priority = "none" | "urgent" | "high" | "medium" | "low";
 export type Group = "needs_you" | "working" | "next" | "done";
 export type IssueItem = IssueRef & {
@@ -24,8 +39,11 @@ export type IssueItem = IssueRef & {
   departmentName: string;
   worker: Person | null;
   group: Group;
+  status: IssueState; // picks the glyph; group decides where it is listed
   state: string; // one short sentence, never raw tool output
-  problem?: boolean; // failed, interrupted or unknown
+  openedBy: Person;
+  initiatedBy: Person; // the human behind it
+  current?: boolean; // open right now
   updatedAt: number;
 };
 
@@ -35,7 +53,8 @@ export type Reply = {
   primary?: boolean;
   busy?: boolean;
   disabled?: boolean;
-  confirm?: { title: string; body: string }; // asked before it is sent
+  // Asked before it is sent. Stays open with the problem if that fails.
+  confirm?: { title: string; body: string; problem?: string };
 };
 
 export type TimelineItem =
@@ -43,7 +62,8 @@ export type TimelineItem =
       type: "message";
       id: string;
       from: Person;
-      to: Person | null;
+      to: Person[]; // empty: nobody in particular, or not known
+      initiatedBy?: Person; // the human behind it, when not the sender
       at: number;
       body: TextPart[];
       code?: string; // the command an approval asks about
@@ -51,6 +71,8 @@ export type TimelineItem =
       source?: IssueRef; // shown in the room, said in this issue
       issues?: IssueItem[]; // issues this message opened
       replies?: Reply[];
+      feedback?: string; // from the app: time left, or what was decided
+      problem?: string; // a reply that could not be sent
       delivery?: string; // only while undelivered or failed
       streaming?: boolean;
     }
@@ -92,9 +114,14 @@ export type ComposerProps = {
   draft: string;
   onDraft: (text: string) => void;
   to: Person | null; // null: the mentions in the draft decide
-  recipients: Person[]; // the @ menu; one entry hides the switch
+  recipients: Person[]; // the switch; one entry hides it
+  mentions: MentionTarget[]; // the @ menu; empty turns it off
   onTo: (personId: string) => void;
-  onSend: (text: string) => Promise<boolean>; // false keeps the draft
+  // false keeps the draft. animate is false when an earlier send turns out to
+  // have been saved already; prompt says it began a new turn.
+  onSend: (
+    text: string,
+  ) => Promise<false | { animate: boolean; prompt: boolean }>;
   onStop?: () => void;
   state: "ready" | "sending" | "blocked";
   note?: string; // “Sorrel will get this”
@@ -114,14 +141,21 @@ export type Load = {
   loading?: boolean;
   problem?: string;
   onRetry?: () => void;
-  // Without onLoad there is more, but no more of it can be shown.
-  earlier?: { busy: boolean; onLoad?: () => void };
+  // Each history is paged on its own. Without onLoad there is more, but no
+  // more of it can be shown.
+  earlier?: {
+    id: string;
+    label: string;
+    busy: boolean;
+    onLoad?: () => void;
+  }[];
   notices?: Notice[];
   onNotice?: (noticeId: string) => void;
 };
 
 export type RoomProps = Load & {
-  coordinator: Person;
+  name: string; // the department, which can differ from its coordinator
+  coordinator: Person | null; // null until it is loaded
   members: Person[];
   place: string; // which machine, on or off
   settingsHref: string;
@@ -129,6 +163,8 @@ export type RoomProps = Load & {
   items: TimelineItem[];
   live: string | null; // “Tansy is working”
   issues: IssueItem[]; // side panel; empty hides it
+  issuesPartial?: boolean; // there are more than these
+  onNew?: () => void;
   panelOpen: boolean;
   onPanel: (open: boolean) => void;
   onReply: (itemId: string, replyId: string) => void;
@@ -136,14 +172,22 @@ export type RoomProps = Load & {
   children?: ReactNode; // the open QuickIssue, in place of the panel
 };
 
+// An issue opened by a direct link, before or without its data.
+export type UnloadedIssueProps = Load & {
+  issue: null;
+  closeHref: string;
+  closing: boolean;
+};
+
 // The side panel in a room. It shows the work log.
-export type QuickIssueProps = Load & {
+export type QuickIssueProps = LoadedQuickIssueProps | UnloadedIssueProps;
+export type LoadedQuickIssueProps = Load & {
   issue: IssueItem;
   people: Person[];
   items: TimelineItem[];
   live: string | null;
   actions: Reply[]; // finish, start, stop, reopen, start fresh
-  onAction: (id: string) => void;
+  onAction: (id: string) => Promise<boolean>; // false: it did not happen
   onReply: (itemId: string, replyId: string) => void;
   detailHref: string; // the full page
   closeHref: string;
@@ -164,7 +208,8 @@ export type Pane = Load & {
   composer: ComposerProps;
 };
 
-export type IssuePageProps = {
+export type IssuePageProps = LoadedIssuePageProps | UnloadedIssueProps;
+export type LoadedIssuePageProps = {
   issue: IssueItem;
   title: Field<string>;
   description: Field<string>;
@@ -188,28 +233,51 @@ export type IssuePageProps = {
   activity: Pane;
   log: Pane & { live: string | null; onRunDetails?: () => void };
   actions: Reply[];
-  onAction: (id: string) => void;
+  onAction: (id: string) => Promise<boolean>; // false: it did not happen
   closeHref: string;
   closing: boolean;
 };
 
 export type IssuesPageProps = Load & {
-  waiting: { issue: IssueItem; says: TextPart[]; replies: Reply[] }[];
+  issuesPartial?: boolean;
+  waitingPartial?: boolean;
+  waiting: {
+    id: string; // the approval, or the issue when nothing else is asked
+    issue: IssueItem | null; // null: the coordinator asks, in the room
+    from?: Person; // absent while the sender is not verified
+    href: string;
+    at: number;
+    says: TextPart[];
+    code?: string;
+    replies: Reply[];
+    feedback?: string;
+    loading?: boolean;
+    problem?: string;
+    onRetry?: () => void;
+  }[];
+  waitingPage?: {
+    current: number;
+    total: number;
+    onChange: (page: number) => void;
+  };
   groupBy: "state" | "room";
   onGroupBy: (by: "state" | "room") => void;
   groups: { id: string; label: string; items: IssueItem[] }[];
-  onReply: (issueId: string, replyId: string) => void;
+  onReply: (itemId: string, replyId: string) => void;
   onNew: () => void;
 };
 
 export type FrameProps = {
-  tab: "rooms" | "issues";
+  tab: "rooms" | "issues" | null; // null: settings, machines and the like
   roomsHref: string;
   issuesHref: string;
   needsYou: number;
+  needsYouPartial?: boolean; // this count and each room's are at least
+  warning?: string; // the whole workspace is incomplete or out of date
   // On a phone, the rooms tab with no current room shows this list alone.
   rooms: {
     id: string;
+    name: string;
     person: Person;
     href: string;
     current: boolean;
@@ -221,7 +289,8 @@ export type FrameProps = {
   newRoomHref: string;
   account: {
     name: string;
-    links: { label: string; href: string }[];
+    workspaceName: string;
+    links: { label: string; href: string; current?: boolean }[];
     onSignOut: () => void;
   };
   children: ReactNode;

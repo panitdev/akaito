@@ -3,15 +3,17 @@ import type {
   FrameProps,
   Group,
   IssueItem,
-  IssuePageProps,
+  LoadedIssuePageProps,
   IssueRef,
+  IssueState,
   IssuesPageProps,
   Person,
-  QuickIssueProps,
+  LoadedQuickIssueProps,
   Reply,
   RoomProps,
   TextPart,
   TimelineItem,
+  UnloadedIssueProps,
 } from "./types";
 
 // Made-up data for the preview page. It shows the finished idea, including
@@ -45,9 +47,9 @@ export function sample(language: "en" | "ko", now = Date.now()) {
     title: string,
     worker: Person | null,
     group: Group,
+    status: IssueState,
     state: string,
     minutes: number,
-    problem?: boolean,
   ): IssueItem {
     const id = `${room.id}-${number}`;
     return {
@@ -59,8 +61,10 @@ export function sample(language: "en" | "ko", now = Date.now()) {
       departmentName: room.name,
       worker,
       group,
+      status,
       state,
-      problem,
+      openedBy: room,
+      initiatedBy: mina,
       updatedAt: ago(minutes),
     };
   }
@@ -70,6 +74,7 @@ export function sample(language: "en" | "ko", now = Date.now()) {
     t("Resume work after a lost connection", "연결이 끊겨도 하던 일 이어가기"),
     tansy,
     "working",
+    "running",
     t("Tansy is working", "Tansy가 일하는 중"),
     5,
   );
@@ -79,6 +84,7 @@ export function sample(language: "en" | "ko", now = Date.now()) {
     t("Never assign the same work twice", "같은 일을 두 번 맡지 않게 하기"),
     juniper,
     "needs_you",
+    "waiting_approval",
     t("Juniper is waiting for permission", "Juniper가 허용을 기다려요"),
     2,
   );
@@ -88,6 +94,7 @@ export function sample(language: "en" | "ko", now = Date.now()) {
     t("Expire pairing codes after 10 minutes", "페어링 코드 10분 뒤 만료"),
     sorrel,
     "needs_you",
+    "in_review",
     t("Ready for your review", "내가 보면 끝나요"),
     4,
   );
@@ -97,6 +104,7 @@ export function sample(language: "en" | "ko", now = Date.now()) {
     t("Find an issue’s history faster", "이슈별 기록 빨리 찾기"),
     alder,
     "next",
+    "queued",
     t("Alder starts when a slot is free", "자리가 나면 Alder가 시작해요"),
     30,
   );
@@ -105,6 +113,7 @@ export function sample(language: "en" | "ko", now = Date.now()) {
     9,
     t("Store credentials safely", "자격 증명 안전하게 저장"),
     rowan,
+    "done",
     "done",
     t("Finished", "마무리했어요"),
     1500,
@@ -115,6 +124,7 @@ export function sample(language: "en" | "ko", now = Date.now()) {
     t("Keep your place when messages arrive", "메시지가 와도 읽던 자리 지키기"),
     clover,
     "working",
+    "running",
     t("Clover is working", "Clover가 일하는 중"),
     12,
   );
@@ -124,9 +134,9 @@ export function sample(language: "en" | "ko", now = Date.now()) {
     t("Smoother lists on phones", "휴대폰에서 목록 부드럽게"),
     hazel,
     "needs_you",
+    "failed",
     t("Hazel got stuck and stopped", "Hazel이 막혀서 멈췄어요"),
     10,
-    true,
   );
   const deploy = issue(
     infrastructure,
@@ -134,6 +144,7 @@ export function sample(language: "en" | "ko", now = Date.now()) {
     t("Deploy staging automatically", "스테이징 자동 배포"),
     linden,
     "next",
+    "queued",
     t(
       "Linden starts when home-server is on",
       "home-server가 켜지면 Linden이 시작해요",
@@ -170,7 +181,7 @@ export function sample(language: "en" | "ko", now = Date.now()) {
     from: Person,
     minutes: number,
     body: TextPart[],
-    more: { to?: Person } & Partial<
+    more: { to?: Person | Person[] } & Partial<
       Omit<Extract<TimelineItem, { type: "message" }>, "to">
     > = {},
   ): TimelineItem {
@@ -181,7 +192,7 @@ export function sample(language: "en" | "ko", now = Date.now()) {
       at: ago(minutes),
       body,
       ...more,
-      to: more.to ?? null,
+      to: more.to ? [more.to].flat() : [],
     };
   }
   function event(
@@ -208,14 +219,16 @@ export function sample(language: "en" | "ko", now = Date.now()) {
     to: Person | null,
     recipients: Person[],
     note?: string,
+    mentions = recipients,
   ): ComposerProps {
     return {
       draft: "",
       onDraft: nothing,
       to,
       recipients,
+      mentions,
       onTo: nothing,
-      onSend: async () => true,
+      onSend: async () => ({ animate: true, prompt: true }),
       state: "ready",
       note,
     };
@@ -230,8 +243,13 @@ export function sample(language: "en" | "ko", now = Date.now()) {
     "desktop에서 이 명령을 실행해도 될까요?",
   );
 
+  const command = "cargo install sqlx-cli";
+  const timeLeft = t("28 minutes left to answer", "28분 안에 답해 주세요");
+
   const room: RoomProps = {
+    name: backend.name,
     coordinator: backend,
+    onNew: nothing,
     members: [backend, tansy, juniper, sorrel, alder],
     place: t("Works on desktop · on", "desktop에서 일해요 · 켜짐"),
     settingsHref: "#settings",
@@ -317,7 +335,8 @@ export function sample(language: "en" | "ko", now = Date.now()) {
       say(juniper, 2, [permissionText], {
         to: mina,
         source: duplicate,
-        code: "cargo install sqlx-cli",
+        code: command,
+        feedback: timeLeft,
         replies: approval,
       }),
     ],
@@ -362,6 +381,7 @@ export function sample(language: "en" | "ko", now = Date.now()) {
 
   const offlineRoom: RoomProps = {
     ...room,
+    name: infrastructure.name,
     coordinator: infrastructure,
     members: [infrastructure, linden],
     place: t("Works on home-server · off", "home-server에서 일해요 · 꺼짐"),
@@ -460,7 +480,7 @@ export function sample(language: "en" | "ko", now = Date.now()) {
     say(sorrel, 4, [reviewText], { to: mina, replies: review }),
   ];
 
-  const quickIssue: QuickIssueProps = {
+  const quickIssue: LoadedQuickIssueProps = {
     issue: pairing,
     people: [sorrel, backend],
     items: log,
@@ -480,7 +500,7 @@ export function sample(language: "en" | "ko", now = Date.now()) {
         },
       },
     ],
-    onAction: nothing,
+    onAction: async () => true,
     onReply: nothing,
     detailHref: "#issue",
     closeHref: "#room",
@@ -492,7 +512,7 @@ export function sample(language: "en" | "ko", now = Date.now()) {
     ),
   };
 
-  const issuePage: IssuePageProps = {
+  const issuePage: LoadedIssuePageProps = {
     issue: pairing,
     title: { value: pairing.title, onChange: async () => true },
     description: {
@@ -593,11 +613,12 @@ export function sample(language: "en" | "ko", now = Date.now()) {
       onReply: nothing,
       composer: composer(
         null,
-        [backend, sorrel],
+        [],
         t(
           "Without a mention, Backend gets this",
           "멘션이 없으면 Backend가 받아요",
         ),
+        [backend, sorrel],
       ),
     },
     log: {
@@ -608,7 +629,7 @@ export function sample(language: "en" | "ko", now = Date.now()) {
       onRunDetails: nothing,
     },
     actions: quickIssue.actions,
-    onAction: nothing,
+    onAction: async () => true,
     closeHref: "#room",
     closing: false,
   };
@@ -619,12 +640,25 @@ export function sample(language: "en" | "ko", now = Date.now()) {
     next: t("Next", "다음"),
     done: t("Done", "완료"),
   };
+  const ask = (item: IssueItem, minutes: number) => ({
+    id: item.id,
+    issue: item,
+    from: item.worker ?? undefined,
+    href: item.href,
+    at: ago(minutes),
+  });
   const issuesPage: IssuesPageProps = {
     waiting: [
-      { issue: duplicate, says: [permissionText], replies: approval },
-      { issue: pairing, says: [reviewText], replies: review },
       {
-        issue: scrolling,
+        ...ask(duplicate, 2),
+        says: [permissionText],
+        code: command,
+        feedback: timeLeft,
+        replies: approval,
+      },
+      { ...ask(pairing, 4), says: [reviewText], replies: review },
+      {
+        ...ask(scrolling, 10),
         says: [
           t(
             "The tests took over 10 minutes, so I stopped.",
@@ -655,6 +689,7 @@ export function sample(language: "en" | "ko", now = Date.now()) {
       const latest = own.reduce((a, b) => (b.updatedAt > a.updatedAt ? b : a));
       return {
         id: lead.id,
+        name: lead.name,
         person: lead,
         href: lead === infrastructure ? "#room-offline" : "#room",
         current: lead === backend,
@@ -669,6 +704,7 @@ export function sample(language: "en" | "ko", now = Date.now()) {
     newRoomHref: "#new",
     account: {
       name: mina.name,
+      workspaceName: "Studio",
       links: [
         { label: t("Machines", "머신"), href: "#machines" },
         { label: t("API keys", "API 키"), href: "#keys" },
@@ -677,8 +713,16 @@ export function sample(language: "en" | "ko", now = Date.now()) {
     },
   };
 
+  const loadingIssue: UnloadedIssueProps = {
+    issue: null,
+    loading: true,
+    closeHref: "#room",
+    closing: false,
+  };
+
   return {
     frame,
+    loadingIssue,
     room,
     firstRoom,
     offlineRoom,

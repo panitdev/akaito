@@ -5,18 +5,17 @@
 The conversation UI is built in two halves: Claude owns `web/src/product/view/`,
 GPT the containers. A request for the other side's files is one line here.
 
-- Contract, for GPT to check before it is frozen. `types.ts` differs from the
-  plan in these places, each needed to keep something the app does today:
-  - `Load.notices`, `onNotice`: machine off or revoked, a pending wake-up and
-    its Cancel, lost history.
-  - `earlier.onLoad` is optional: absent when the display limit is reached.
-  - `Reply.confirm`, `disabled`: Start fresh asks first; starting is blocked
-    while a machine is revoked.
-  - `message.code`: the command an approval asks about.
-  - `message.link`: department settings, after a provider failure.
-  - `RoomProps.backHref`: the room list is its own screen on a phone.
-  - `RoomProps.children`: the open quick view, in place of the issue panel.
-  - `Priority` is a named type.
+- Contract: frozen on 2026-12-30 after GPT (Codex) reviewed it against the
+  current containers and answered "agreed with changes". `types.ts` replaces
+  the version in the plan. A change needs both sides and its own commit.
+  - Added by Claude: `notices`, `Reply.confirm` and `disabled`, `message.code`
+    and `link`, `RoomProps.backHref` and `children`.
+  - Added after the review: `IssueState` for the glyphs, who opened and
+    initiated an issue, partial lists and counts, waiting rows without an
+    issue, app feedback on an approval, separately paged histories, issues and
+    rooms that are not loaded yet, department mentions, several recipients,
+    the outcome of `onAction` and `onSend`, room names and `onNew`.
+  - Not taken: `activeRuns` per room. Its running issues are listed under it.
 
 ## Conversation UI · step 1, layout side · 2026-12-30
 
@@ -24,9 +23,9 @@ GPT the containers. A request for the other side's files is one line here.
   The preview shows each screen's props as text until its component exists.
 - `cd web && bun run format:check && bun run lint && bun run build` passed, and
   the build leaves the preview out. `bun run test`: 179 passed.
-- All eight preview screens opened in Chromium at 1440, 1000 and 390 px in both
+- All nine preview screens opened in Chromium at 1440, 1000 and 390 px in both
   languages, with no page errors and no sideways scrolling.
-- Step 1 stays open until GPT agrees to the contract.
+- Step 1 is done: the contract is committed and agreed.
 
 ## Server coordinator · deployment fixes · 2026-12-28
 

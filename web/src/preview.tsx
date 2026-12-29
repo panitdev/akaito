@@ -19,6 +19,7 @@ const screens: Record<string, unknown> = {
   quick: data.quickIssue,
   issue: data.issuePage,
   "issue-log": { ...data.issuePage, tab: "log" },
+  "issue-loading": data.loadingIssue,
   issues: data.issuesPage,
 };
 
