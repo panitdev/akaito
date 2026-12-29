@@ -177,7 +177,8 @@ struct WorkspaceView {
     held: HashSet<(Uuid, Stream)>,
     receipts: HashMap<Uuid, Approval>,
     seen_requests: HashMap<Uuid, i64>,
-    pending: HashMap<String, Uuid>,
+    pending: HashMap<String, (Uuid, u64)>,
+    next_action: u64,
     revision: u64,
     decisions: HashMap<Uuid, bool>,
     pairing: Option<Pairing>,
@@ -202,6 +203,7 @@ struct Auth {
     generation: u64,
     startup: Startup,
     session: Option<Session>,
+    drafts: HashMap<Uuid, product::Drafts>,
     store: Option<Sender<Command>>,
 }
 
@@ -215,6 +217,7 @@ impl Auth {
                 Startup::Done
             },
             session: None,
+            drafts: HashMap::new(),
             store,
         }
     }
@@ -228,6 +231,7 @@ impl Auth {
     fn forget(&mut self) {
         self.generation += 1;
         self.session = None;
+        self.drafts.clear();
         self.startup = Startup::Done;
         self.persist(Command::Clear);
     }
@@ -276,15 +280,64 @@ struct Desktop {
     notice: Option<(&'static str, &'static str)>,
 }
 
+// An unconfirmed edit may already have committed. Its receipt is no
+// longer a valid retry once we have changed the same value again.
+fn edit_target(payload: &str) -> Option<(Uuid, String)> {
+    let body: Value = serde_json::from_str(payload).ok()?;
+    let id = body["issue_id"].as_str()?.parse::<Uuid>().ok()?;
+    let field = match body["action"].as_str()? {
+        "update_issue" if body.get("title").is_some() => "title".into(),
+        "update_issue" => "body".into(),
+        "set_priority" => "priority".into(),
+        "set_status" | "mark_done" => "status".into(),
+        "add_label" | "remove_label" => {
+            let nfkc = icu_normalizer::ComposingNormalizer::new_nfkc();
+            let name = nfkc.normalize(body["label"].as_str()?);
+            let mut folded = String::new();
+            for ch in name.chars().flat_map(char::to_lowercase) {
+                if ch == 'ı' {
+                    folded.push(ch);
+                } else {
+                    folded.extend(ch.to_uppercase());
+                }
+            }
+            let key = nfkc
+                .normalize(&folded)
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            format!("label:{key}")
+        }
+        "add_relation" | "remove_relation" => {
+            let other = body["related_id"].as_str()?.parse::<Uuid>().ok()?;
+            return Some((id.min(other), format!("relation:{}", id.max(other))));
+        }
+        _ => return None,
+    };
+    Some((id, field))
+}
+
 impl WorkspaceView {
+    fn succeeded(&mut self, payload: &str) {
+        if let Some((_, order)) = self.pending.remove(payload)
+            && !self.pending.is_empty()
+            && let Some(target) = edit_target(payload)
+        {
+            self.pending
+                .retain(|other, (_, n)| *n > order || edit_target(other).as_ref() != Some(&target));
+        }
+    }
     fn action_key(&mut self, payload: &str) -> Result<Uuid> {
         if self.pending.len() >= 32 && !self.pending.contains_key(payload) {
             return Err(Error::Invalid);
         }
-        Ok(*self
-            .pending
-            .entry(payload.to_owned())
-            .or_insert_with(Uuid::new_v4))
+        // Retrying can be the first time the server sees this payload.
+        // Preserve its key but put it after any intervening submissions.
+        self.next_action += 1;
+        let key = self.pending.get(payload).map_or_else(Uuid::new_v4, |p| p.0);
+        self.pending
+            .insert(payload.to_owned(), (key, self.next_action));
+        Ok(key)
     }
 }
 
@@ -376,6 +429,14 @@ impl Desktop {
     }
 
     fn reset(&mut self) {
+        if let Some(owner) = &self.view.client {
+            self.view
+                .product
+                .reset_issue(self.view.route.issue, None, false);
+            let mut drafts = std::mem::take(&mut self.view.product.drafts);
+            drafts.leave_workspace();
+            self.auth.drafts.insert(owner.workspace().id, drafts);
+        }
         self.auth.generation += 1;
         self.reset_view();
     }
@@ -615,6 +676,8 @@ impl Desktop {
         }
         if self.view.route.issue != route.issue || self.view.route.page != route.page {
             self.view.product.reset_issue(
+                self.view.route.issue,
+                route.issue,
                 self.view.route.issue == route.issue
                     && matches!(route.page, Page::Activity | Page::Log),
             );
@@ -666,6 +729,7 @@ impl Desktop {
     /// returns to the chooser.
     fn enter(&mut self, session: Session, last: Option<Uuid>, cx: &mut Cx) {
         self.reset();
+        self.auth.drafts.clear();
         self.server = session.server().into();
         self.auth.persist(Command::Server(self.server.clone()));
         let workspace = last.or(match &session.account().workspaces[..] {
@@ -685,6 +749,7 @@ impl Desktop {
             Ok(owner) => {
                 self.reset();
                 self.auth.persist(Command::Workspace(id));
+                self.view.product.drafts = self.auth.drafts.remove(&id).unwrap_or_default();
                 self.view.client = Some(owner);
                 self.refresh(cx);
             }
@@ -786,7 +851,7 @@ impl Desktop {
                     }
                     app.view.sent_message(id, &stream, message, &text);
                 }
-                app.view.pending.remove(&payload);
+                app.view.succeeded(&payload);
                 if body.get("origin_message_id").is_some() {
                     if let Some(id) = receipt.issue_id {
                         app.submit_action(

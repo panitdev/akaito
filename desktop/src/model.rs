@@ -162,10 +162,15 @@ pub struct CallActor {
 }
 
 impl CallActor {
-    fn valid(&self, owner: Uuid) -> bool {
+    fn valid_agent(&self, owner: Uuid) -> bool {
         self.id != owner
             && !self.name.trim().is_empty()
             && matches!(self.kind.as_str(), "worker" | "coordinator")
+    }
+
+    fn valid_sender(&self, owner: Uuid) -> bool {
+        self.valid_agent(owner)
+            || (self.kind == "human" && self.id == owner && !self.name.trim().is_empty())
     }
 }
 
@@ -180,7 +185,7 @@ pub enum CallState {
 impl CallState {
     fn valid_recipient(self, actor: Option<&CallActor>, owner: Uuid) -> bool {
         match actor {
-            Some(a) => a.valid(owner),
+            Some(a) => a.valid_agent(owner),
             None => self == Self::Missed,
         }
     }
@@ -218,7 +223,7 @@ impl AgentCall {
     pub fn valid(&self, owner: Uuid) -> bool {
         const MAX_SAFE: i64 = (1 << 53) - 1;
         if self.id.trim().is_empty()
-            || !self.sender.valid(owner)
+            || !self.sender.valid_sender(owner)
             || !self.state.valid_recipient(self.target.as_ref(), owner)
             || !(1..=MAX_SAFE).contains(&self.issue.number)
             || self.issue.title.trim().is_empty()

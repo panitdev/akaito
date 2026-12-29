@@ -322,8 +322,16 @@ impl Adapter<'_> {
                 }
             } else if m.actor.kind == "human" {
                 let mut item = bubble(m);
-                item.to.push(coordinator.clone());
-                item.delivery = self.room_delivery(m, target);
+                if !m.addressed_to.is_empty() {
+                    self.addressed_to(&mut item, &m.addressed_to);
+                } else {
+                    if m.delivery_run_id.is_some() {
+                        // A paged-out home run still belongs to the coordinator.
+                        item.to
+                            .push(target.map_or_else(|| coordinator.clone(), |r| person(&r.actor)));
+                    }
+                    item.delivery = self.room_delivery(m, target);
+                }
                 if target.is_none() && !replies.contains_key(&key) {
                     item.issues = cards.remove(&key).unwrap_or_default()
                 }

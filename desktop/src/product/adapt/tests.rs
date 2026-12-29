@@ -737,7 +737,7 @@ fn issue_streams_follow_activity_order_count_only_comments_and_keep_results_in_l
 }
 
 #[test]
-fn scalar_mentions_distinguish_departments_and_deduplicate_recipients() {
+fn scalar_mentions_distinguish_departments_but_only_the_delivery_run_receives_log_input() {
     let f = fixture();
     let mut work = f.details[&f.work].clone();
     let m = &mut work.thread.messages.items[0];
@@ -769,7 +769,7 @@ fn scalar_mentions_distinguish_departments_and_deduplicate_recipients() {
     let input = msg(&page.log.items[1]);
     assert_eq!(
         input.to.iter().map(|p| p.id.clone()).collect::<Vec<_>>(),
-        [worker.id.to_string(), lead.id.to_string()]
+        [worker.id.to_string()]
     );
     assert_eq!(
         input
@@ -794,6 +794,12 @@ fn scalar_mentions_distinguish_departments_and_deduplicate_recipients() {
     assert!(input.delivery.is_none());
     assert!(page.log.live.as_ref().unwrap().contains("일하는 중"));
     assert_eq!(page.properties.facts[0].label, "저장소");
+
+    let note = &mut work.thread.messages.items[0];
+    note.delivery = "none".into();
+    note.delivery_run_id = None;
+    let page = f.adapter().adapt_issue(&work, true).0;
+    assert!(msg(&page.log.items[1]).to.is_empty());
 }
 
 #[test]
@@ -1183,6 +1189,86 @@ fn summaries_distinguish_forwards_replies_pending_and_missed_calls() {
         "Missed call · Juniper → Cora #5 · Missed call · Cora → No worker assigned #7"
     );
     assert_eq!(e.lines.len(), 1);
+}
+
+#[test]
+fn owner_activity_calls_fold_by_message_alongside_agent_calls() {
+    let f = fixture();
+    let [_, forward, ask] = calls();
+    let owner = id("owner");
+    let comment = model::AgentCall {
+        id: "comment.1".into(),
+        sender: model::CallActor {
+            id: owner,
+            name: "Mina".into(),
+            kind: "human".into(),
+        },
+        exchange_id: id("comment"),
+        message_id: id("comment"),
+        created_at: 2,
+        ..ask.clone()
+    };
+    let other = model::AgentCall {
+        id: "comment.2".into(),
+        target: forward.target,
+        ..comment.clone()
+    };
+    let mut page = model::CallHistory {
+        items: vec![other, comment, ask],
+        ..Default::default()
+    };
+    assert!(page.valid(owner, None));
+    let items = f.adapter().room_timeline(vec![], &page.items, id("dept"));
+    assert_eq!(items.len(), 2);
+    assert_eq!(fold(&items[..1]).summary, "Juniper asked Cora");
+    let lines = &fold(&items[1..]).lines;
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0].from.kind, "human");
+    assert_eq!(lines[0].issue.number, 5);
+    assert_eq!(lines[0].to.name, "Cora");
+    assert_eq!(lines[1].to.name, "Tansy");
+
+    assert!(!page.valid(id("other-owner"), None));
+    page.items[0].target = Some(page.items[0].sender.clone());
+    assert!(!page.valid(owner, None));
+    page.items[0].target.as_mut().unwrap().id = id("other-human");
+    assert!(!page.valid(owner, None));
+    page.items.remove(0);
+    page.items[0].sender.name = " ".into();
+    assert!(!page.valid(owner, None));
+}
+
+#[test]
+fn room_uses_explicit_recipients_and_only_falls_back_for_bound_input() {
+    use model::{CallState, Recipient};
+    let f = fixture();
+    let [_, forward, ask] = calls();
+    let mut home = f.home().clone();
+    let row = |home: &Home| {
+        let room = f.adapter().adapt_room(home, None);
+        msg(&room.items[0]).clone()
+    };
+    assert_eq!(row(&home).to[0].name, "Backend");
+    let input = &mut home.thread.messages.items[0];
+    input.delivery = "none".into();
+    input.delivery_run_id = None;
+    input.addressed_to.push(Recipient {
+        actor: forward.target,
+        state: CallState::Delivered,
+    });
+    let sent = row(&home);
+    assert_eq!(sent.to.len(), 1);
+    assert_eq!(sent.to[0].name, "Tansy");
+    assert!(sent.delivery.is_none());
+    home.thread.messages.items[0].addressed_to.push(Recipient {
+        actor: ask.target,
+        state: CallState::Missed,
+    });
+    let mixed = row(&home);
+    assert_eq!(mixed.to.len(), 2);
+    assert_eq!(mixed.delivery.as_deref(), Some("Cora · Missed call"));
+    home.thread.messages.items[0].addressed_to.clear();
+    assert!(row(&home).to.is_empty());
 }
 
 #[test]

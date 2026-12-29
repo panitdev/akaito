@@ -69,6 +69,17 @@ fn a_request_that_may_be_cut_is_not_allowed_from_its_notification() {
     assert!(!fits(&"가".repeat(161)));
 }
 
+#[core::prelude::v1::test]
+fn counts_line_and_paragraph_boundaries() {
+    assert!(fits("one\r\ntwo\r\nthree"));
+    for sep in [
+        '\r', '\u{b}', '\u{c}', '\u{1c}', '\u{1d}', '\u{1e}', '\u{85}', '\u{2028}', '\u{2029}',
+        '\n',
+    ] {
+        assert!(!fits(&format!("a{sep}b{sep}c{sep}")), "{sep:?}");
+    }
+}
+
 struct Fake(&'static str);
 
 #[zbus::interface(name = "org.freedesktop.Notifications", crate = "oo7::zbus")]
@@ -76,8 +87,10 @@ impl Fake {
     fn get_capabilities(&self) -> Vec<&str> {
         if self.0.is_empty() {
             vec![]
-        } else {
+        } else if self.0 == "no-body" {
             vec!["actions", "body-markup"]
+        } else {
+            vec!["actions", "body", "body-markup"]
         }
     }
 
@@ -103,10 +116,10 @@ impl Fake {
             assert!(actions.is_empty());
         } else {
             assert_eq!(title, "승인 요청");
-            if self.0 == "long" {
+            if matches!(self.0, "long" | "no-body") {
                 assert_eq!(actions, ["default", "방 열기", "deny", "거절"]);
                 emitter
-                    .emit(SERVICE, "NotificationClosed", &(6u32, 2u32))
+                    .emit(SERVICE, "ActionInvoked", &(6u32, "allow_once"))
                     .await
                     .unwrap();
                 return 6;
@@ -172,7 +185,11 @@ fn private_bus() {
             "close",
             "other",
             "long",
+            "no-body",
         ] {
+            if key == "no-body" {
+                a.summary = "short".into();
+            }
             if key == "long" {
                 a.summary = "a".repeat(161);
             }

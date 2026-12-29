@@ -41,11 +41,53 @@ fn choice_context(generation: u64, view: &crate::WorkspaceView) -> ChoiceContext
     }
 }
 
+// Only drafts and pending saves leave the page. Controls belong to the
+// visible issue, and a late response must still update its original issue.
+#[derive(Default)]
+pub(crate) struct Drafts(HashMap<Uuid, Edits>);
+
+impl Drafts {
+    pub(super) fn store(&mut self, id: Uuid, mut edits: Edits) {
+        if !edits.drafts.is_empty() || !edits.saving.is_empty() {
+            edits.title = None;
+            edits.description = None;
+            edits.label = None;
+            edits.picker = None;
+            self.0.insert(id, edits);
+        }
+    }
+
+    pub(super) fn take(&mut self, id: Uuid) -> Edits {
+        self.0.remove(&id).unwrap_or_default()
+    }
+
+    pub(crate) fn leave_workspace(&mut self) {
+        // Workspace changes invalidate callbacks from the old generation.
+        self.0.retain(|_, edits| {
+            edits.saving.clear();
+            edits.queued.clear();
+            !edits.drafts.is_empty()
+        });
+    }
+}
+
+impl crate::WorkspaceView {
+    fn edits_for(&mut self, id: Uuid) -> &mut Edits {
+        if self.route.issue == Some(id) {
+            &mut self.product.issue.edits
+        } else {
+            self.product.drafts.0.entry(id).or_default()
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Edits {
     title: Option<Editor>,
     description: Option<Editor>,
     label: Option<Entity<InputState>>,
+    drafts: HashMap<&'static str, String>,
+    queued: HashMap<&'static str, IssueEdit>,
     saving: HashMap<&'static str, Uuid>,
     errors: HashMap<&'static str, &'static str>,
     picker: Option<picker::Picker>,
@@ -53,10 +95,48 @@ pub(super) struct Edits {
 struct Editor {
     input: Entity<TextareaState>,
     saved: String,
-    dirty: bool,
 }
 
 impl Edits {
+    fn queue_if_saving(&mut self, field: &'static str, edit: &IssueEdit) -> bool {
+        if !self.saving.contains_key(field) {
+            return false;
+        }
+        if matches!(edit, IssueEdit::Title(_) | IssueEdit::Description(_)) {
+            self.queued.insert(field, edit.clone());
+        }
+        true
+    }
+
+    fn discard(&mut self, field: &'static str) {
+        self.drafts.remove(field);
+        self.queued.remove(field);
+        self.errors.remove(field);
+    }
+
+    fn finish(&mut self, field: &'static str, success: Option<&IssueEdit>) -> Option<IssueEdit> {
+        self.saving.remove(field);
+        self.queued
+            .remove(field)
+            .filter(|next| Some(next) != success)
+    }
+
+    fn clear_saved(&mut self, field: &'static str, saved: &str) -> bool {
+        let Some(current) = self.drafts.get(field) else {
+            return false;
+        };
+        let value = if field == "description" {
+            current.trim_end()
+        } else {
+            current.trim()
+        };
+        if value != saved {
+            return false;
+        }
+        self.drafts.remove(field);
+        true
+    }
+
     fn get(&mut self, multiline: bool) -> &mut Option<Editor> {
         if multiline {
             &mut self.description
@@ -171,25 +251,27 @@ impl Desktop {
                     .measure(name, Some(text), None)
             };
         }
-        let slot = self.view.product.issue.edits.get(multiline);
+        let edits = &mut self.view.product.issue.edits;
+        let draft = edits.drafts.get(key);
+        let slot = if multiline {
+            &mut edits.description
+        } else {
+            &mut edits.title
+        };
         let editor = slot.get_or_insert_with(|| {
             let input = cx.new(|cx| {
                 TextareaState::new(w, cx)
                     .auto_grow(1, usize::MAX)
                     .soft_wrap(true)
                     .submit_on_enter(!multiline)
-                    .default_value(f.value.clone())
+                    .default_value(draft.unwrap_or(&f.value).clone())
                     .placeholder(placeholder)
             });
             cx.subscribe_in(&input, w, move |a, input, event: &InputEvent, w, cx| {
-                let Some(editor) = a
-                    .view
-                    .product
-                    .issue
-                    .edits
-                    .get(multiline)
-                    .as_mut()
-                    .filter(|e| e.input == *input)
+                let edits = &mut a.view.product.issue.edits;
+                let saving = edits.saving.contains_key(key);
+                let dirty = edits.drafts.contains_key(key);
+                let Some(editor) = edits.get(multiline).as_mut().filter(|e| e.input == *input)
                 else {
                     return;
                 };
@@ -200,15 +282,19 @@ impl Desktop {
                         if !multiline && !composing && v.contains(['\r', '\n']) {
                             input.update(cx, |state, cx| state.set_value(single_line(&v), w, cx));
                         }
-                        editor.dirty = v.as_ref() != editor.saved;
+                        if (saving && dirty) || v.as_ref() != editor.saved {
+                            edits.drafts.insert(key, input.read(cx).value().to_string());
+                        } else {
+                            edits.drafts.remove(key);
+                        }
                     }
-                    InputEvent::Blur if editor.dirty && !composing => {
+                    InputEvent::Blur if dirty && !composing => {
                         let next = if multiline { v.trim_end() } else { v.trim() };
-                        if next == editor.saved || (!multiline && next.is_empty()) {
-                            editor.dirty = false;
+                        if (!saving && next == editor.saved) || (!multiline && next.is_empty()) {
                             input.update(cx, |state, cx| {
                                 state.set_value(editor.saved.clone(), w, cx)
                             });
+                            edits.discard(key);
                         } else {
                             a.save_edit(
                                 if multiline {
@@ -228,17 +314,14 @@ impl Desktop {
             Editor {
                 input,
                 saved: f.value.clone(),
-                dirty: false,
             }
         });
         if editor.saved != f.value {
-            let current = editor.input.read(cx).value();
             editor.saved.clone_from(&f.value);
-            if !editor.dirty || editor.saved == current.as_ref() {
+            if draft.is_none() {
                 editor
                     .input
                     .update(cx, |input, cx| input.set_value(f.value.clone(), w, cx));
-                editor.dirty = false;
             }
         }
         let input = editor.input.clone();
@@ -274,20 +357,22 @@ impl Desktop {
                 if input.read(cx).is_composing() {
                     return;
                 }
-                let key = e.keystroke.key.as_str();
-                let leave = key == "escape"
-                    || key == "enter"
+                let pressed = e.keystroke.key.as_str();
+                let leave = pressed == "escape"
+                    || pressed == "enter"
                         && (!multiline
                             || e.keystroke.modifiers.platform
                             || e.keystroke.modifiers.control);
                 if !leave {
                     return;
                 }
-                if key == "escape"
-                    && let Some(editor) = a.view.product.issue.edits.get(multiline)
+                let edits = &mut a.view.product.issue.edits;
+                if pressed == "escape"
+                    && let Some(editor) = edits.get(multiline)
+                    && editor.input == input
                 {
-                    editor.dirty = false;
                     input.update(cx, |state, cx| state.set_value(editor.saved.clone(), w, cx));
+                    edits.discard(key);
                 }
                 cx.stop_propagation();
                 w.prevent_default();
@@ -745,6 +830,10 @@ impl Desktop {
         if matches!(detail.issue.status.as_str(), "done" | "canceled") {
             return;
         }
+        self.send_edit(id, edit, cx);
+    }
+
+    fn send_edit(&mut self, id: Uuid, edit: IssueEdit, cx: &mut Cx) {
         let field = match edit {
             IssueEdit::Title(_) => "title",
             IssueEdit::Description(_) => "description",
@@ -753,7 +842,7 @@ impl Desktop {
             IssueEdit::AddRelation(_) => "link",
             IssueEdit::RemoveRelation(_) => "unlink",
         };
-        if self.view.product.issue.edits.saving.contains_key(field) {
+        if self.view.edits_for(id).queue_if_saving(field, &edit) {
             return;
         }
         let prepared = edit.action(id).and_then(|body| {
@@ -765,14 +854,14 @@ impl Desktop {
             Ok(values) => values,
             Err(error) => {
                 let problem = self.edit_error(error);
-                self.view.product.issue.edits.errors.insert(field, problem);
+                self.view.edits_for(id).errors.insert(field, problem);
                 cx.notify();
                 return;
             }
         };
         let owner = self.view.client.clone();
         let generation = self.auth.generation;
-        let edits = &mut self.view.product.issue.edits;
+        let edits = self.view.edits_for(id);
         edits.errors.remove(field);
         edits.saving.insert(field, key);
         let picker_id = edits.picker.as_ref().map(|p| p.input.entity_id());
@@ -785,7 +874,9 @@ impl Desktop {
                 let Some(result) = app.auth.current(generation, result) else {
                     return;
                 };
-                if result.as_ref().err().is_none_or(|e| e.rejected()) {
+                if result.is_ok() {
+                    app.view.succeeded(&payload);
+                } else if result.as_ref().err().is_some_and(|e| e.rejected()) {
                     app.view.pending.remove(&payload);
                 }
                 app.view.revision = app.view.revision.wrapping_add(1);
@@ -796,56 +887,62 @@ impl Desktop {
                     return;
                 }
                 let problem = result.err().map(|e| app.edit_error(e));
-                let edits = &mut app.view.product.issue.edits;
+                let edits = app.view.edits_for(id);
                 if edits.saving.get(field) != Some(&key) {
                     return;
                 }
-                edits.saving.remove(field);
+                let queued = edits.finish(field, problem.is_none().then_some(&edit));
                 if field == "link"
                     && picker_id != edits.picker.as_ref().map(|p| p.input.entity_id())
                 {
                     return;
                 }
                 if let Some(problem) = problem {
-                    edits.errors.insert(field, problem);
-                    return;
-                }
-                match edit {
-                    IssueEdit::AddLabel(_) => edits.label = None,
-                    IssueEdit::AddRelation(_) => {
-                        if let Some(picker) = edits.picker.take() {
-                            picker.handle.close(w, cx);
-                        }
+                    if queued.is_none()
+                        && (!matches!(field, "title" | "description")
+                            || edits.drafts.contains_key(field))
+                    {
+                        edits.errors.insert(field, problem);
                     }
-                    IssueEdit::Title(ref saved) | IssueEdit::Description(ref saved) => {
-                        let multiline = field == "description";
-                        // Don't overwrite typing that followed the submitted draft.
-                        if let Some(editor) = edits.get(multiline) {
-                            let current = editor.input.read(cx).value();
-                            let value = if multiline {
-                                current.trim_end()
-                            } else {
-                                current.trim()
-                            };
-                            if value == saved && !editor.input.read(cx).is_composing() {
+                } else {
+                    match edit {
+                        IssueEdit::AddLabel(_) => edits.label = None,
+                        IssueEdit::AddRelation(_) => {
+                            if let Some(picker) = edits.picker.take() {
+                                picker.handle.close(w, cx);
+                            }
+                        }
+                        IssueEdit::Title(ref saved) | IssueEdit::Description(ref saved) => {
+                            let multiline = field == "description";
+                            // Don't overwrite typing that followed the submitted draft.
+                            if queued.is_none()
+                                && edits
+                                    .get(multiline)
+                                    .as_ref()
+                                    .is_none_or(|e| !e.input.read(cx).is_composing())
+                                && edits.clear_saved(field, saved)
+                                && let Some(editor) = edits.get(multiline)
+                            {
                                 editor.saved.clone_from(saved);
-                                editor.dirty = false;
-                                if current.as_ref() != saved {
+                                if editor.input.read(cx).value().as_ref() != saved {
                                     editor.input.update(cx, |input, cx| {
                                         input.set_value(saved.clone(), w, cx)
                                     });
                                 }
                             }
-                        }
-                        if let Some(detail) = app.view.data.details.get_mut(&id) {
-                            if multiline {
-                                detail.body.clone_from(saved)
-                            } else {
-                                detail.issue.title.clone_from(saved)
+                            if let Some(detail) = app.view.data.details.get_mut(&id) {
+                                if multiline {
+                                    detail.body.clone_from(saved)
+                                } else {
+                                    detail.issue.title.clone_from(saved)
+                                }
                             }
                         }
+                        _ => {}
                     }
-                    _ => {}
+                }
+                if let Some(next) = queued {
+                    app.send_edit(id, next, cx);
                 }
             });
         })
@@ -856,7 +953,170 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{choice_context, single_line};
+    use super::{Edits, IssueEdit, Uuid, choice_context, single_line};
+
+    #[test]
+    fn latest_blurred_field_is_sent_after_pending_save() {
+        let mut view = crate::WorkspaceView::default();
+        let first = Uuid::new_v4();
+        let other = Uuid::new_v4();
+        view.route.issue = Some(first);
+        let edits = view.edits_for(first);
+        let key = Uuid::new_v4();
+        edits.saving.insert("title", key);
+        assert!(edits.queue_if_saving("title", &IssueEdit::Title("Second".into())));
+        assert!(edits.queue_if_saving("title", &IssueEdit::Title("Third".into())));
+        assert!(!edits.queue_if_saving("description", &IssueEdit::Description("Body".into())));
+        view.product.reset_issue(Some(first), Some(other), false);
+        view.route.issue = Some(other);
+        assert!(view.edits_for(other).saving.is_empty());
+        let original = view.edits_for(first);
+        let next = original
+            .finish("title", Some(&IssueEdit::Title("First".into())))
+            .unwrap();
+        assert_eq!(next, IssueEdit::Title("Third".into()));
+        assert_eq!(next.action(first).unwrap()["issue_id"], first.to_string());
+    }
+
+    #[test]
+    fn draft_and_error_survive_tabs_and_other_issues() {
+        let mut view = crate::WorkspaceView::default();
+        let first = Some(Uuid::new_v4());
+        let other = Some(Uuid::new_v4());
+        let edits = &mut view.product.issue.edits;
+        edits.drafts.insert("title", "x".repeat(241));
+        edits.errors.insert("title", "Rejected");
+        edits.drafts.insert("description", "Unsaved".into());
+        view.product.reset_issue(first, first, true);
+        assert_eq!(view.product.issue.edits.drafts.len(), 2);
+        view.product.reset_issue(first, other, false);
+        assert!(view.product.issue.edits.drafts.is_empty());
+        view.product.reset_issue(other, first, false);
+        let edits = &view.product.issue.edits;
+        assert_eq!(edits.drafts.get("title"), Some(&"x".repeat(241)));
+        assert_eq!(edits.errors.get("title"), Some(&"Rejected"));
+        assert_eq!(edits.drafts["description"], "Unsaved");
+        assert!(
+            crate::WorkspaceView::default()
+                .product
+                .issue
+                .edits
+                .drafts
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn clearing_saved_discarded_and_signed_out_drafts() {
+        let mut edits = Edits::default();
+        edits.drafts.insert("title", "Second ".into());
+        edits.drafts.insert("description", " unsaved".into());
+        assert!(!edits.clear_saved("title", "First"));
+        assert!(edits.clear_saved("title", "Second"));
+        assert!(!edits.drafts.contains_key("title"));
+        edits.saving.insert("description", Uuid::new_v4());
+        assert!(edits.queue_if_saving("description", &IssueEdit::Description(" unsaved".into())));
+        let id = Uuid::new_v4();
+        let ws = Uuid::new_v4();
+        let mut auth = crate::Auth::new(None);
+        let drafts = auth.drafts.entry(ws).or_default();
+        drafts.store(id, edits);
+        drafts.leave_workspace();
+        assert!(
+            auth.drafts
+                .entry(Uuid::new_v4())
+                .or_default()
+                .take(id)
+                .drafts
+                .is_empty()
+        );
+        let mut restored = auth.drafts.get_mut(&ws).unwrap().take(id);
+        assert_eq!(restored.drafts["description"], " unsaved");
+        assert!(restored.saving.is_empty() && restored.queued.is_empty());
+        restored.discard("description");
+        assert!(restored.drafts.is_empty());
+        restored.drafts.insert("title", "Private".into());
+        auth.drafts.get_mut(&ws).unwrap().store(id, restored);
+        auth.forget();
+        assert!(auth.drafts.is_empty());
+    }
+
+    #[test]
+    fn later_success_retires_only_superseded_edit_keys() {
+        use IssueEdit::*;
+        let id = Uuid::new_v4();
+        let other = Uuid::new_v4();
+        let payload = |edit: IssueEdit| edit.action(id).unwrap().to_string();
+        for (old, next, unrelated) in [
+            (
+                Title("First".into()),
+                Title("Second".into()),
+                Description("First".into()),
+            ),
+            (
+                Description("First".into()),
+                Description("Second".into()),
+                Title("First".into()),
+            ),
+            (
+                Priority("low".into()),
+                Priority("high".into()),
+                Title("First".into()),
+            ),
+            (
+                AddLabel("Straße  Ｆix".into()),
+                RemoveLabel("STRASSE fix".into()),
+                AddLabel("Other".into()),
+            ),
+            (
+                AddRelation(other),
+                RemoveRelation(other),
+                AddRelation(Uuid::new_v4()),
+            ),
+        ] {
+            let mut view = crate::WorkspaceView::default();
+            let old = payload(old);
+            let unrelated = payload(unrelated);
+            let key = view.action_key(&old).unwrap();
+            assert_eq!(key, view.action_key(&old).unwrap());
+            let separate = view.action_key(&unrelated).unwrap();
+            let another = next.action(Uuid::new_v4()).unwrap().to_string();
+            let third = view.action_key(&another).unwrap();
+            let next = payload(next);
+            view.action_key(&next).unwrap();
+            view.succeeded(&next);
+            assert_eq!(separate, view.action_key(&unrelated).unwrap());
+            assert_eq!(third, view.action_key(&another).unwrap());
+            assert_ne!(key, view.action_key(&old).unwrap());
+        }
+    }
+
+    #[test]
+    fn status_and_symmetric_links_retire_keys_in_submission_order() {
+        let id = Uuid::new_v4();
+        let other = Uuid::new_v4();
+        let mut view = crate::WorkspaceView::default();
+        for (first, second) in [
+            (
+                IssueEdit::AddRelation(other).action(id).unwrap(),
+                IssueEdit::RemoveRelation(id).action(other).unwrap(),
+            ),
+            (
+                serde_json::json!({"action":"mark_done","issue_id":id,"reviewed_run_id":null}),
+                serde_json::json!({"action":"set_status","issue_id":id,"status":"open"}),
+            ),
+        ] {
+            let first = first.to_string();
+            let second = second.to_string();
+            view.action_key(&first).unwrap();
+            let later = view.action_key(&second).unwrap();
+            view.succeeded(&first);
+            assert_eq!(later, view.action_key(&second).unwrap());
+            view.action_key(&first).unwrap();
+            view.succeeded(&first);
+            assert_ne!(later, view.action_key(&second).unwrap());
+        }
+    }
 
     #[test]
     fn editing_retries_are_bound_to_the_complete_payload() {
@@ -869,8 +1129,11 @@ mod tests {
                 .to_string()
         };
         let first = view.action_key(&body("First")).unwrap();
-        assert_ne!(first, view.action_key(&body("Changed")).unwrap());
+        let changed = view.action_key(&body("Changed")).unwrap();
+        assert_ne!(first, changed);
         assert_eq!(first, view.action_key(&body("First")).unwrap());
+        view.succeeded(&body("First"));
+        assert_ne!(changed, view.action_key(&body("Changed")).unwrap());
     }
 
     #[test]

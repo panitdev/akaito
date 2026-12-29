@@ -601,17 +601,7 @@ impl Adapter<'_> {
                     if !m.addressed_to.is_empty() {
                         self.addressed_to(&mut entry, &m.addressed_to)
                     } else if m.actor.kind == "human" {
-                        for part in &entry.body {
-                            if let TextPart::Mention { mention } = part
-                                && mention.kind != "department"
-                                && !entry.to.iter().any(|p| p.id == mention.id)
-                            {
-                                entry.to.push(mention.clone())
-                            }
-                        }
-                        if entry.to.is_empty()
-                            && let Some(r) = target
-                        {
+                        if let Some(r) = target {
                             entry.to.push(person(&r.actor))
                         }
                         entry.delivery = self.issue_delivery(m, run);

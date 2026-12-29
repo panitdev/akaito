@@ -13,10 +13,22 @@ pub(super) struct IssueUi {
 }
 
 impl State {
-    pub(crate) fn reset_issue(&mut self, keep_edits: bool) {
+    pub(crate) fn reset_issue(
+        &mut self,
+        old: Option<uuid::Uuid>,
+        next: Option<uuid::Uuid>,
+        keep_edits: bool,
+    ) {
         let previous = std::mem::take(&mut self.issue);
         if keep_edits {
             self.issue.edits = previous.edits;
+        } else {
+            if let Some(id) = old {
+                self.drafts.store(id, previous.edits);
+            }
+            if let Some(id) = next {
+                self.issue.edits = self.drafts.take(id);
+            }
         }
         self.travel.remove("properties");
     }

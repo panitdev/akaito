@@ -12,6 +12,7 @@ mod composer;
 pub(crate) use composer::bind_mentions;
 mod conversation;
 mod fields;
+pub(crate) use fields::Drafts;
 mod frame;
 mod icons;
 mod issue;
@@ -31,6 +32,7 @@ pub struct State {
     chat: room::ChatState,
     navigation: frame::Navigation,
     issue: issue::IssueUi,
+    pub(crate) drafts: Drafts,
     panel: Option<bool>,
     pub phone: bool,
     pub by_room: Option<bool>,

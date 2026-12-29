@@ -14,7 +14,15 @@ fn pending(a: &Approval, at: i64) -> bool {
 /// Notification services cut long text. Nobody should allow a command they
 /// cannot read to its end, so such a request is allowed in the room only.
 fn fits(summary: &str) -> bool {
-    summary.chars().count() <= 160 && summary.lines().count() <= 3
+    summary.chars().count() <= 160
+        && summary
+            .replace("\r\n", "\n")
+            .split([
+                '\n', '\r', '\u{b}', '\u{c}', '\u{1c}', '\u{1d}', '\u{1e}', '\u{85}', '\u{2028}',
+                '\u{2029}',
+            ])
+            .count()
+            <= 3
 }
 
 impl WorkspaceView {
@@ -130,7 +138,10 @@ async fn post(proxy: &Proxy<'_>, a: &Approval, ko: bool) -> zbus::Result<Option<
     } else {
         ("Approval requested", "Open room", "Allow once", "Deny")
     };
-    let buttons = match (actions, fits(&a.summary)) {
+    let buttons = match (
+        actions,
+        caps.iter().any(|s| s == "body") && fits(&a.summary),
+    ) {
         (true, true) => vec!["default", open, "allow_once", allow, "deny", deny],
         (true, false) => vec!["default", open, "deny", deny],
         (false, _) => vec![],
@@ -151,7 +162,7 @@ async fn post(proxy: &Proxy<'_>, a: &Approval, ko: bool) -> zbus::Result<Option<
     let receipt = proxy
         .call_method(
             "Notify",
-            &("Akaito", 0u32, "", title, body, buttons, hints, -1i32),
+            &("Akaito", 0u32, "", title, body, &buttons, hints, -1i32),
         )
         .await?;
     if !actions {
@@ -173,9 +184,7 @@ async fn post(proxy: &Proxy<'_>, a: &Approval, ko: bool) -> zbus::Result<Option<
             Some("ActionInvoked") => {
                 let (target, key) = signal.body().deserialize::<(u32, String)>()?;
                 if target == id {
-                    return Ok(["default", "allow_once", "deny"]
-                        .into_iter()
-                        .find(|k| *k == key));
+                    return Ok(buttons.iter().copied().step_by(2).find(|k| *k == key));
                 }
             }
             _ => {}
