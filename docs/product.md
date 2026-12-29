@@ -120,6 +120,35 @@ run, role or approval. A target ID must be in the caller's authorized scope.
   to `comments` with delivery `none`. Agent mentions are for display and
   never trigger work. Run results stay in `log`.
 
+### Calls from the coordinator
+
+A coordinator on the server or machine can send a worker a task using
+`{"tool":"message_worker","issue_id":"<issue UUID>","body":"Run the tests"}`.
+The server selects the worker in the coordinator's own department. It
+stores the original nonblank body in the issue's `log`. Only the input
+sent to the worker includes a prefix such as `Backend (coordinator)` and
+a newline. The prefix and body together must fit 16,384 Unicode scalars.
+The prefix stays fixed on retry, even across a rename.
+
+| Tool receipt `delivery` | What happened |
+| --- | --- |
+| `prompt` | The call started a worker run. It retains the original human initiator and links to the coordinator run as parent. |
+| `queued` | An existing run will receive the message in order with human input. It can steer an open turn or prompt the next turn after success. |
+| `missed` | The server saved the message without sending input. The target was stopping or unknown, or a limit was reached. The receipt has a null `run_id`. |
+
+The server admits up to 10 calls per coordinator run and 4 in a row
+across the department. A human message in the room or any of its issues
+resets the streak. Exceeding either limit puts the issue in `in_review`
+(Needs you). A call never decides an approval. An idle start by a server
+coordinator follows the [machine availability rules](server-coordinator.md).
+
+Retry a lost reply with the same request UUID and payload. The receipt
+describes the original action. The message's human delivery fields stay
+`none` and null. The separate call record changes from `pending` to
+`delivered` on the initial turn start or a follow-up acknowledgement.
+Stopping or losing the target run, or ending it before delivery, marks
+the remaining calls `missed`. A late acknowledgement cannot reopen them.
+
 ## Reads
 
 - `GET /departments` and `GET /issues` return summary pages, newest first

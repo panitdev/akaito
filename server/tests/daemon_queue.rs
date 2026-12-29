@@ -415,3 +415,6 @@ mod priority;
 
 #[path = "daemon_queue/notices.rs"]
 mod notices;
+
+#[path = "daemon_queue/calls.rs"]
+mod calls;

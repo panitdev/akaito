@@ -90,6 +90,8 @@ impl Scope {
                                WHERE h.workspace_id = m.workspace_id AND h.conversation_id = m.conversation_id
                                  AND h.seq >= m.seq AND h.created_at <= later.started_at
                                  AND h.id IS NOT later.origin_message_id AND h.delivery_run_id IS NOT later.id
+                                 AND NOT EXISTS (SELECT 1 FROM agent_call ac WHERE ac.workspace_id = h.workspace_id
+                                     AND ac.message_id = h.id AND ac.target_run_id = later.id)
                                  AND (h.kind = 'notice' OR h.body <> '')
                              )
                          ) THEN 'included' ELSE 'missed' END AS delivery,

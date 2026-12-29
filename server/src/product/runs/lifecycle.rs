@@ -184,6 +184,15 @@ pub(super) async fn close_pending(
     now: i64,
 ) -> Result<(), ErrorCode> {
     sqlx::query(
+        "UPDATE agent_call SET state = 'missed', finished_at = ?
+         WHERE workspace_id = ? AND target_run_id = ? AND state = 'pending'",
+    )
+    .bind(now)
+    .bind(workspace_id)
+    .bind(run_id)
+    .execute(&mut *db)
+    .await?;
+    sqlx::query(
         "UPDATE approval
          SET decision = CASE WHEN expires_at <= ?1 THEN 'expired' ELSE 'canceled' END,
              decided_at = min(expires_at, ?1)

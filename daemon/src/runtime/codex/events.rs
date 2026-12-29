@@ -321,6 +321,7 @@ impl Turn {
                     "read_issue" => "Reading the issue · 이슈 읽는 중",
                     "create_issue" => "Opening an issue · 이슈 만드는 중",
                     "start_issue" => "Starting work · 작업 시작 중",
+                    "message_worker" => "Messaging the worker · 담당자에게 메시지 보내는 중",
                     "comment" => "Posting a comment · 댓글 남기는 중",
                     "set_status" => "Changing status · 상태 변경 중",
                     "stop_run" => "Requesting a stop · 중지 요청 중",

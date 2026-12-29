@@ -146,6 +146,7 @@ exec ./relay mcp
                 "read_issue",
                 "create_issue",
                 "start_issue",
+                "message_worker",
                 "comment",
                 "set_status",
                 "stop_run",

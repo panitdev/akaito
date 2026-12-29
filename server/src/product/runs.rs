@@ -310,11 +310,9 @@ pub(crate) async fn next_prompt(
 ) -> Result<bool, ErrorCode> {
     // Accept the next success only after input_ack confirms delivery
     // of the previous prompt. Leave the cursor unchanged for retry.
-    let next: Option<(i64, bool)> = sqlx::query_as(
-        "SELECT seq, delivery = 'prompt' AS outstanding FROM message
+    let next: Option<(String, bool, bool)> = sqlx::query_as(
+        "SELECT id, is_call, delivery = 'prompt' AS outstanding FROM pending_run_input
              WHERE workspace_id = ?1 AND delivery_run_id = ?2 AND conversation_id = ?3
-               AND delivery IN ('prompt', 'queued', 'steer')
-               AND kind = 'comment' AND run_id IS NULL AND actor_id = initiated_by
                AND NOT EXISTS (
                    SELECT 1 FROM approval WHERE workspace_id = ?1 AND run_id = ?2
                      AND responded_at IS NULL AND withdrawn_at IS NULL
@@ -326,16 +324,38 @@ pub(crate) async fn next_prompt(
     .bind(conversation)
     .fetch_optional(&mut *db)
     .await?;
-    let Some((seq, outstanding)) = next else {
+    let Some((message, is_call, outstanding)) = next else {
         return Ok(false);
     };
     if outstanding {
         return Err(ErrorCode::InvalidInput);
     }
-    sqlx::query("UPDATE message SET delivery = 'prompt' WHERE workspace_id = ? AND seq = ?")
-        .bind(workspace)
-        .bind(seq)
-        .execute(db)
-        .await?;
+    set_input_mode(db, workspace, run, &message, is_call, Delivery::Prompt).await?;
     Ok(true)
+}
+
+pub(crate) async fn set_input_mode(
+    db: &mut SqliteConnection,
+    workspace: &str,
+    run: &str,
+    message: &str,
+    is_call: bool,
+    mode: Delivery,
+) -> Result<(), ErrorCode> {
+    let sql = if is_call {
+        "UPDATE agent_call SET mode = ?
+         WHERE workspace_id = ? AND target_run_id = ? AND message_id = ? AND state = 'pending'
+         RETURNING 1"
+    } else {
+        "UPDATE message SET delivery = ?
+         WHERE workspace_id = ? AND delivery_run_id = ? AND id = ? RETURNING 1"
+    };
+    sqlx::query(sql)
+        .bind(mode)
+        .bind(workspace)
+        .bind(run)
+        .bind(message)
+        .fetch_one(db)
+        .await?;
+    Ok(())
 }

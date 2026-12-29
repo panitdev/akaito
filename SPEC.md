@@ -69,6 +69,7 @@ Every business table has `workspace_id`. Use composite foreign keys so that rows
 | `workspace`, `department`, `actor` | Scope and identity |
 | `conversation` | `home` (one per department) or `issue` (one per issue) |
 | `message` | A contribution by an actor in the `comments` or `log` stream. Existing messages default to `log` |
+| `agent_call` | Delivery of a message to an agent, with caller run, target actor and run, state and timestamps |
 | `issue` | Number, title, body, status, department, `opened_by` actor, `conversation_id`, optional `origin_message_id` |
 | `activity` | Append-only log: actor, run, action, before, after, time |
 | `daemon`, `repository` | Paired machines, and repositories registered on them |
@@ -98,6 +99,8 @@ Every business table has `workspace_id`. Use composite foreign keys so that rows
 - A human `comment` reaches the active worker. If the runtime can steer mid-turn, it is delivered now. Otherwise it is queued for the next turn. The UI indicates which. Stopping and unknown runs receive no new input.
 - A `comment` explicitly sent to `log` starts an idle issue even without a mention. With `comments` or no stream, starting requires a mention of the department, coordinator or current worker. Omitting the stream stores the message in `log` and preserves the original mention rule.
 - A human `thread_comment` saves a message in the selected stream (default `log`) without starting or delivering work, even with a mention. Both streams contribute to recent issue history.
+- A coordinator on the server or machine can use `message_worker` to send input to its department's issue worker. The server saves the message in `log` and tracks delivery separately in `agent_call`. It starts an idle issue through the same Start path, with the coordinator run as parent and the original human as `initiated_by`. An active worker receives the call in order with human input, by steering when possible or on the next turn.
+- The server prefixes the input with the sender's name and role. The stored message keeps the original body. A call stays `pending` until the initial turn starts or the daemon acknowledges the follow-up, then becomes `delivered`. Stopping, ending or losing ownership of the target run marks remaining calls `missed`. Calls to stopping or unknown runs are saved as missed and never restart them.
 - Stop requests cancellation. The UI shows "stopping" until the daemon confirms.
 - When a run ends, its result is posted as a message by the worker, and a linked notice appears in the home conversation. The notice does not start a model turn. The coordinator sees it on its next turn **[default]**. The one exception is a machine wake-up that a server coordinator asked for (see below).
 - Progress is shown as an expandable run, not as many comments.
@@ -115,13 +118,14 @@ Decided by the owner on 2026-12-28. It is the first step of the builtin agent.
 - Model calls use `rig-core`, pinned to an exact version, behind one module. The agent loop is Akaito's, in its own crate, so the daemon can use it later.
 
 ### Loop prevention
-- Agent comments and mentions never start or steer a run. Resolved mentions still render in either stream.
+- Only an explicit `message_worker` tool invocation creates a call. Agent comments, results and mentions never start or steer a run. Resolved mentions still render in either stream. A call cannot grant approval.
+- The server admits at most 10 calls per coordinator run and 4 consecutive calls per department without a human message in its home or any of its issues. A human message resets only the consecutive count. Past either limit the server saves the message, records a missed call, and sets the issue to `in_review` (Needs you) without sending input or starting work. Replays return the original receipt.
 - Workers cannot open or start issues in v1. They can comment on their own issue and propose a status change to `in_review`. Only humans and coordinators set `done` or `canceled` **[default]**.
 - A coordinator run can open at most 5 issues **[default]**.
 
 ### Agent tools
 The daemon gives each session a local MCP server with only the tools for its actor kind. A server coordinator calls the same tools in process:
-- Coordinator: `list_issues`, `read_issue`, `create_issue`, `start_issue`, `comment`, `set_status`, `stop_run`. Limited to its own department. A server coordinator also has `notify_when_online`.
+- Coordinator: `list_issues`, `read_issue`, `create_issue`, `start_issue`, `message_worker(issue_id, body)`, `comment`, `set_status`, `stop_run`. Limited to its own department. A server coordinator also has `notify_when_online`.
 - Worker: `read_issue`, `comment`, `request_review`. Limited to its own issue.
 
 The `comment` tool always writes to `comments`. A worker leaves a short comment before requesting review. Its run result stays in `log`. The `read_issue` tool can filter messages by stream.

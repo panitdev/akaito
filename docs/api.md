@@ -107,3 +107,10 @@ separately. Each message in `thread.messages.items` includes `stream`.
 To page back, pass that page's non-null `thread.messages.next_before`
 as `messages_before` with the same filter. Omitting the filter returns
 both streams in one page. Attempts and activity keep their own cursors.
+
+Coordinators can also write to `log` with the
+[`message_worker` agent tool](product.md#calls-from-the-coordinator).
+This tool is unavailable through `POST /actions`. Its messages identify the
+coordinator and caller run. Their `delivery` and `delivery_run_id` fields
+remain `none` and null because the server tracks calls separately.
+An agent's mention in a comment never sends input.

@@ -143,7 +143,7 @@ impl Run {
                 if self.turn_open(tx).await? {
                     return Err(ErrorCode::InvalidInput);
                 }
-                self.turn_started(tx, native_ref.as_deref(), checkout.as_ref())
+                self.turn_started(tx, native_ref.as_deref(), checkout.as_ref(), now)
                     .await?;
             }
             RuntimeEvent::RequestPending {
@@ -303,6 +303,7 @@ impl Run {
         db: &mut SqliteConnection,
         native_ref: Option<&str>,
         checkout: Option<&Checkout>,
+        now: i64,
     ) -> Result<(), ErrorCode> {
         match (&self.worktree_id, checkout) {
             (None, None) => {}
@@ -350,6 +351,17 @@ impl Run {
         )
         .bind(&self.workspace_id)
         .bind(&self.conversation_id)
+        .bind(&self.id)
+        .bind(&self.origin_message_id)
+        .execute(&mut *db)
+        .await?;
+        sqlx::query(
+            "UPDATE agent_call SET state = 'delivered', finished_at = ?
+             WHERE workspace_id = ? AND target_run_id = ? AND message_id = ?
+               AND state = 'pending' AND mode = 'prompt'",
+        )
+        .bind(now)
+        .bind(&self.workspace_id)
         .bind(&self.id)
         .bind(&self.origin_message_id)
         .execute(db)

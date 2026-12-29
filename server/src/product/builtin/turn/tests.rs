@@ -1,5 +1,5 @@
 use super::*;
-use crate::product::{Receipt, scope::Scope, views::ThreadQuery};
+use crate::product::{Receipt, runs::Delivery, scope::Scope, views::ThreadQuery};
 use pyratite::IdentityId;
 
 struct Fixture {
@@ -431,4 +431,54 @@ async fn executor_recovers_and_closes_a_run_without_a_usable_key() {
     })
     .await
     .unwrap();
+}
+
+#[tokio::test]
+async fn message_worker_checks_presence_for_new_starts_and_replays_the_receipt() {
+    let (_dir, db, f, job) = setup().await;
+    let mut runner = Runner {
+        pool: &db,
+        job: &job,
+    };
+    let issue = f
+        .act(
+            &db,
+            json!({"action":"create_issue","department_id":f.d,"title":"check","body":""}),
+        )
+        .await;
+    let message = |id| {
+        call(
+            id,
+            "message_worker",
+            json!({"issue_id":issue.issue_id,"body":"확인"}),
+        )
+    };
+    assert!(
+        runner
+            .tool(message("1"))
+            .await
+            .unwrap()
+            .contains("machine_offline")
+    );
+    f.connect(&db, now_ms()).await;
+    let reply = runner.tool(message("1")).await.unwrap();
+    let start: Receipt = serde_json::from_str(&reply).unwrap();
+    assert_eq!(start.delivery, Some(Delivery::Prompt));
+    sqlx::query("UPDATE daemon SET connection_id=NULL")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(runner.tool(message("1")).await.unwrap(), reply);
+    let queued: Receipt = serde_json::from_str(&runner.tool(message("2")).await.unwrap()).unwrap();
+    assert_eq!(queued.delivery, Some(Delivery::Queued));
+    assert_eq!(start.run_id, queued.run_id);
+    recover(&db).await.unwrap();
+    let pending: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM agent_call WHERE state = 'pending' AND input_prefix = ?",
+    )
+    .bind("팀 (coordinator)\n")
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(pending, 2);
 }

@@ -132,6 +132,7 @@ fn resumed_home_receives_notices_and_the_current_question() {
     assert!(rules.contains("coordinator"));
     assert!(rules.contains("five issues"));
     assert!(rules.contains("start_issue"));
+    assert!(rules.contains("message_worker"));
     assert!(!rules.contains("request_review"));
     assert!(!rules.contains("Akaito-Agent:"));
     assert!(rules.contains("Never supply an actor identity or approval in Akaito tool arguments."));

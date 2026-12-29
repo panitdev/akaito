@@ -211,6 +211,11 @@ object_input! {
         StopRun {
             target_run_id: Uuid,
         },
+        MessageWorker {
+            issue_id: Uuid,
+            #[serde(deserialize_with = "message_body")]
+            body: String,
+        },
         RequestReview {
             issue_id: Uuid,
         },

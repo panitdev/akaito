@@ -72,7 +72,11 @@ async fn context(
         "SELECT r.repository_id, r.session_id, r.department_id, d.name AS department_name,
                 r.actor_id, a.name AS actor_name, s.runtime, s.conversation_id,
                 r.issue_id, r.worktree_id, i.number, i.title, i.body,
-                r.origin_message_id, origin.body AS prompt,
+                r.origin_message_id,
+                (SELECT origin.body FROM pending_run_input origin
+                 WHERE origin.workspace_id = r.workspace_id AND origin.id = r.origin_message_id
+                   AND origin.conversation_id = s.conversation_id AND origin.delivery_run_id = r.id
+                   AND origin.delivery = 'prompt' AND origin.initiated_by = r.initiated_by) AS prompt,
                 (SELECT m.body FROM message m
                  WHERE m.workspace_id = s.workspace_id AND m.conversation_id = s.conversation_id
                    AND m.kind = 'result' ORDER BY m.seq DESC LIMIT 1) AS last_result
@@ -81,10 +85,6 @@ async fn context(
          JOIN department d ON d.workspace_id = r.workspace_id AND d.id = r.department_id
          JOIN actor a ON a.workspace_id = r.workspace_id AND a.id = r.actor_id
          LEFT JOIN issue i ON i.workspace_id = r.workspace_id AND i.id = r.issue_id
-         LEFT JOIN message origin ON origin.workspace_id = r.workspace_id
-              AND origin.id = r.origin_message_id AND origin.conversation_id = s.conversation_id
-              AND origin.delivery_run_id = r.id AND origin.delivery = 'prompt'
-              AND origin.kind = 'comment' AND origin.run_id IS NULL AND origin.actor_id = r.initiated_by
          WHERE r.workspace_id = ? AND r.daemon_id = ? AND r.id = ? AND r.status = 'starting'",
     )
     .bind(workspace)

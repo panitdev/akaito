@@ -309,7 +309,12 @@ impl Scope {
             (Coordinator, Tool::StopRun { target_run_id }) => {
                 scope.target_run(*target_run_id).await?
             }
-            (Coordinator, Tool::StartIssue { issue_id } | Tool::SetStatus { issue_id, .. })
+            (
+                Coordinator,
+                Tool::StartIssue { issue_id }
+                | Tool::MessageWorker { issue_id, .. }
+                | Tool::SetStatus { issue_id, .. },
+            )
             | (Worker, Tool::RequestReview { issue_id })
             | (
                 Coordinator | Worker,
