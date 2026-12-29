@@ -16,7 +16,7 @@ import {
   statusLabel,
 } from "./labels";
 import type {
-  Actor,
+  AgentCall,
   Approval,
   DepartmentDetail,
   Issue,
@@ -66,6 +66,7 @@ type Index = Pick<
 >;
 type Waiting = IssuesPageProps["waiting"][number];
 type Bubble = Extract<TimelineItem, { type: "message" }>;
+type Exchange = Extract<TimelineItem, { type: "exchange" }>;
 type Event = Extract<TimelineItem, { type: "event" }>;
 
 // The caller owns the clock and the independently loaded histories.
@@ -82,11 +83,11 @@ type Options = {
   homes?: ReadonlyMap<string, DepartmentDetail>;
 };
 
-function person({ id, name, kind }: Actor): Person {
+function person({ id, name, kind }: Person): Person {
   return { id, name, kind };
 }
 
-function body(message: Message): TextPart[] {
+function body(message: Message | AgentCall): TextPart[] {
   return mentionParts(message.body, message.mentions).map((part) =>
     typeof part === "string"
       ? part
@@ -685,10 +686,129 @@ function liveText(run: Run | null | undefined, index: Index, lang: Lang) {
   );
 }
 
+function callStatus(state: AgentCall["state"], lang: Lang) {
+  if (state === "missed") return lang === "ko" ? "미전달" : "Missed call";
+  if (state === "pending")
+    return lang === "ko" ? "전달 대기 중" : "Pending delivery";
+}
+
+function exchangeSummary(calls: AgentCall[], people: Person[], lang: Lang) {
+  const ko = lang === "ko";
+  const [first, second, last] = calls;
+  const missed = calls.filter((c) => c.state === "missed");
+  if (missed.length) {
+    return missed
+      .map(
+        ({ sender, target, issue }) =>
+          `${callStatus("missed", lang)} · ${sender.name} → ${target?.name ?? (ko ? "배정된 작업자 없음" : "No worker assigned")} #${issue.number}`,
+      )
+      .join(" · ");
+  }
+  const names = people.map((p) => p.name).join(" · ");
+  if (calls.some((c) => c.state === "pending"))
+    return `${callStatus("pending", lang)} · ${names}`;
+
+  // The server links runs, not individual forwards. Use the sample wording
+  // only for a single question, a forward and optionally a reply to its asker.
+  const from = first.sender.name;
+  const to = first.target!.name;
+  if (!second)
+    return first.sender.kind === "worker"
+      ? ko
+        ? `${from}가 ${to}에게 물어봤어요`
+        : `${from} asked ${to}`
+      : ko
+        ? `${from}가 ${to}에게 메시지를 보냈어요`
+        : `${from} messaged ${to}`;
+  if (first.sender.kind === "worker" && second.sender.id === first.target!.id) {
+    if (calls.length === 2 && second.target?.id === first.sender.id)
+      return ko ? `${to}가 ${from}에게 답했어요` : `${to} answered ${from}`;
+    if (
+      second.target &&
+      second.target.id !== first.sender.id &&
+      (calls.length === 2 ||
+        (calls.length === 3 &&
+          last.sender.id === second.sender.id &&
+          last.target?.id === first.sender.id))
+    )
+      return ko
+        ? `${from}가 물어본 것을 ${to}가 ${second.target.name}에게 전했어요`
+        : `${to} passed ${from}’s question to ${second.target.name}`;
+  }
+  return names;
+}
+
+function roomTimeline(
+  items: (Bubble | Event)[],
+  calls: AgentCall[],
+  workspaceId: string,
+  departmentId: string,
+  lang: Lang,
+): TimelineItem[] {
+  if (!calls.length) return items;
+  const grouped = new Map<string, AgentCall[]>();
+  const messages = new Set<string>();
+  for (const call of calls) {
+    messages.add(call.message_id);
+    const group = grouped.get(call.exchange_id) ?? [];
+    group.push(call);
+    grouped.set(call.exchange_id, group);
+  }
+  const folds = [];
+  for (const [id, group] of grouped) {
+    const at = group[0].created_at;
+    const people = new Map<string, Person>();
+    const lines: Exchange["lines"] = [];
+    for (const call of group.reverse()) {
+      const { sender, target, issue } = call;
+      people.set(sender.id, person(sender));
+      // The summary still names the missed issue when there is no worker.
+      if (!target) continue;
+      people.set(target.id, person(target));
+      lines.push({
+        id: call.id,
+        from: person(sender),
+        to: person(target),
+        issue: {
+          id: issue.id,
+          number: issue.number,
+          title: issue.title,
+          href: href(workspaceId, {
+            kind: "issue",
+            departmentId,
+            issueId: issue.id,
+            view: "quick",
+          }),
+        },
+        body: body(call),
+      });
+    }
+    const participants = [...people.values()];
+    const item: Exchange = {
+      type: "exchange",
+      id: "exchange-" + id,
+      people: participants,
+      summary: exchangeSummary(group, participants, lang),
+      lines,
+    };
+    folds.push({ at, item });
+  }
+  // Keep insertion order within each fold and the existing transcript order.
+  folds.sort((a, b) => b.at - a.at);
+  const result: TimelineItem[] = [];
+  for (const item of items) {
+    if (item.type === "message" && messages.has(item.id)) continue;
+    while (folds.length && folds.at(-1)!.at < item.at)
+      result.push(folds.pop()!.item);
+    result.push(item);
+  }
+  return result.concat(folds.reverse().map((f) => f.item));
+}
+
 export function adaptRoom(
   index: Index,
   detail: DepartmentDetail,
-  options: Options & { currentId?: string },
+  options: Options & { currentId?: string; calls?: AgentCall[] },
 ) {
   const {
     department,
@@ -798,7 +918,7 @@ export function adaptRoom(
       problem: row.problem,
     });
   }
-  const items: TimelineItem[] = [];
+  const items: (Bubble | Event)[] = [];
   for (const row of transcript(
     department,
     thread,
@@ -917,7 +1037,13 @@ export function adaptRoom(
     place,
     settingsHref: href(workspaceId, { kind: "settings", departmentId }),
     backHref: href(workspaceId, { kind: "open" }),
-    items,
+    items: roomTimeline(
+      items,
+      options.calls ?? [],
+      workspaceId,
+      departmentId,
+      lang,
+    ),
     live:
       liveText(active, index, lang) ??
       issues.find((i) => i.status === "running")?.state ??
@@ -1036,7 +1162,21 @@ export function adaptIssue(
     } else {
       const { message, target } = row;
       const entry = bubble(message);
-      if (message.actor.kind === "human") {
+      const recipients = message.addressed_to;
+      if (recipients?.length) {
+        const statuses = [];
+        for (const { actor, state } of recipients) {
+          if (actor) entry.to.push(person(actor));
+          const label = callStatus(state, lang);
+          if (label)
+            statuses.push(
+              actor && recipients.length > 1
+                ? `${actor.name} · ${label}`
+                : label,
+            );
+        }
+        if (statuses.length) entry.delivery = statuses.join(" · ");
+      } else if (message.actor.kind === "human") {
         const recipients = new Map<string, Person>();
         for (const part of entry.body) {
           if (typeof part === "string") continue;

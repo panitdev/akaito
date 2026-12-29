@@ -1,7 +1,9 @@
 import type {
   Account,
   Actor,
+  AgentCall,
   Approval,
+  CallActor,
   Department,
   DepartmentDetail,
   IssueDetail,
@@ -538,7 +540,73 @@ export function sample() {
     code: "7KQ4-MX2P",
     expires_at: minutesAgo(-10),
   };
+  const calls = new Map<string, AgentCall[]>();
+  function exchange() {
+    function send(
+      detail: IssueDetail,
+      ask: boolean,
+      body: string,
+      ago: number,
+    ) {
+      const sender = ask ? detail.issue.worker! : backend.coordinator;
+      const { id, name } = ask ? backend.coordinator : detail.issue.worker!;
+      const target: CallActor = {
+        id,
+        name,
+        kind: ask ? "coordinator" : "worker",
+      };
+      const { issue, thread } = detail;
+      const row: Message = {
+        ...message(body, minutesAgo(ago), followup),
+        actor: sender,
+        run_id: ask ? issue.latest_run!.id : followup.id,
+        delivery: "none",
+        delivery_run_id: null,
+        addressed_to: [{ actor: target, state: "delivered" }],
+      };
+      thread.messages.items.push(row);
+      thread.activity.items.push({
+        ...reconnect.thread.activity.items.at(-1)!,
+        id: nextId(),
+        actor: sender,
+        issue_id: issue.id,
+        run_id: row.run_id,
+        action: "message_posted",
+        after: row.id,
+        created_at: row.created_at,
+      });
+      const call: AgentCall = {
+        id: row.id + "." + target.id,
+        exchange_id: followup.id,
+        message_id: row.id,
+        sender: {
+          id: sender.id,
+          name: sender.name,
+          kind: ask ? "worker" : "coordinator",
+        },
+        target,
+        issue: { id: issue.id, number: issue.number, title: issue.title },
+        body,
+        mentions: [],
+        created_at: row.created_at,
+        state: "delivered",
+      };
+      return call;
+    }
+    const question = send(
+      reconnect,
+      true,
+      "Can we reuse the request number?",
+      3,
+    );
+    const forward = send(claim, false, "Can you filter repeats?", 1.75);
+    const answer = send(reconnect, false, "Yes, keep the same number.", 1.5);
+    calls.set(backend.id, [answer, forward, question]);
+    return { question, forward, answer };
+  }
   return {
+    calls,
+    exchange,
     account,
     departments,
     issues,

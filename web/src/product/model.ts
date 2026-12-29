@@ -128,6 +128,24 @@ export type Run = {
 
 export type MessageKind = "comment" | "result" | "notice";
 export type Delivery = "none" | "prompt" | "queued" | "steer" | "delivered";
+export type CallActor = {
+  id: string;
+  name: string;
+  kind: "coordinator" | "worker";
+};
+export type CallState = "pending" | "delivered" | "missed";
+export type AgentCall = {
+  id: string;
+  message_id: string;
+  exchange_id: string;
+  sender: CallActor;
+  target: CallActor | null;
+  issue: Pick<Issue, "id" | "number" | "title">;
+  body: string;
+  mentions: Mention[];
+  state: CallState;
+  created_at: number;
+};
 export type Message = {
   id: string;
   actor: Actor;
@@ -142,6 +160,7 @@ export type Message = {
   source_worker_name?: string | null;
   delivery: Delivery | "missed" | "included";
   delivery_run_id: string | null;
+  addressed_to?: { actor: CallActor | null; state: CallState }[];
   mentions: Mention[];
   created_at: number;
 };

@@ -10,8 +10,15 @@ import { parseHash } from "../src/product/routes";
 import { ids, now, sample } from "./sample";
 
 function fixture() {
-  const { account, departments, issues, machines, events, approvals } =
-    sample();
+  const {
+    account,
+    departments,
+    issues,
+    machines,
+    events,
+    approvals,
+    exchange,
+  } = sample();
   const index = {
     workspace: account.workspaces[0],
     departments: departments.map((d) => d.department),
@@ -46,7 +53,15 @@ function fixture() {
     ),
   };
   const [, claim, work, , review] = issues;
-  return { index, options, home: departments[0], claim, work, review };
+  return {
+    index,
+    options,
+    home: departments[0],
+    claim,
+    work,
+    review,
+    exchange,
+  };
 }
 
 test("one grouping supplies the frame counts, filtered quick links and newest room change", () => {
@@ -528,5 +543,148 @@ test("room wake-ups, offline machines and provider failures use localized text",
   expect(adaptRoom(index, home, options).items[1]).toMatchObject({
     type: "event",
     kind: "started",
+  });
+});
+
+test("a room folds across issues at the newest call, in server insertion order", () => {
+  const { index, options, home, work, exchange } = fixture();
+  const { question, forward, answer } = exchange();
+  const calls = [answer, forward, question];
+  const [asker, lead, other] = [
+    question.sender,
+    forward.sender,
+    forward.target!,
+  ];
+  question.body = "🌐 @old can we retry?";
+  question.mentions = [
+    { start: 2, end: 6, kind: lead.kind, actor_id: lead.id, name: lead.name },
+  ];
+  forward.created_at = answer.created_at;
+  // A partial issue index cannot determine the source or the participants.
+  index.issues = [];
+  index.approvals = [];
+  home.thread.messages.items.push(work.thread.messages.items.at(-1)!);
+  const room = adaptRoom(index, home, { ...options, calls });
+  const [prompt, result, followup, reply, notice] = home.thread.messages.items;
+  const id = "exchange-" + answer.exchange_id;
+  expect(room.items.map((i) => i.id)).toEqual([
+    prompt.id,
+    result.id,
+    followup.id,
+    id,
+    reply.id,
+    notice.id,
+  ]);
+  const link = (issueId: string) =>
+    "#/" + index.workspace.id + "/home/" + ids.backend + "/issue/" + issueId;
+  expect(room.items[3]).toEqual({
+    id,
+    type: "exchange",
+    people: [asker, lead, other],
+    summary: "Backend passed Tansy’s question to Juniper",
+    lines: [
+      {
+        id: question.id,
+        from: asker,
+        to: lead,
+        issue: { ...question.issue, href: link(question.issue.id) },
+        body: ["🌐 ", { mention: lead }, " can we retry?"],
+      },
+      {
+        id: forward.id,
+        from: lead,
+        to: other,
+        issue: { ...forward.issue, href: link(forward.issue.id) },
+        body: [forward.body],
+      },
+      {
+        id: answer.id,
+        from: lead,
+        to: asker,
+        issue: { ...answer.issue, href: link(answer.issue.id) },
+        body: [answer.body],
+      },
+    ],
+  });
+  expect(
+    adaptRoom(index, home, { ...options, calls, lang: "ko" }).items[3],
+  ).toMatchObject({
+    summary: "Tansy가 물어본 것을 Backend가 Juniper에게 전했어요",
+  });
+  expect(calls.map((c) => c.id)).toEqual([answer.id, forward.id, question.id]);
+});
+
+test("separate runs stay separate and ambiguous exchanges do not claim a forward", () => {
+  const { index, options, home, exchange } = fixture();
+  const { question, forward, answer } = exchange();
+  const later = { ...answer, exchange_id: "later" };
+  const other = {
+    ...question,
+    id: "another",
+    sender: forward.target!,
+    issue: forward.issue,
+  };
+  const folds = (calls: (typeof question)[]) =>
+    adaptRoom(index, home, { ...options, calls }).items.filter(
+      (i) => i.type === "exchange",
+    );
+  expect(folds([later, forward, question]).map((i) => i.summary)).toEqual([
+    "Backend passed Tansy’s question to Juniper",
+    "Backend messaged Tansy",
+  ]);
+  expect(folds([answer, question])[0].summary).toBe("Backend answered Tansy");
+  expect(folds([answer, other, question])[0].summary).toBe(
+    "Tansy · Backend · Juniper",
+  );
+  expect(
+    folds([{ ...forward, target: null, state: "missed" }])[0],
+  ).toMatchObject({
+    people: [forward.sender],
+    summary: "Missed call · Backend → No worker assigned #14",
+  });
+});
+
+test("log and quick view show actual recipients, even when mentions and the current worker differ", () => {
+  const { index, options, work, exchange } = fixture();
+  const { question, forward, answer } = exchange();
+  const reply = work.thread.messages.items.at(-1)!;
+  reply.body = "@Juniper can help.";
+  reply.mentions = [
+    {
+      start: 0,
+      end: 8,
+      name: "Juniper",
+      actor_id: forward.target!.id,
+      kind: "worker",
+    },
+  ];
+  work.issue.worker = null;
+  const { log, quick } = adaptIssue(index, work, options);
+  for (const pane of [log, quick]) {
+    expect(pane.items.filter((i) => i.type === "exchange")).toHaveLength(0);
+    const rows = pane.items.filter((i) =>
+      [question.message_id, answer.message_id].includes(i.id),
+    );
+    expect(rows).toMatchObject([
+      { from: question.sender, to: [question.target] },
+      { from: answer.sender, to: [answer.target] },
+    ]);
+    expect(rows[1]).not.toHaveProperty("delivery");
+  }
+  reply.addressed_to = [
+    { actor: answer.target, state: "pending" },
+    { actor: forward.target, state: "missed" },
+  ];
+  expect(adaptIssue(index, work, options).log.items.at(-1)).toMatchObject({
+    to: [answer.target, forward.target],
+    delivery: "Tansy · Pending delivery · Juniper · Missed call",
+  });
+  reply.addressed_to = [{ actor: null, state: "missed" }];
+  expect(
+    adaptIssue(index, work, { ...options, lang: "ko" }).log.items.at(-1),
+  ).toMatchObject({ to: [], delivery: "미전달" });
+  delete reply.addressed_to;
+  expect(adaptIssue(index, work, options).log.items.at(-1)).toMatchObject({
+    to: [],
   });
 });

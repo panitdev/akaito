@@ -230,6 +230,12 @@ export class Scene {
       return this.list(records.sort(byDate), before);
     }
     if (id && uuid.test(id) && !extra.length) {
+      if (resource === "departments" && child === "calls") {
+        query(params, "before");
+        if (!departments.some((d) => d.department.id === id))
+          throw new MissingRecord();
+        return this.list(this.data.calls.get(id) ?? [], before);
+      }
       if (resource === "departments" && child === undefined) {
         const detail = departments.find((d) => d.department.id === id);
         if (!detail) throw new MissingRecord();

@@ -1,8 +1,11 @@
 import type {
   Activity,
   Actor,
+  AgentCall,
   Approval,
   ApprovalQuery,
+  CallActor,
+  CallState,
   Decision,
   Department,
   DepartmentDetail,
@@ -99,7 +102,7 @@ function page<T extends { id: string }>(
     items.every((item) => item.id !== before && check(item)) &&
     new Set(items.map((item) => item.id)).size === items.length &&
     (next_before === null ||
-      (id(next_before) && next_before === items.at(ascending ? 0 : -1)?.id))
+      (label(next_before) && next_before === items.at(ascending ? 0 : -1)?.id))
   );
 }
 
@@ -249,22 +252,8 @@ function issue(i: Issue, owner: string) {
   );
 }
 
-function message(m: Message, departmentId: string, owner: string) {
-  if (
-    !attributed(m, m.actor, departmentId, owner) ||
-    !optionalId(m.run_id) ||
-    !text(m.body) ||
-    !["comment", "result", "notice"].includes(m.kind) ||
-    (m.stream !== undefined && m.stream !== "log" && m.stream !== "comments") ||
-    !optionalId(m.linked_issue_id) ||
-    !optionalId(m.source_run_id) ||
-    (m.source_status != null && !runStates.includes(m.source_status)) ||
-    (m.source_worker_name != null && !text(m.source_worker_name)) ||
-    ![...deliveries, "included", "missed"].includes(m.delivery) ||
-    !optionalId(m.delivery_run_id) ||
-    !Array.isArray(m.mentions) ||
-    m.mentions.length > 64
-  )
+function messageBody(m: Message | AgentCall) {
+  if (!text(m.body) || !Array.isArray(m.mentions) || m.mentions.length > 64)
     return false;
   if (!m.mentions.length) return true;
   const body = Array.from(m.body);
@@ -279,6 +268,63 @@ function message(m: Message, departmentId: string, owner: string) {
       ["department", "coordinator", "worker"].includes(kind) &&
       id(actor_id) &&
       label(name),
+  );
+}
+
+function callActor(a: CallActor, owner: string) {
+  return (
+    id(a.id) &&
+    a.id !== owner &&
+    label(a.name) &&
+    (a.kind === "coordinator" || a.kind === "worker")
+  );
+}
+
+function recipient(target: CallActor | null, state: CallState, owner: string) {
+  if (target === null) return state === "missed";
+  return (
+    callActor(target, owner) &&
+    ["pending", "delivered", "missed"].includes(state)
+  );
+}
+
+function call(c: AgentCall, owner: string) {
+  return (
+    label(c.id) &&
+    id(c.message_id) &&
+    id(c.exchange_id) &&
+    callActor(c.sender, owner) &&
+    recipient(c.target, c.state, owner) &&
+    (c.target === null
+      ? c.sender.kind === "coordinator"
+      : c.target.kind !== c.sender.kind && c.target.id !== c.sender.id) &&
+    id(c.issue.id) &&
+    integer(c.issue.number) &&
+    c.issue.number > 0 &&
+    label(c.issue.title) &&
+    integer(c.created_at) &&
+    messageBody(c)
+  );
+}
+
+function message(m: Message, departmentId: string, owner: string) {
+  return (
+    attributed(m, m.actor, departmentId, owner) &&
+    optionalId(m.run_id) &&
+    messageBody(m) &&
+    ["comment", "result", "notice"].includes(m.kind) &&
+    (m.stream === undefined || m.stream === "log" || m.stream === "comments") &&
+    optionalId(m.linked_issue_id) &&
+    optionalId(m.source_run_id) &&
+    (m.source_status == null || runStates.includes(m.source_status)) &&
+    (m.source_worker_name == null || text(m.source_worker_name)) &&
+    [...deliveries, "included", "missed"].includes(m.delivery) &&
+    optionalId(m.delivery_run_id) &&
+    (m.addressed_to === undefined ||
+      (Array.isArray(m.addressed_to) &&
+        m.addressed_to.every(({ actor, state }) =>
+          recipient(actor, state, owner),
+        )))
   );
 }
 
@@ -735,6 +781,21 @@ export function createClient({
               (q.run_id ? a.run_id === q.run_id : a.decision === null),
             q.before,
           ),
+        signal,
+      );
+    },
+    calls(
+      departmentId: string,
+      { before }: PageQuery = {},
+      signal?: AbortSignal,
+    ) {
+      // Call IDs are opaque delivery cursors, unlike the UUIDs in query().
+      if (before !== undefined && !label(before))
+        throw new RequestError("invalid_input");
+      const params = before ? "?" + new URLSearchParams({ before }) : "";
+      return request<Page<AgentCall>>(
+        "/departments/" + pathId(departmentId) + "/calls" + params,
+        (data) => page(data, (c) => call(c, actorId), before),
         signal,
       );
     },

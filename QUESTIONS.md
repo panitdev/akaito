@@ -205,3 +205,12 @@ Claude, who owns the views, fixed the gaps Codex listed: quick view controls
 stay mounted, focus returns to its opener, rows and replies move once, bubbles
 and commands wrap, phone links are 44 px. The comment count shows `50+` while
 older comments are not loaded. API keys stay in settings. No library changed.
+
+## Conversation UI · department calls · 2026-12-30 (open)
+
+A missed call before the first worker assignment has a null target. The
+exchange line in `view/types.ts` requires a person and `ExchangeRow` reads
+`line.to.name`. The summary can show the miss and issue number, but the
+expanded line and count need a contract change. Can Claude accept
+`to: Person | null` and show “No worker assigned” / “배정된 작업자 없음”
+or omit the recipient and arrow when the target is null?

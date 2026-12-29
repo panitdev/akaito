@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { createClient } from "../src/product/client";
 import type { Approval, HumanAction } from "../src/product/model";
-import { readIndex, readProgress } from "../src/product/queries";
+import { readCalls, readIndex, readProgress } from "../src/product/queries";
+import { sample } from "./sample";
 
 const uuid = (n: number) =>
   "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
@@ -421,4 +422,133 @@ test("a disappearing inbox cursor discards the stale count and rereads the head 
   expect(reads).toBe(3);
   expect(index.partial.approvals).toBe(false);
   expect(index.approvals).toEqual([]);
+});
+
+test("department calls preserve opaque cursors, including separate deliveries of one message", async () => {
+  const { answer, forward } = sample().exchange();
+  const head = { ...answer, id: "delivery.a+/b?&" };
+  const other = { ...forward, message_id: head.message_id };
+  const { client, calls } = fixture((url) => {
+    expect(url.pathname).toBe(prefix + "/departments/" + department + "/calls");
+    const before = url.searchParams.get("before");
+    if (before === null)
+      return Response.json({ items: [head], next_before: head.id });
+    expect([...url.searchParams]).toEqual([["before", head.id]]);
+    return Response.json({ items: [other], next_before: null });
+  });
+  expect(() => client.calls("../")).toThrow("invalid_input");
+  expect(() => client.calls(department, { before: "" })).toThrow(
+    "invalid_input",
+  );
+  const load = (before?: string) => client.calls(department, { before });
+  const first = await readCalls(load, null, false);
+  expect(first?.items).toEqual([head]);
+  const both = await readCalls(load, first, true);
+  expect(both).toEqual({
+    items: [head, other],
+    next_before: null,
+    oldest: other.id,
+  });
+  expect(await readCalls(load, both, false)).toEqual(both);
+  expect(calls).toHaveLength(4);
+  for (const { options } of calls)
+    expect(options).toMatchObject({
+      method: "GET",
+      cache: "no-store",
+      credentials: "same-origin",
+    });
+});
+
+test("validate call identities, state, source, mention ranges and page boundaries", async () => {
+  const { answer } = sample().exchange();
+  const unassigned = { ...answer, target: null, state: "missed" };
+  const valid = { items: [unassigned], next_before: null };
+  const { client } = fixture(() => Response.json(valid));
+  expect(await client.calls(department)).toEqual(valid);
+  for (const page of [
+    ...[
+      { id: "" },
+      { message_id: 3 },
+      { exchange_id: "not-a-run" },
+      { sender: { ...answer.sender, kind: "human" } },
+      { target: answer.sender },
+      { target: null },
+      { target: { ...answer.target, id: actorId } },
+      { state: "queued" },
+      { issue: { ...answer.issue, number: 0 } },
+      { created_at: -1 },
+      {
+        mentions: [
+          { start: 0, end: 1, kind: "worker", name: "Tansy", actor_id: worker },
+        ],
+      },
+    ].map((patch) => ({ items: [{ ...answer, ...patch }], next_before: null })),
+    { items: [answer, answer], next_before: null },
+    { items: [answer], next_before: "wrong cursor" },
+    { items: [], next_before: answer.id },
+  ]) {
+    const { client } = fixture(() => Response.json(page));
+    await expect(client.calls(department)).rejects.toThrow("internal");
+  }
+});
+
+test("validate optional addressed_to and distinguish an unassigned miss from a missing actor", async () => {
+  const data = sample();
+  const { answer } = data.exchange();
+  const detail = data.issues[2];
+  const { issue } = detail;
+  const row = detail.thread.messages.items.at(-1)!;
+  const read = (addressed_to: unknown) => {
+    const messages = { items: [{ ...row, addressed_to }], next_before: null };
+    const { scope } = fixture(() =>
+      Response.json({ ...detail, thread: { ...detail.thread, messages } }),
+    );
+    const reader = createClient({
+      ...scope,
+      actorId: data.account.workspaces[0].actor_id,
+    });
+    return reader.issue(issue.department_id, issue.id);
+  };
+  for (const value of [
+    undefined,
+    [{ actor: null, state: "missed" }],
+    [{ actor: answer.target, state: "pending" }],
+  ])
+    await expect(read(value)).resolves.toMatchObject({ issue });
+  for (const value of [
+    null,
+    {},
+    [{ actor: null, state: "pending" }],
+    [{ state: "missed" }],
+    [{ actor: answer.target, state: "unknown" }],
+  ])
+    await expect(read(value)).rejects.toThrow("internal");
+});
+
+test("new calls keep the requested history visible without pulling in another page for every arrival", async () => {
+  const { answer } = sample().exchange();
+  const rows = Array.from({ length: 12 }, (_, n) => ({
+    ...answer,
+    id: String(n),
+  }));
+  let head = 2;
+  const reads: (string | undefined)[] = [];
+  async function load(before?: string) {
+    reads.push(before);
+    const start = before ? Number(before) + 1 : head;
+    const items = rows.slice(start, start + 3);
+    return { items, next_before: items.at(-1)!.id };
+  }
+  let history = await readCalls(load, null, false);
+  history = await readCalls(load, history, true);
+  expect(reads.splice(0)).toEqual([undefined, "4"]);
+  head--;
+  history = await readCalls(load, history, false);
+  expect(reads.splice(0)).toEqual([undefined, "3", "6"]);
+  head--;
+  rows[7] = { ...rows[7], state: "missed" };
+  history = await readCalls(load, history, false);
+  expect(reads).toEqual([undefined, "2", "5"]);
+  expect(history?.items[7]).toMatchObject({ id: "7", state: "missed" });
+  expect(history?.next_before).toBe("8");
 });

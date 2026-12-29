@@ -1,6 +1,7 @@
 import { RequestError, type Client } from "./client";
 import { awaitingResponse } from "./labels";
 import type {
+  AgentCall,
   Approval,
   DepartmentDetail,
   IssueDetail,
@@ -112,6 +113,54 @@ function prepend<T extends { id: string }>(previous: Page<T>, older: Page<T>) {
 
 const streams = ["messages", "attempts", "activity"] as const;
 export const threadLimit = 300;
+
+export type CallHistory = Page<AgentCall> & { oldest?: string };
+
+export async function readCalls(
+  load: (before?: string) => Promise<Page<AgentCall>>,
+  previous: CallHistory | null,
+  older: boolean,
+): Promise<CallHistory | null> {
+  // An older server has no calls route. A 404 for a cursor is still an error.
+  let page;
+  try {
+    page = older && previous ? previous : await load();
+  } catch (error) {
+    if (
+      !previous &&
+      error instanceof RequestError &&
+      error.code === "not_found"
+    )
+      return null;
+    throw error;
+  }
+  const items = [...page.items];
+  const seen = new Set(items.map((c) => c.id));
+  // Refresh through the oldest requested delivery. Keep that boundary fixed
+  // so a new arrival doesn't pull in another full page on every poll.
+  const oldest = previous?.oldest;
+  for (
+    let n = 1;
+    page.next_before && n < 6 && items.length < threadLimit;
+    n++
+  ) {
+    if (!older && (!oldest || seen.has(oldest))) break;
+    page = await load(page.next_before);
+    if (items.length + page.items.length > threadLimit)
+      throw new RequestError("limit");
+    for (const item of page.items) {
+      if (seen.has(item.id)) throw new RequestError("internal");
+      seen.add(item.id);
+      items.push(item);
+    }
+    if (older) break;
+  }
+  return {
+    items,
+    next_before: page.next_before,
+    oldest: !older && oldest && seen.has(oldest) ? oldest : items.at(-1)?.id,
+  };
+}
 
 export async function readThread<T extends IssueDetail | DepartmentDetail>(
   load: (query: ThreadQuery) => Promise<T>,

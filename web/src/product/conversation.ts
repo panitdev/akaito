@@ -5,23 +5,22 @@ import {
   useEarlierApprovals,
   useRun,
   useWorkspace,
-  type useDepartment,
 } from "./data";
 import { approvalState, awaitingResponse, matchesRun } from "./labels";
-import type { Approval, Run, Thread } from "./model";
+import type { Approval, Page, Run, Thread } from "./model";
 import { threadLimit } from "./queries";
 import { t } from "./view/parts";
 import type { Load, Reply } from "./view/types";
 
-export function earlier(
-  detail: Pick<ReturnType<typeof useDepartment>, "loadingOlder" | "older">,
-  thread: Thread,
-  keys: (keyof Thread)[],
+export function earlier<K extends keyof Thread | "calls">(
+  detail: { loadingOlder: string | null; older: (key: K) => void },
+  thread: Record<K, Page<unknown> | null>,
+  keys: K[],
   comments = false,
-): Load["earlier"] {
+): NonNullable<Load["earlier"]> {
   return keys.flatMap((id) => {
     const page = thread[id];
-    if (!page.next_before) return [];
+    if (!page?.next_before) return [];
     const full = page.items.length >= threadLimit;
     const label = {
       messages: comments
@@ -29,6 +28,7 @@ export function earlier(
         : t("Earlier messages", "이전 메시지"),
       attempts: t("Earlier runs", "이전 실행"),
       activity: t("Earlier activity", "이전 활동"),
+      calls: t("Earlier calls", "이전 호출"),
     }[id];
     return [
       {
