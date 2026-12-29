@@ -10,50 +10,12 @@ import {
 import { Problem } from "../feedback";
 import { language } from "../text";
 import { useAction } from "./data";
-import { endedDelivery, roleLabel } from "./labels";
-import type {
-  Actor,
-  Department,
-  Issue,
-  MachineStatus,
-  Message,
-  Run,
-} from "./model";
+import { roleLabel } from "./labels";
+import type { Actor, Department, Issue, MachineStatus } from "./model";
 import { ActorMark } from "./shared";
 
 const ko = language === "ko";
 const t = (en: string, kr: string) => (ko ? kr : en);
-
-export function deliveryLabel(
-  message: Message,
-  current: Run | null,
-  canSteer: boolean | null,
-) {
-  if (message.actor.kind !== "human") return null;
-  if (message.delivery === "none") return t("Comment only", "댓글로만 저장됨");
-  if (message.delivery === "included" || message.delivery === "missed")
-    return endedDelivery(message.delivery);
-  if (message.delivery === "delivered") return t("Delivered", "전달됨");
-  if (
-    !current ||
-    current.id !== message.delivery_run_id ||
-    current.ended_at !== null ||
-    current.status === "unknown" ||
-    current.status === "canceling"
-  ) {
-    return t("Delivery unconfirmed", "전달 여부 미확인");
-  }
-  switch (message.delivery) {
-    case "steer":
-      return t("Sending now · unconfirmed", "지금 전달 중 · 미확인");
-    case "prompt":
-      return t("Prompt · unconfirmed", "요청 · 전달 미확인");
-    case "queued":
-      return canSteer === false
-        ? t("Queued for the next turn", "다음 턴에 전달 대기 중")
-        : t("Queued for delivery", "전달 대기 중");
-  }
-}
 
 function hint(
   issue: Issue,

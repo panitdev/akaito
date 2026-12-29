@@ -132,6 +132,7 @@ export type Message = {
   run_id: string | null;
   initiated_by: Actor;
   kind: MessageKind;
+  stream?: "comments" | "log";
   body: string;
   linked_issue_id: string | null;
   source_run_id: string | null;
