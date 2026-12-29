@@ -9,7 +9,7 @@ publish = false
 
 [dependencies]
 async-io = "2"
-charlotte-gpui = { git = "https://github.com/panitdev/charlotte-gpui", rev = "06f49626b1897ec9ef419d2b103d3865452ce4e1", features = ["labs"] }
+charlotte-gpui = { git = "https://github.com/panitdev/charlotte-gpui", rev = "2973ff777eabc5b5af451ae2cc1e56ddd10c90da", features = ["labs"] }
 futures-lite = "2"
 gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["wayland", "x11"] }
