@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use sqlx::{QueryBuilder, Row, Sqlite, sqlite::SqliteRow};
+use sqlx::{Row, sqlite::SqliteRow};
 use uuid::Uuid;
 
 use super::{
@@ -22,7 +22,15 @@ impl Scope {
         let mut messages = self
             .messages(conversation, query.stream, query.messages_before)
             .await?;
-        self.load_mentions(&mut messages.items).await?;
+        if !messages.items.is_empty() {
+            let ids: Vec<_> = messages.items.iter().map(|m| m.id.as_str()).collect();
+            let mut mentions = self.mentions(&ids).await?;
+            let mut recipients = self.recipients(&ids).await?;
+            for message in &mut messages.items {
+                message.mentions = mentions.remove(&message.id).unwrap_or_default();
+                message.addressed_to = recipients.remove(&message.id).unwrap_or_default();
+            }
+        }
         let mut attempts = self
             .attempts(conversation, issue, query.attempts_before)
             .await?;
@@ -115,35 +123,28 @@ impl Scope {
         Ok(page(rows, message)?)
     }
 
-    async fn load_mentions(&mut self, messages: &mut [MessageView]) -> Result<(), ErrorCode> {
-        if messages.is_empty() {
-            return Ok(());
-        }
-        let mut mentions: HashMap<_, _> = messages
-            .iter_mut()
-            .map(|m| (m.id.as_str(), &mut m.mentions))
-            .collect();
-        let mut query = QueryBuilder::<Sqlite>::new(
+    pub(super) async fn mentions(
+        &mut self,
+        ids: &[&str],
+    ) -> Result<HashMap<String, Vec<MentionView>>, ErrorCode> {
+        let rows = sqlx::query(
             "SELECT m.message_id, m.start, m.end, m.kind, m.actor_id,
                     CASE WHEN m.kind = 'department' THEN d.name ELSE a.name END AS name
              FROM message_mention m
              JOIN actor a ON a.workspace_id = m.workspace_id AND a.id = m.actor_id
              JOIN department d ON d.workspace_id = a.workspace_id AND d.id = a.department_id
-             WHERE m.workspace_id = ",
-        );
-        query
-            .push_bind(&self.workspace_id)
-            .push(" AND m.message_id IN (");
-        let mut ids = query.separated(", ");
-        for id in mentions.keys() {
-            ids.push_bind(*id);
-        }
-        query.push(") ORDER BY m.message_id, m.start");
-        for row in query.build().fetch_all(&mut *self.tx).await? {
-            let id: &str = row.try_get("message_id")?;
+             WHERE m.workspace_id = ? AND m.message_id IN (SELECT value FROM json_each(?))
+             ORDER BY m.message_id, m.start",
+        )
+        .bind(&self.workspace_id)
+        .bind(serde_json::to_string(ids).map_err(|_| ErrorCode::Internal)?)
+        .fetch_all(&mut *self.tx)
+        .await?;
+        let mut mentions: HashMap<String, Vec<MentionView>> = HashMap::new();
+        for row in rows {
             mentions
-                .get_mut(id)
-                .ok_or(ErrorCode::Internal)?
+                .entry(row.try_get("message_id")?)
+                .or_default()
                 .push(MentionView {
                     start: row.try_get("start")?,
                     end: row.try_get("end")?,
@@ -152,7 +153,7 @@ impl Scope {
                     name: row.try_get("name")?,
                 });
         }
-        Ok(())
+        Ok(mentions)
     }
 
     async fn attempts(
@@ -257,6 +258,7 @@ fn message(row: &SqliteRow) -> sqlx::Result<MessageView> {
         delivery: row.try_get("delivery")?,
         delivery_run_id: row.try_get("delivery_run_id")?,
         mentions: Vec::new(),
+        addressed_to: Vec::new(),
         created_at: row.try_get("created_at")?,
     })
 }

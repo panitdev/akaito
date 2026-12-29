@@ -230,12 +230,14 @@ async fn product_reads_writes_and_replay_check_the_owner_workspace_and_target() 
         "departments".to_owned(),
         "issues".to_owned(),
         format!("departments/{}", local.id),
+        format!("departments/{}/calls", local.id),
         format!("issues/{}", local.issue),
     ] {
         reject(&app, request(&ws.path(&path), &jun, None), 404, "not_found").await;
     }
     for path in [
         format!("departments/{}", foreign.id),
+        format!("departments/{}/calls", foreign.id),
         format!("issues/{}", foreign.issue),
         format!("departments?before={}", foreign.id),
         format!("issues?department_id={}", foreign.id),
@@ -266,6 +268,8 @@ async fn product_reads_writes_and_replay_check_the_owner_workspace_and_target() 
     }
     for path in [
         "departments?actor_id=forged".to_owned(),
+        format!("departments/{}/calls?before=x", local.id),
+        format!("departments/{}/calls?actor_id=forged", local.id),
         format!("issues?before={0}&before={0}", local.issue),
         format!("issues/{}?activity_before=x", local.issue),
     ] {
@@ -321,6 +325,91 @@ async fn product_reads_writes_and_replay_check_the_owner_workspace_and_target() 
         json!({"action":"stop_run","target_run_id":local.worker_run}),
     );
     assert_eq!(submit(&app, same).await, stop);
+}
+
+#[tokio::test]
+async fn calls_and_issue_messages_refresh_together_without_replaying_delivery() {
+    let root = tempdir().unwrap();
+    let (app, pool, cookie, ws) = setup(root.path()).await;
+    let team = Team::create(&pool, &ws, 1).await;
+    let other = Team::create(&pool, &ws, 2).await;
+    let calls = ws.path(&format!("departments/{}/calls", team.id));
+    let sibling = ws.path(&format!("departments/{}/calls", other.id));
+    let log = ws.path(&format!("issues/{}?stream=log", team.issue));
+    let empty = json!({"items":[], "next_before":null});
+    send(&app, request(&calls, "", None), 401).await;
+    let body = "🦉 @Tansy 확인";
+    let note = json!({"action":"thread_comment","issue_id":team.issue,"body":body});
+    submit(&app, ws.action(&cookie, Uuid::new_v4(), note)).await;
+    let plain = get(&app, &log, &cookie).await["thread"]["messages"]["items"][0].clone();
+    assert!(plain.get("addressed_to").is_none());
+    assert_eq!(get(&app, &calls, &cookie).await, empty);
+
+    let key = Uuid::new_v4();
+    let call = || {
+        tool(
+            &pool,
+            &team.coordinator,
+            key,
+            json!({"tool":"message_worker","issue_id":team.issue,"body":body}),
+        )
+    };
+    let receipt = call().await.unwrap();
+    assert_eq!(receipt["delivery"], "queued");
+    let target = json!({"id":team.worker_id,"kind":"worker","name":"Tansy"});
+    let page = get(&app, &calls, &cookie).await;
+    let id = page["items"][0]["id"].as_str().unwrap();
+    assert_eq!(get(&app, &sibling, &cookie).await, empty);
+    assert_eq!(
+        get(&app, &format!("{calls}?before={id}"), &cookie).await,
+        empty
+    );
+    reject(
+        &app,
+        request(&format!("{sibling}?before={id}"), &cookie, None),
+        404,
+        "not_found",
+    )
+    .await;
+
+    for state in ["pending", "missed"] {
+        if state == "missed" {
+            let stop = json!({"action":"stop_run","target_run_id":team.worker_run});
+            submit(&app, ws.action(&cookie, Uuid::new_v4(), stop)).await;
+        }
+        assert_eq!(call().await.unwrap(), receipt);
+        let detail = get(&app, &log, &cookie).await;
+        let messages = items(&detail["thread"]["messages"]);
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0], plain);
+        let message = &messages[1];
+        assert_eq!(message["id"], receipt["message_id"]);
+        assert_eq!(message["delivery"], "none");
+        assert_eq!(message["delivery_run_id"], Value::Null);
+        assert_eq!(
+            message["addressed_to"],
+            json!([{"actor":target,"state":state}])
+        );
+        assert_eq!(
+            message["mentions"],
+            json!([{
+                "start":2,"end":8,"actor_id":team.worker_id,"kind":"worker","name":"Tansy"
+            }])
+        );
+        assert_eq!(
+            get(&app, &calls, &cookie).await,
+            json!({
+                "items":[{
+                    "id":id, "message_id":message["id"], "exchange_id":team.coordinator_run,
+                    "sender":{"id":team.coordinator_id,"kind":"coordinator","name":"개발1"},
+                    "target":target, "issue":{"id":team.issue,"number":1,"title":"Fix"},
+                    "body":body, "mentions":message["mentions"], "state":state,
+                    "created_at":message["created_at"]
+                }],
+                "next_before":null
+            })
+        );
+    }
 }
 
 #[tokio::test]

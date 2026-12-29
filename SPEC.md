@@ -89,6 +89,7 @@ Every business table has `workspace_id`. Use composite foreign keys so that rows
 ### Department chat
 - Each department has a persistent home conversation with its coordinator.
 - The coordinator stays available while issues run: its home session and issue runs are separate sessions.
+- The owner can read the department's calls, newest first. The room folds calls from one coordinator run into one exchange at the time of its newest call. Each line keeps its source issue. Reading calls adds no home messages and gives workers no access to the room.
 - The coordinator can answer directly, or open and start issues without asking first **[default]**. A department has a limit on concurrent runs (default 2); more are queued.
 
 ### Issues
@@ -101,6 +102,7 @@ Every business table has `workspace_id`. Use composite foreign keys so that rows
 - A human `thread_comment` saves a message in the selected stream (default `log`) without starting or delivering work, even with a mention. Both streams contribute to recent issue history.
 - A coordinator on the server or machine can use `message_worker` to send input to its department's issue worker. The server saves the message in `log` and tracks delivery separately in `agent_call`. It starts an idle issue through the same Start path, with the coordinator run as parent and the original human as `initiated_by`. An active worker receives the call in order with human input, by steering when possible or on the next turn.
 - The server prefixes the input with the sender's name and role. The stored message keeps the original body. A call stays `pending` until the initial turn starts or the daemon acknowledges the follow-up, then becomes `delivered`. Stopping, ending or losing ownership of the target run marks remaining calls `missed`. Calls to stopping or unknown runs are saved as missed and never restart them.
+- Messages with calls show each recipient and its current state in `addressed_to`. A missed call before the first assignment has a null recipient. Messages without calls omit the field. A mention alone creates no call record.
 - Stop requests cancellation. The UI shows "stopping" until the daemon confirms.
 - When a run ends, its result is posted as a message by the worker, and a linked notice appears in the home conversation. The notice does not start a model turn. The coordinator sees it on its next turn **[default]**. The one exception is a machine wake-up that a server coordinator asked for (see below).
 - Progress is shown as an expandable run, not as many comments.

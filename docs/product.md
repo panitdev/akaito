@@ -162,6 +162,8 @@ the remaining calls `missed`. A late acknowledgement cannot reopen them.
   `messages_before`, `attempts_before` or `activity_before` to go back in
   each stream. Each page shows the newest matching rows in ascending
   insertion order within that stream.
+- [`GET /departments/{id}/calls`](#department-calls) returns a separate
+  page of calls for the room. It accepts `before`.
 - Every item in `thread.messages.items` has a `stream` of `comments` or
   `log`, independent of its `kind`. All pre-upgrade messages, home messages
   and results are in `log`. Omit `stream` to read the combined history.
@@ -188,6 +190,70 @@ Escape quotes and backslashes inside the quoted name with a backslash.
 Comments and chats can contain up to 64 resolved mentions. In a runtime
 result, further mentions remain ordinary text. The server limits a result
 to 16,384 scalars, marking truncation with an ellipsis.
+
+### Department calls
+
+`GET /departments/{id}/calls` is an owner read. Agents have no access to
+this list. Each item describes one delivery in the department, newest
+insertion first. The issue comes from the message's conversation. The
+body and mention ranges match the stored message. Here is a complete page
+for a department with one call.
+
+```json
+{
+  "items": [
+    {
+      "id": "47a52cb6-fa40-42ac-8690-f374a304c487.f815dc33-f663-4a30-a38d-3dfac81bd671",
+      "message_id": "47a52cb6-fa40-42ac-8690-f374a304c487",
+      "exchange_id": "01b7d1ea-6f1d-4bfc-9588-e008825f2d70",
+      "sender": {
+        "id": "89e80e2c-4ac6-416b-b0d0-e70254a2a65d",
+        "name": "Backend",
+        "kind": "coordinator"
+      },
+      "target": {
+        "id": "f815dc33-f663-4a30-a38d-3dfac81bd671",
+        "name": "Juniper",
+        "kind": "worker"
+      },
+      "issue": {
+        "id": "79938bf2-3280-4cdb-a342-bac36ffabb7a",
+        "number": 12,
+        "title": "Check reconnects"
+      },
+      "body": "Run the tests",
+      "mentions": [],
+      "state": "pending",
+      "created_at": 1798588800000
+    }
+  ],
+  "next_before": null
+}
+```
+
+Treat the call `id` as an opaque string. It identifies a message and its
+target, so two deliveries of one message can fall on different pages.
+Supply the last page's `next_before` as `before` for the same department.
+A cursor from another department or workspace returns 404. An empty
+department returns `{"items":[],"next_before":null}`.
+
+Fold rows with the same `exchange_id` across pages and issues. Only
+`message_worker` creates calls today. Its key is the coordinator's caller
+run ID. The read also supports a future worker question by using the
+target coordinator run ID, so the question and any forwards share a key.
+Human senders and calls without a coordinator run use the message ID.
+Place the fold at the newest call's `created_at` in the home conversation.
+Expand in insertion order with each line's issue number. The fold adds
+no message to the home thread.
+
+Each [message with calls](api.md#department-calls) includes one
+`{actor, state}` entry per delivery in `addressed_to`. The actor matches
+the call's `target`. Both are null if a limit blocked delivery before a
+worker was assigned. State is `pending`, `delivered` or `missed`. A
+message without calls omits `addressed_to`, even if it has mentions.
+On refresh, the message and call views both read the latest state.
+Replaying the tool returns the original receipt without adding a row
+or changing the call's time.
 
 ## Starting work
 

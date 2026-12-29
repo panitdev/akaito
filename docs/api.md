@@ -19,7 +19,8 @@ Missing or revoked sessions and missing CSRF headers return `401`.
 If Pyratite is unreachable during verification, the API returns `503`. Keep
 the session and retry later. Remote requests time out after five seconds.
 Cached bearer tokens can remain valid for up to five seconds after logout.
-Identifiers in responses are UUID strings.
+Identifiers in responses are UUID strings except for the opaque call
+IDs described below.
 
 ## GET /api/session
 
@@ -114,3 +115,37 @@ This tool is unavailable through `POST /actions`. Its messages identify the
 coordinator and caller run. Their `delivery` and `delivery_run_id` fields
 remain `none` and null because the server tracks calls separately.
 An agent's mention in a comment never sends input.
+
+## Department calls
+
+Messages with calls include an `addressed_to` array. For example, a
+work-log message can include these fields.
+
+```json
+{
+  "id": "47a52cb6-fa40-42ac-8690-f374a304c487",
+  "body": "Run the tests",
+  "delivery": "none",
+  "delivery_run_id": null,
+  "addressed_to": [
+    {
+      "actor": {
+        "id": "f815dc33-f663-4a30-a38d-3dfac81bd671",
+        "name": "Juniper",
+        "kind": "worker"
+      },
+      "state": "pending"
+    }
+  ]
+}
+```
+
+The room reads `GET /api/workspaces/{workspace_id}/departments/{id}/calls`
+with the same session as the department detail. The response is a
+[page of calls](product.md#department-calls). Pass a non-null
+`next_before` unchanged as `before` to read older calls.
+
+Poll this endpoint alongside the open room. As with issue messages,
+refresh the first page and any older pages on screen. Each GET returns
+the current state with `Cache-Control: no-store`. Match rows by call
+`id` across refreshes. A state change updates the same row in place.

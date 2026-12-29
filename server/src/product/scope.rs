@@ -344,7 +344,7 @@ impl Scope {
         Ok(result)
     }
 
-    async fn department(&mut self, department_id: Uuid) -> Result<(), ErrorCode> {
+    pub(super) async fn department(&mut self, department_id: Uuid) -> Result<(), ErrorCode> {
         sqlx::query("SELECT 1 FROM department WHERE workspace_id = ? AND id = ?")
             .bind(&self.workspace_id)
             .bind(department_id.to_string())

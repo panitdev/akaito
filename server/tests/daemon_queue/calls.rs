@@ -1,5 +1,9 @@
 use super::*;
-use akaito_server::product::runs::Delivery;
+use akaito_server::product::{
+    runs::Delivery,
+    scope::Scope,
+    views::{CallQuery, CallState, CallView},
+};
 use serde_json::json;
 
 impl Machine {
@@ -34,6 +38,16 @@ impl Machine {
             .fetch_one(&self.pool)
             .await
             .unwrap()
+    }
+
+    async fn room_calls(&self) -> Vec<CallView> {
+        Scope::owner_read(&self.pool, self.ws.identity, self.ws.workspace_id)
+            .await
+            .unwrap()
+            .department_calls(self.department, CallQuery { before: None })
+            .await
+            .unwrap()
+            .items
     }
 }
 
@@ -107,6 +121,12 @@ async fn idle_call_is_the_only_prompt_and_replays_after_restart() {
         m.send(run, 1, turn(&start, false)).await;
         assert_eq!(m.call_state(message).await, "delivered");
     }
+    let calls = m.room_calls().await;
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[0].state, CallState::Pending);
+    assert_eq!(calls[1].message_id, message.to_string());
+    assert_eq!(calls[1].state, CallState::Delivered);
+    assert!(calls.iter().all(|c| c.exchange_id == home.to_string()));
     assert!(m.send(run, 2, finish(Outcome::Succeeded)).await);
     assert!(
         matches!(m.job(false, &[]).await, Job::Input { message_id, mode: InputMode::Prompt, .. }
@@ -337,6 +357,16 @@ async fn only_explicit_calls_count_and_a_human_message_resets_only_the_streak() 
     .await
     .unwrap();
     assert_eq!(saved, ["streak", "run limit"]);
+    let calls = m.room_calls().await;
+    assert_eq!(calls.len(), 12);
+    let unassigned = calls
+        .iter()
+        .find(|c| c.issue.id == other.to_string())
+        .unwrap();
+    assert_eq!(unassigned.state, CallState::Missed);
+    assert!(unassigned.target.is_none());
+    assert_eq!(unassigned.exchange_id, calls[0].exchange_id);
+    assert!(calls[0].target.is_some());
     let start = m.next().await;
     assert!(
         start
