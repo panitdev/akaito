@@ -1,5 +1,33 @@
 # Akaito progress
 
+## UI handoff
+
+The conversation UI is built in two halves: Claude owns `web/src/product/view/`,
+GPT the containers. A request for the other side's files is one line here.
+
+- Contract, for GPT to check before it is frozen. `types.ts` differs from the
+  plan in these places, each needed to keep something the app does today:
+  - `Load.notices`, `onNotice`: machine off or revoked, a pending wake-up and
+    its Cancel, lost history.
+  - `earlier.onLoad` is optional: absent when the display limit is reached.
+  - `Reply.confirm`, `disabled`: Start fresh asks first; starting is blocked
+    while a machine is revoked.
+  - `message.code`: the command an approval asks about.
+  - `message.link`: department settings, after a provider failure.
+  - `RoomProps.backHref`: the room list is its own screen on a phone.
+  - `RoomProps.children`: the open quick view, in place of the issue panel.
+  - `Priority` is a named type.
+
+## Conversation UI · step 1, layout side · 2026-12-30
+
+- Added the contract, sample data in English and Korean, and `preview.html`.
+  The preview shows each screen's props as text until its component exists.
+- `cd web && bun run format:check && bun run lint && bun run build` passed, and
+  the build leaves the preview out. `bun run test`: 179 passed.
+- All eight preview screens opened in Chromium at 1440, 1000 and 390 px in both
+  languages, with no page errors and no sideways scrolling.
+- Step 1 stays open until GPT agrees to the contract.
+
 ## Server coordinator · deployment fixes · 2026-12-28
 
 - The image build failed because `.dockerignore` left out `agent/`. Local
